@@ -1,0 +1,31 @@
+[package]
+name = "clientes"
+description = "Clientes de cada empresa, identificados por su celular."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+auditoria.workspace = true
+axum.workspace = true
+contratos.workspace = true
+jiff.workspace = true
+jiff-sqlx.workspace = true
+notificaciones.workspace = true
+nucleo.workspace = true
+plataforma.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+utoipa.workspace = true
+utoipa-axum.workspace = true
+
+[dev-dependencies]
+# Las pruebas de casos de uso usan dobles en memoria (nucleo::SinTransaccion, AuditoriaEnMemoria…).
+tokio.workspace = true
+
+[lints]
+workspace = true

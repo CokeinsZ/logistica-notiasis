@@ -1,0 +1,59 @@
+[package]
+name = "app"
+description = "Raíz de composición y binario `notiasis` (api | worker | migrar | salud | openapi | crear-superadministrador | crear-empresa | enlace-acceso | importar-sheets | simulador-dropi | rotar-clave-dropi)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "notiasis"
+path = "src/main.rs"
+
+[dependencies]
+archivos.workspace = true
+async-trait.workspace = true
+auditoria.workspace = true
+base64.workspace = true
+axum.workspace = true
+calamine.workspace = true
+clientes.workspace = true
+configuracion.workspace = true
+contratos.workspace = true
+dropi.workspace = true
+empresas.workspace = true
+envios.workspace = true
+futures-util.workspace = true
+gestion.workspace = true
+reportes.workspace = true
+serde.workspace = true
+cortes.workspace = true
+identidad.workspace = true
+jiff.workspace = true
+notificaciones.workspace = true
+nucleo.workspace = true
+pedidos.workspace = true
+plataforma.workspace = true
+productos.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+trabajos.workspace = true
+utoipa.workspace = true
+
+[dev-dependencies]
+async-trait.workspace = true
+flate2.workspace = true
+http-body-util.workspace = true
+plataforma = { workspace = true, features = ["pruebas"] }
+rust_xlsxwriter.workspace = true
+tower.workspace = true
+
+[lints]
+workspace = true

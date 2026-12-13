@@ -1,0 +1,328 @@
+/* Tablero y desempeño (fase 6): tarjetas de números, filtros de días, el gráfico y sus tablas. Los colores de las
+   series están en tokens.css; el texto siempre va con los colores de texto (nunca con el de una serie). */
+
+/* Los títulos de cada parte, como los del sistema anterior. */
+.reportes h3.parte {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--tenue);
+  margin: 26px 2px 8px;
+}
+
+/* Mientras llegan los datos nuevos, lo anterior queda a media luz (sin saltos ni esqueletos). */
+.recargando {
+  opacity: 0.6;
+  transition: opacity 0.2s;
+}
+
+/* Filtros de días: una fila encima de lo que filtran */
+.rango {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.rango-fechas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  font-size: 13px;
+  color: var(--tenue);
+}
+.rango-fechas input,
+.rango-fechas select {
+  border: 1px solid var(--linea);
+  background: var(--tarjeta);
+  color: var(--tinta);
+  border-radius: 9px;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 14px;
+}
+
+/* Tarjetas de números */
+.indicadores {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+  gap: 8px;
+  margin: 8px 0;
+}
+.indicador {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--tarjeta);
+  border: 1px solid var(--linea);
+  border-radius: 12px;
+  padding: 10px 12px;
+  color: var(--tinta);
+  text-align: left;
+  font: inherit;
+}
+button.indicador {
+  cursor: pointer;
+}
+button.indicador:hover {
+  border-color: var(--tenue);
+}
+.indicador-titulo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--tenue);
+}
+.indicador-titulo i {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.indicador strong {
+  font-size: 24px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+.indicador strong em {
+  font-style: normal;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--tenue);
+  margin-left: 2px;
+}
+.indicador small {
+  font-size: 12px;
+  color: var(--tenue);
+}
+.indicador .monto {
+  display: block;
+  font-size: 20px;
+}
+
+/* Gráfico */
+.grafico {
+  margin: 0;
+}
+.leyenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  font-size: 13px;
+  color: var(--tenue);
+}
+.leyenda li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.leyenda i {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+.grafico-lienzo {
+  position: relative;
+  width: 100%;
+}
+.grafico-lienzo:focus-visible {
+  outline: 2px solid var(--tinta);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+.grafico-lienzo svg {
+  display: block;
+  overflow: visible;
+  touch-action: pan-y;
+}
+.grafico-rejilla {
+  stroke: var(--linea);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+.grafico-eje {
+  stroke: var(--grafico-eje);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+.grafico-marca {
+  fill: var(--tenue);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.grafico-resalte {
+  fill: var(--grafico-resalte);
+}
+.grafico figcaption {
+  margin-top: 6px;
+}
+.globo {
+  position: absolute;
+  z-index: 2;
+  min-width: 190px;
+  max-width: 260px;
+  padding: 10px 12px;
+  background: var(--tarjeta);
+  border: 1px solid var(--linea);
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
+  font-size: 13px;
+  pointer-events: none;
+}
+.globo strong {
+  display: block;
+  font-weight: 650;
+}
+.globo-total {
+  color: var(--tenue);
+  margin-bottom: 6px;
+}
+.globo ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.globo li {
+  display: grid;
+  grid-template-columns: 14px auto 1fr;
+  align-items: center;
+  gap: 6px;
+  line-height: 1.6;
+}
+.globo li i {
+  width: 12px;
+  height: 3px;
+  border-radius: 2px;
+}
+.globo li b {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  min-width: 2.5em;
+}
+.globo li span {
+  color: var(--tenue);
+}
+details.numeros {
+  margin-top: 10px;
+  font-size: 14px;
+}
+/* ENV-10: cada ciudad abre su grupo de filas (sus transportadoras). */
+.reportes .tabla tr.grupo-de-filas th {
+  text-align: left;
+  background: var(--chip);
+  border-top: 2px solid var(--linea);
+}
+/* REP-06: el equipo cierra la tabla de la efectividad. */
+.reportes .tabla tfoot th,
+.reportes .tabla tfoot td {
+  font-weight: 650;
+  border-top: 2px solid var(--linea);
+}
+details.numeros summary,
+details.cortes-detalle summary {
+  cursor: pointer;
+  color: var(--tenue);
+  font-weight: 600;
+}
+
+/* Tablas del tablero, de los cortes y de la lista: se desplazan de lado (.desplazable) en vez de partir las
+   palabras por la mitad. */
+.reportes .tabla td,
+.reportes .tabla th,
+.lista-pedidos td,
+.lista-pedidos th {
+  overflow-wrap: normal;
+}
+.reportes .tabla th[scope='row'] {
+  font-weight: 600;
+}
+.tabla .numero .pequeno {
+  font-size: 11px;
+}
+.sin-salto {
+  white-space: nowrap;
+}
+.pequeno-buscador {
+  max-width: 340px;
+  margin-bottom: 8px;
+}
+.pequeno-buscador input {
+  font-size: 15px;
+  padding: 4px 6px;
+}
+.duplicado {
+  line-height: 1.7;
+}
+.tabla.cortes tbody + tbody {
+  border-top: 2px solid var(--linea);
+}
+.tabla.cortes th[scope='rowgroup'] {
+  vertical-align: top;
+  font-weight: 600;
+}
+.tabla.cortes tr.total td {
+  font-weight: 650;
+}
+/* El semáforo de un corte (`.semaforo` es el de las tarjetas de Mi día). */
+.luces {
+  display: inline-flex;
+  gap: 8px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.luces > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.luces i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.luces i.rojo {
+  background: var(--semaforo-rojo);
+}
+.luces i.naranja {
+  background: var(--semaforo-naranja);
+}
+.luces i.amarillo {
+  background: var(--semaforo-amarillo);
+}
+.luces i.verde {
+  background: var(--semaforo-verde);
+}
+.ver-a {
+  align-items: center;
+  margin: 8px 0;
+}
+
+/* La lista de una tarjeta: un diálogo ancho con la tabla */
+.dialogo.ancho {
+  max-width: 1180px;
+}
+.lista-cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 8px 0;
+}
+.lista-cabecera .buscador {
+  flex: 1 1 280px;
+}
+.lista-cabecera .buscador input {
+  font-size: 15px;
+  padding: 4px 6px;
+}
+.lista-cabecera .acciones {
+  margin: 0;
+}
+.lista-pedidos .ancha {
+  min-width: 180px;
+}

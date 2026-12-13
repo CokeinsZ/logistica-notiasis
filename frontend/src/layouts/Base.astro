@@ -1,0 +1,32 @@
+---
+import '../compartido/estilos/tokens.css';
+import '../compartido/estilos/base.css';
+import '../compartido/estilos/componentes.css';
+import '../compartido/estilos/gestion.css';
+import '../compartido/estilos/reportes.css';
+
+interface Props {
+  titulo: string;
+}
+const { titulo } = Astro.props;
+---
+
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{titulo}</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    {/* OPS-05 · La app instalable: su manifiesto, el ícono del iPhone y el color de la barra del celular. */}
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/iconos/notiasis-180.png" />
+    <meta name="apple-mobile-web-app-title" content="Logistica Notiasis" />
+    <meta name="theme-color" content="#c00000" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#c62828" media="(prefers-color-scheme: dark)" />
+    <script is:inline src="/tema.js"></script>
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>

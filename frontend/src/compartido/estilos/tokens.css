@@ -1,0 +1,103 @@
+/* Colores del sistema actual (legado/index.html), en claro y oscuro, ajustados lo mínimo para cumplir el
+   contraste WCAG AA (4,5:1) que revisan las pruebas E2E con axe. El tema se elige con el
+   botón del encabezado (atributo data-theme) o sigue al sistema operativo. */
+:root {
+  --fondo: #f6f5f3;
+  --tarjeta: #fff;
+  --tinta: #1d1d1f;
+  --tenue: #6b6b70;
+  --linea: #e6e3df;
+  --rojo: #c00000;
+  --fondo-encabezado: #c00000;
+  --rojo-suave: #fdeaea;
+  --chip: #f1efec;
+  --bien: #17702f;
+  --bien-suave: #e6f4ea;
+  --alerta: #a85500;
+  --alerta-suave: #fff1e0;
+  --semaforo-verde: #2b8a3e;
+  --semaforo-amarillo: #d4a106;
+  --semaforo-naranja: #e8590c;
+  --semaforo-rojo: #c92a2a;
+  /* Gráficos (fase 6). Una serie por grupo de estados, con los tonos de la paleta de referencia de la guía
+     de visualización; el orden en que se apilan pasó su validador (daltonismo y vista normal) en claro y en
+     oscuro. «Otros» es el gris de lo que no se destaca. */
+  --serie-entregado: #008a17;
+  --serie-novedad: #ee7fac;
+  --serie-en-camino: #257de0;
+  --serie-devolucion: #ec4647;
+  --serie-por-despachar: #6a4ce2;
+  --serie-cancelado: #f47230;
+  --serie-en-oficina: #00b894;
+  --serie-pendiente: #f2a600;
+  --serie-otros: #9c9c9c;
+  --grafico-eje: #c2c2c2;
+  --grafico-resalte: rgba(11, 11, 11, 0.05);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --fondo: #141414;
+    --tarjeta: #1e1e1f;
+    --tinta: #f2f2f2;
+    --tenue: #a0a0a6;
+    --linea: #2e2e30;
+    --rojo: #ff4d4d;
+    --fondo-encabezado: #c62828;
+    --rojo-suave: #3a1b1b;
+    --chip: #2a2a2c;
+    --bien: #4cc26a;
+    --bien-suave: #16301e;
+    --alerta: #ffa94d;
+    --alerta-suave: #3a2a14;
+    --semaforo-verde: #51cf66;
+    --semaforo-amarillo: #fcc419;
+    --semaforo-naranja: #ff922b;
+    --semaforo-rojo: #ff6b6b;
+    --serie-entregado: #0aac23;
+    --serie-novedad: #e24d8b;
+    --serie-en-camino: #338ced;
+    --serie-devolucion: #eb6263;
+    --serie-por-despachar: #9887ef;
+    --serie-cancelado: #e76624;
+    --serie-en-oficina: #00a888;
+    --serie-pendiente: #d28e05;
+    --serie-otros: #666666;
+    --grafico-eje: #474747;
+    --grafico-resalte: rgba(255, 255, 255, 0.06);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  --fondo: #141414;
+  --tarjeta: #1e1e1f;
+  --tinta: #f2f2f2;
+  --tenue: #a0a0a6;
+  --linea: #2e2e30;
+  --rojo: #ff4d4d;
+  --fondo-encabezado: #c62828;
+  --rojo-suave: #3a1b1b;
+  --chip: #2a2a2c;
+  --bien: #4cc26a;
+  --bien-suave: #16301e;
+  --alerta: #ffa94d;
+  --alerta-suave: #3a2a14;
+  --semaforo-verde: #51cf66;
+  --semaforo-amarillo: #fcc419;
+  --semaforo-naranja: #ff922b;
+  --semaforo-rojo: #ff6b6b;
+  --serie-entregado: #0aac23;
+  --serie-novedad: #e24d8b;
+  --serie-en-camino: #338ced;
+  --serie-devolucion: #eb6263;
+  --serie-por-despachar: #9887ef;
+  --serie-cancelado: #e76624;
+  --serie-en-oficina: #00a888;
+  --serie-pendiente: #d28e05;
+  --serie-otros: #666666;
+  --grafico-eje: #474747;
+  --grafico-resalte: rgba(255, 255, 255, 0.06);
+  color-scheme: dark;
+}

@@ -1,0 +1,10 @@
+---
+import Spa from '../../layouts/Spa.astro';
+import { RUTAS_APP } from '../../app/rutas';
+
+export function getStaticPaths() {
+  return [{ params: { ruta: undefined } }, ...RUTAS_APP.map((ruta) => ({ params: { ruta } }))];
+}
+---
+
+<Spa />

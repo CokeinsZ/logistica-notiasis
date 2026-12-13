@@ -1,0 +1,149 @@
+# Docker Compose base (producción): base de datos, migraciones, API (que sirve también el frontend), worker y
+# respaldos. Pensado para Dokploy (ADR 0013): su Traefik pone el dominio y el HTTPS y envía todo a `api:8080`.
+#
+#   Desarrollo:  make dev                          (carga también docker-compose.override.yml)
+#   Producción:  Dokploy (tipo «Docker Compose», archivo docker-compose.yml) · docs/despliegue.md
+#
+# Ningún servicio publica puertos en el servidor: la API solo se expone a la red de Docker (`expose`) y la
+# base de datos no sale de la red del proyecto.
+
+name: notiasis
+
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: infra/docker/backend.Dockerfile
+  image: notiasis-backend:${VERSION:-local}
+  restart: unless-stopped
+
+# Variables de la API y del worker. La contraseña va aparte de la URL (PGPASSWORD): así admite
+# cualquier carácter. La base se nombra `notiasis-db` (un alias propio del proyecto) para que no choque con
+# otro servicio `db` de la red compartida de Dokploy.
+x-entorno-app: &entorno-app
+  DATABASE_URL: postgres://notiasis_app@notiasis-db:5432/notiasis
+  PGPASSWORD: ${NOTIASIS_APP_PASSWORD:?Defina NOTIASIS_APP_PASSWORD en .env}
+  NOTIASIS_ENTORNO: ${NOTIASIS_ENTORNO:-produccion}
+  NOTIASIS_URL_PUBLICA: ${NOTIASIS_URL_PUBLICA:-}
+  NOTIASIS_ORIGENES: ${NOTIASIS_ORIGENES:-}
+  # La API solo es alcanzable a través del proxy (Traefik), que pone la IP de la conexión al final de
+  # X-Forwarded-For. Si esa IP es de Cloudflare (dominio con su proxy encendido), vale CF-Connecting-IP.
+  NOTIASIS_CONFIAR_PROXY: "true"
+  NOTIASIS_LIMITE_PUBLICO: ${NOTIASIS_LIMITE_PUBLICO:-}
+  # Cifra los tokens de Dropi (AES-256-GCM, ADR 0006). Si se pierde, hay que volver a pedir los tokens.
+  NOTIASIS_CLAVE_CIFRADO: ${NOTIASIS_CLAVE_CIFRADO:?Defina NOTIASIS_CLAVE_CIFRADO en .env}
+  NOTIASIS_CLAVE_CIFRADO_VERSION: ${NOTIASIS_CLAVE_CIFRADO_VERSION:-}
+  NOTIASIS_CLAVE_CIFRADO_ANTERIOR: ${NOTIASIS_CLAVE_CIFRADO_ANTERIOR:-}
+  NOTIASIS_DROPI_PETICIONES_POR_MINUTO: ${NOTIASIS_DROPI_PETICIONES_POR_MINUTO:-}
+  NOTIASIS_WORKER_CARRILES: ${NOTIASIS_WORKER_CARRILES:-}
+  RUST_LOG: ${RUST_LOG:-}
+
+services:
+  db:
+    image: postgres:18
+    # jit=off: en consultas cortas el JIT agrega ~200 ms (docs/diseno/base-de-datos.md §3.3).
+    command: ["postgres", "-c", "jit=off"]
+    environment:
+      POSTGRES_DB: notiasis
+      POSTGRES_USER: notiasis_propietario
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD en .env}
+      NOTIASIS_APP_PASSWORD: ${NOTIASIS_APP_PASSWORD:?Defina NOTIASIS_APP_PASSWORD en .env}
+    volumes:
+      - db_datos:/var/lib/postgresql
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      default:
+        aliases: [notiasis-db]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U notiasis_propietario -d notiasis"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # Aplica las migraciones de todos los módulos con el rol dueño y termina.
+  # Prepara también el rol de los respaldos (notiasis_respaldo) con NOTIASIS_RESPALDO_PASSWORD.
+  migraciones:
+    <<: *backend
+    command: ["migrar"]
+    environment:
+      DATABASE_URL: postgres://notiasis_propietario@notiasis-db:5432/notiasis
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      NOTIASIS_ENTORNO: ${NOTIASIS_ENTORNO:-produccion}
+      NOTIASIS_RESPALDO_PASSWORD: ${NOTIASIS_RESPALDO_PASSWORD:?Defina NOTIASIS_RESPALDO_PASSWORD en .env}
+    depends_on:
+      db: { condition: service_healthy }
+    restart: "no"
+
+  # La API y las páginas del frontend. Dokploy le asigna el dominio (servicio `api`, puerto 8080) y la
+  # conecta a su red; la lista explícita de redes conserva la del proyecto, donde está la base.
+  api:
+    <<: *backend
+    command: ["api"]
+    environment: *entorno-app
+    # Los comprobantes de anticipo (NOTIASIS_DIRECTORIO_ARCHIVOS), una carpeta por empresa; entran en los respaldos junto
+    # con la base. Del estado de los respaldos salen los avisos de operación (OPS-03).
+    volumes:
+      - archivos:/datos/archivos
+      - estado_respaldos:/datos/estado-respaldos:ro
+    expose:
+      - "8080"
+    networks:
+      - default
+    depends_on:
+      migraciones: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "/app/notiasis", "salud"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Una sola réplica: el límite de peticiones a Dropi (30 de 50 por minuto y cuenta) vive en su memoria.
+  # El nombre fijo le permite, al reiniciar, devolver a la cola los trabajos que dejó a medias.
+  worker:
+    <<: *backend
+    command: ["worker"]
+    hostname: notiasis-worker
+    environment: *entorno-app
+    volumes:
+      - estado_respaldos:/datos/estado-respaldos:ro
+    depends_on:
+      migraciones: { condition: service_completed_successfully }
+
+  # OPS-02 · Respaldos (docs/respaldos.md): la base cada hora y uno por día, el espejo de los comprobantes, la
+  # prueba de restauración cada semana y, con NOTIASIS_RESPALDO_REMOTO, la copia externa cifrada. Entra con notiasis_respaldo:
+  # lee todas las empresas y no escribe nada.
+  respaldo:
+    build:
+      context: .
+      dockerfile: infra/docker/respaldo.Dockerfile
+    image: notiasis-respaldo:${VERSION:-local}
+    environment:
+      PGHOST: notiasis-db
+      PGDATABASE: notiasis
+      PGUSER: notiasis_respaldo
+      PGPASSWORD: ${NOTIASIS_RESPALDO_PASSWORD:?Defina NOTIASIS_RESPALDO_PASSWORD en .env}
+      PGAPPNAME: notiasis-respaldo
+      NOTIASIS_RESPALDO_REMOTO: ${NOTIASIS_RESPALDO_REMOTO:-}
+      NOTIASIS_RESPALDO_RCLONE_CONF_B64: ${NOTIASIS_RESPALDO_RCLONE_CONF_B64:-}
+    volumes:
+      - respaldos:/respaldos
+      - archivos:/datos/archivos:ro
+      - estado_respaldos:/datos/estado-respaldos
+    depends_on:
+      migraciones: { condition: service_completed_successfully }
+    # Sano mientras el último respaldo tenga menos de dos horas.
+    healthcheck:
+      test: ["CMD-SHELL", "find /respaldos/hora -maxdepth 1 -name 'notiasis-*.dump' -mmin -125 | grep -q ."]
+      interval: 5m
+      timeout: 10s
+      retries: 1
+      start_period: 10m
+    # Un respaldo a medias termina antes de apagarse.
+    stop_grace_period: 2m
+    restart: unless-stopped
+
+volumes:
+  db_datos:
+  archivos:
+  respaldos:
+  estado_respaldos:

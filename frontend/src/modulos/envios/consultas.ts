@@ -1,0 +1,127 @@
+import { useQuery } from '@tanstack/react-query';
+import { useMemo } from 'react';
+
+import { api, datos, empresaElegida } from '@compartido/api/cliente';
+import type { components } from '@compartido/api/esquema';
+import { normalizar } from '@compartido/formato/texto';
+
+export type Transportadora = components['schemas']['TransportadoraRespuesta'];
+export type TransportadoraDeEmpresa = components['schemas']['TransportadoraDeEmpresaRespuesta'];
+export type TransportadoraElegida = components['schemas']['TransportadoraElegida'];
+export type Recomendacion = components['schemas']['RecomendacionRespuesta'];
+export type Oficina = components['schemas']['OficinaRespuesta'];
+export type Municipio = components['schemas']['MunicipioRespuesta'];
+export type Propuesta = components['schemas']['PropuestaRespuesta'];
+export type Revision = components['schemas']['RevisionRespuesta'];
+type RecomendacionPeticion = components['schemas']['RecomendacionPeticion'];
+type OficinaPeticion = components['schemas']['OficinaPeticion'];
+type TransportadorasDeEmpresaPeticion = components['schemas']['TransportadorasDeEmpresaPeticion'];
+
+/** El país de las recomendaciones y las oficinas: por ahora Colombia, el único con sus municipios cargados. */
+export const PAIS_DE_LAS_CIUDADES = 'CO';
+
+/** El catálogo de todos los países, por país y nombre, también las desactivadas: para elegir las de la empresa. */
+export function useTransportadorasParaElegir(activo = true) {
+  return useQuery({
+    queryKey: ['envios', 'transportadoras', 'todos-los-paises'],
+    queryFn: async () =>
+      datos(
+        await api.GET('/api/v1/envios/transportadoras', {
+          params: { query: { todos_los_paises: true, incluir_inactivas: true } },
+        }),
+      ),
+    enabled: activo,
+  });
+}
+
+/** Las transportadoras con que trabaja la empresa (las que ofrecen los formularios), con la versión de la lista. */
+export function useTransportadorasDeLaEmpresa() {
+  return useQuery({
+    queryKey: ['envios', empresaElegida(), 'mis-transportadoras'],
+    queryFn: async () => datos(await api.GET('/api/v1/envios/mis-transportadoras')),
+  });
+}
+
+/** Reemplaza la lista de la empresa (con la `version` que se leyó). */
+export const guardarTransportadorasDeLaEmpresa = async (cuerpo: TransportadorasDeEmpresaPeticion) =>
+  datos(await api.PUT('/api/v1/envios/mis-transportadoras', { body: cuerpo }));
+
+/** ENV-01 · La transportadora recomendada para cada ciudad. */
+export function useRecomendaciones() {
+  return useQuery({
+    queryKey: ['envios', empresaElegida(), 'recomendaciones'],
+    queryFn: async () => datos(await api.GET('/api/v1/envios/recomendaciones')),
+  });
+}
+
+/** La transportadora de la lista de la empresa para una ciudad: por su municipio o, si no se reconoció, por el
+ * nombre sin tildes (como el sistema anterior). Para la columna «En tu lista» del tablero. */
+export function useTransportadoraDeLaLista(): (ciudad: string, municipio?: number | null) => string | null {
+  const recomendaciones = useRecomendaciones();
+  return useMemo(() => {
+    const porMunicipio = new Map<number, string>();
+    const porNombre = new Map<string, string>();
+    for (const r of recomendaciones.data ?? []) {
+      if (r.municipio) porMunicipio.set(r.municipio.id, r.transportadora.nombre);
+      porNombre.set(normalizar(r.ciudad), r.transportadora.nombre);
+    }
+    return (ciudad, municipio) =>
+      (municipio != null ? porMunicipio.get(municipio) : undefined) ?? porNombre.get(normalizar(ciudad)) ?? null;
+  }, [recomendaciones.data]);
+}
+
+/** ENV-03 · Oficinas para reclamar. Las desactivadas solo llegan a quien edita envíos. */
+export function useOficinas(incluirInactivas: boolean) {
+  return useQuery({
+    queryKey: ['envios', empresaElegida(), 'oficinas', incluirInactivas],
+    queryFn: async () =>
+      datos(await api.GET('/api/v1/envios/oficinas', { params: { query: { incluir_inactivas: incluirInactivas } } })),
+  });
+}
+
+/** ENV-09 · Las oficinas propuestas a partir de los pedidos: solo las pide quien edita envíos. */
+export function usePropuestas(activo: boolean) {
+  return useQuery({
+    queryKey: ['envios', empresaElegida(), 'propuestas'],
+    queryFn: async () => datos(await api.GET('/api/v1/envios/oficinas/propuestas')),
+    enabled: activo,
+  });
+}
+
+/** Revisa ahora los pedidos guardados: los usos de las oficinas y las propuestas (el worker lo hace cada hora). */
+export const revisarPropuestas = async () => datos(await api.POST('/api/v1/envios/oficinas/propuestas/revisar'));
+
+/** Descarta una propuesta: no vuelve mientras algún pedido tenga esa dirección. */
+export const descartarPropuesta = async (id: number) =>
+  datos(await api.DELETE('/api/v1/envios/oficinas/propuestas/{id}', { params: { path: { id } } }));
+
+/** Lo que se edita: `id` nulo es uno nuevo; `version` es la que se leyó. */
+export interface Edicion<T> {
+  id: number | null;
+  version: number;
+  datos: T;
+}
+
+export const guardarRecomendacion = async ({ id, version, datos: cuerpo }: Edicion<RecomendacionPeticion>) =>
+  id === null
+    ? datos(await api.POST('/api/v1/envios/recomendaciones', { body: cuerpo }))
+    : datos(await api.PUT('/api/v1/envios/recomendaciones/{id}', { params: { path: { id } }, body: { ...cuerpo, version } }));
+
+export const borrarRecomendacion = async (id: number) =>
+  datos(await api.DELETE('/api/v1/envios/recomendaciones/{id}', { params: { path: { id } } }));
+
+export const guardarOficina = async ({ id, version, datos: cuerpo }: Edicion<OficinaPeticion>) =>
+  id === null
+    ? datos(await api.POST('/api/v1/envios/oficinas', { body: cuerpo }))
+    : datos(await api.PUT('/api/v1/envios/oficinas/{id}', { params: { path: { id } }, body: { ...cuerpo, version } }));
+
+/** Municipios que coinciden con lo escrito (desde 2 letras). */
+export function useMunicipios(texto: string) {
+  const limpio = texto.trim();
+  return useQuery({
+    queryKey: ['envios', 'municipios', limpio],
+    queryFn: async () => datos(await api.GET('/api/v1/envios/municipios', { params: { query: { texto: limpio } } })),
+    enabled: limpio.length >= 2,
+    staleTime: Infinity,
+  });
+}

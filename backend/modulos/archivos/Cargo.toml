@@ -1,0 +1,30 @@
+[package]
+name = "archivos"
+description = "Comprobantes de anticipo de cada empresa: imagen o PDF, en una carpeta por empresa y con URL firmadas."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+axum.workspace = true
+base64.workspace = true
+contratos.workspace = true
+getrandom.workspace = true
+jiff.workspace = true
+jiff-sqlx.workspace = true
+nucleo.workspace = true
+plataforma.workspace = true
+ring.workspace = true
+serde.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+utoipa.workspace = true
+utoipa-axum.workspace = true
+
+[lints]
+workspace = true

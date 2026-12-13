@@ -1,0 +1,87 @@
+# Workspace del backend de la plataforma.
+# Monolito modular: un crate por módulo de negocio (modulos/*) y crates transversales (crates/*).
+# Las versiones de las dependencias se declaran solo aquí; los crates las heredan con `workspace = true`.
+
+[workspace]
+resolver = "3"
+members = ["crates/*", "modulos/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[workspace.dependencies]
+# Crates internos
+nucleo = { path = "crates/nucleo" }
+contratos = { path = "crates/contratos" }
+plataforma = { path = "crates/plataforma" }
+auditoria = { path = "modulos/auditoria" }
+identidad = { path = "modulos/identidad" }
+empresas = { path = "modulos/empresas" }
+configuracion = { path = "modulos/configuracion" }
+notificaciones = { path = "modulos/notificaciones" }
+trabajos = { path = "modulos/trabajos" }
+envios = { path = "modulos/envios" }
+productos = { path = "modulos/productos" }
+clientes = { path = "modulos/clientes" }
+pedidos = { path = "modulos/pedidos" }
+dropi = { path = "modulos/dropi" }
+archivos = { path = "modulos/archivos" }
+gestion = { path = "modulos/gestion" }
+reportes = { path = "modulos/reportes" }
+cortes = { path = "modulos/cortes" }
+
+# Dependencias externas
+argon2 = "0.6.0"
+async-trait = "0.1.92"
+axum = "0.8.9"
+base64 = "0.23.1"
+# Lee la copia .xlsx del Google Sheets del sistema anterior (`notiasis importar-sheets`, OPS-01). Sin chrono.
+calamine = { version = "0.39.0", default-features = false }
+# DEFLATE y CRC-32 para el ZIP del XLSX de la exportación de pedidos (PED-11), con el backend en Rust puro.
+flate2 = "1.1.11"
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+getrandom = "0.4.3"
+http-body-util = "0.1.5"
+# Cliente HTTP de Dropi, con rustls y el proveedor de `ring` (que también cifra los tokens, ADR 0009).
+# Solo en pruebas: arma libros .xlsx como los del Google Sheets para probar el importador.
+rust_xlsxwriter = { version = "0.105.0", default-features = false }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "query", "http2", "rustls-no-provider"] }
+ring = "0.17.14"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+# Fechas y zonas horarias (chrono quedó sin mantenimiento: RUSTSEC-2026-0543). `static` incluye la zona
+# de Bogotá en el binario y `tzdb-bundle-always`, las de todos los países (ADR 0014): la imagen no trae
+# tzdata.
+jiff = { version = "1.0.3", features = ["serde", "static", "tzdb-bundle-always"] }
+jiff-sqlx = { version = "1.0.0", features = ["postgres"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "derive", "migrate", "json"] }
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "signal", "net", "io-util", "time", "sync", "fs"] }
+tokio-stream = { version = "0.1.19", features = ["sync"] }
+tower = { version = "0.5.3", features = ["util"] }
+tower-http = { version = "0.7.1", features = ["trace", "request-id", "timeout", "catch-panic", "util", "fs", "compression-gzip", "compression-br"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json", "fmt"] }
+utoipa = "6.0.0"
+utoipa-axum = "0.3.0"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "warn"
+dbg_macro = "deny"
+todo = "deny"
+print_stdout = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = "symbols"

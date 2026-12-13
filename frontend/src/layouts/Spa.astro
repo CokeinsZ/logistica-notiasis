@@ -1,0 +1,18 @@
+---
+// Página que monta la aplicación React (la misma en /app, /acceso y /unirse).
+import Base from './Base.astro';
+
+interface Props {
+  titulo?: string;
+}
+const { titulo = 'Logistica Notiasis' } = Astro.props;
+---
+
+<Base titulo={titulo}>
+  <div id="app"><p class="cargando">Cargando…</p></div>
+  <noscript>Esta aplicación necesita JavaScript.</noscript>
+</Base>
+
+<script>
+  import '../app/principal';
+</script>

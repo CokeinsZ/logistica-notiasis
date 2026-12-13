@@ -1,0 +1,276 @@
+/* Base y componentes compartidos, con el diseño del sistema actual. */
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--fondo);
+  color: var(--tinta);
+  font: 15px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+}
+
+a {
+  color: var(--rojo);
+}
+
+.cargando,
+.vacio {
+  color: var(--tenue);
+  padding: 12px 4px;
+}
+
+.pequeno {
+  font-size: 13px;
+  color: var(--tenue);
+}
+
+/* Encabezado rojo con pestañas */
+.encabezado {
+  background: var(--fondo-encabezado);
+  color: #fff;
+  padding: 20px 16px 0;
+}
+
+.encabezado-interior {
+  max-width: 980px;
+  margin: 0 auto;
+}
+
+.encabezado-fila {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.encabezado h1 {
+  margin: 0;
+  font-size: 21px;
+  letter-spacing: -0.01em;
+}
+
+.encabezado-acciones {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.boton-claro {
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  background: transparent;
+  color: #fff;
+  border-radius: 8px;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  line-height: 1.2;
+}
+
+.estado-api {
+  border-radius: 999px;
+  padding: 1px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid rgba(255, 255, 255, 0.75);
+}
+
+.estado-api[data-estado='sin-conexion'] {
+  background: #fff;
+  border-color: #fff;
+  color: #a30000;
+}
+
+.pestanas {
+  display: flex;
+  gap: 4px;
+  margin-top: 14px;
+  overflow-x: auto;
+}
+
+.pestanas a {
+  color: #fff;
+  /* 0,9: el texto blanco sobre el rojo sigue cumpliendo 4,5:1 (con 0,75 no). */
+  opacity: 0.9;
+  font-weight: 600;
+  padding: 10px 14px;
+  border-radius: 10px 10px 0 0;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.pestanas a.active {
+  background: var(--fondo);
+  color: var(--tinta);
+  opacity: 1;
+}
+
+/* En pantallas anchas el menú va en las filas que necesite: se ven todas las secciones sin desplazarse de
+   lado (con el ratón eso casi no se descubre). Las pestañas pasan a ser botones redondeados. */
+@media (min-width: 760px) {
+  .pestanas {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    row-gap: 6px;
+    padding-bottom: 10px;
+  }
+
+  .pestanas a {
+    border-radius: 10px;
+    padding: 8px 14px;
+  }
+}
+
+.principal {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 16px 16px 60px;
+}
+
+.pagina-simple {
+  max-width: 560px;
+  margin: 15vh auto;
+  padding: 0 16px;
+  text-align: center;
+}
+
+h2 {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--tenue);
+  margin: 22px 2px 8px;
+}
+
+/* Tarjetas y buscador */
+.tarjeta {
+  background: var(--tarjeta);
+  border: 1px solid var(--linea);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 8px;
+}
+
+.fila {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
+.nombre {
+  font-weight: 650;
+  font-size: 16px;
+}
+
+.buscador {
+  background: var(--tarjeta);
+  border: 1px solid var(--linea);
+  border-radius: 12px;
+  padding: 8px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.buscador input {
+  flex: 1;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--tinta);
+  font-size: 18px;
+  padding: 8px;
+  min-width: 0;
+}
+
+.buscador button {
+  border: 0;
+  background: var(--chip);
+  color: var(--tenue);
+  border-radius: 9px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.etiqueta {
+  display: inline-block;
+  border-radius: 6px;
+  padding: 1px 7px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--chip);
+  color: var(--tenue);
+}
+
+.etiqueta.bien {
+  background: var(--bien-suave);
+  color: var(--bien);
+}
+
+.aviso {
+  background: var(--alerta-suave);
+  color: var(--alerta);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 14px;
+  margin: 12px 0;
+}
+
+@media (max-width: 640px) {
+  .encabezado h1 {
+    font-size: 18px;
+  }
+}
+
+.lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.enlace {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 0;
+}
+
+/* Páginas de texto (política de datos): legibles en el celular, sin la franja de la app. */
+.pagina-texto {
+  max-width: 640px;
+  margin: 6vh auto;
+  padding: 0 16px;
+  line-height: 1.55;
+}
+
+.pagina-texto h1 {
+  margin-bottom: 4px;
+}
+
+.pagina-texto h2 {
+  margin: 26px 0 8px;
+  font-size: 17px;
+  text-transform: none;
+  letter-spacing: normal;
+  color: inherit;
+}
+
+.pagina-texto li {
+  margin-bottom: 8px;
+}
+
+/* Textos largos sin espacios (enlaces) que no deben desbordar en 320 px */
+.partir {
+  overflow-wrap: anywhere;
+}

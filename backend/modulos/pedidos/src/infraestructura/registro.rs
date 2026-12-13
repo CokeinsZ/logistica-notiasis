@@ -1,0 +1,629 @@
+//! Registro de lo que trae la sincronización, por lotes (una página de Dropi, hasta 100 pedidos, en pocas
+//! consultas). Lo usa `dropi` desde `api.rs`, dentro de su transacción con el alcance de la empresa.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use jiff::Timestamp;
+use jiff::civil::Date;
+use jiff_sqlx::ToSqlx;
+use notificaciones::api::{Evento, Eventos, EventosPg};
+use nucleo::{ErrorPersistencia, IdEmpresa, Telefono};
+use plataforma::base_datos::{UnidadDeTrabajo, a_error_persistencia};
+use serde::Serialize;
+
+use crate::api::{AlCambiarEstado, Fuente, PedidoRecibido, Registro, Retiro, SalidaDePendiente};
+use crate::dominio::Grupo;
+use crate::dominio::lineas::{Linea, resumir};
+use crate::dominio::retiro::se_puede_retirar;
+use crate::infraestructura::retencion;
+
+/// Tema de los cambios en vivo: las pantallas de pedidos de la empresa recargan.
+pub(crate) const TEMA: &str = "pedidos";
+
+/// Cómo se guarda un estado que llega vacío.
+const SIN_ESTADO: &str = "(sin estado)";
+
+/// Los textos se cortan al largo de su columna.
+fn cortar(texto: &str, largo: usize) -> String {
+    texto.trim().chars().take(largo).collect()
+}
+
+fn cortar_opcional(texto: Option<&str>, largo: usize) -> Option<String> {
+    texto.map(|t| cortar(t, largo)).filter(|t| !t.is_empty())
+}
+
+fn nombre_de_estado(estado: &str) -> String {
+    match estado.trim() {
+        "" => SIN_ESTADO.into(),
+        e => cortar(e, 120),
+    }
+}
+
+fn corrupto(que: &str) -> ErrorPersistencia {
+    ErrorPersistencia::Otro(format!("valor inesperado en la base: {que}"))
+}
+
+/// Un pedido listo para `jsonb_to_recordset` (las fechas viajan como texto ISO 8601).
+#[derive(Serialize)]
+struct FilaPedido {
+    id_externo: i64,
+    creado_en: Timestamp,
+    actualizado_en: Option<Timestamp>,
+    fecha_creacion: Date,
+    estado_id: i64,
+    cliente_id: Option<i64>,
+    nombre_cliente: String,
+    telefono: String,
+    departamento: String,
+    ciudad: String,
+    municipio_id: Option<i32>,
+    direccion: String,
+    transportadora: String,
+    transportadora_id: Option<i16>,
+    guia: Option<String>,
+    moneda: String,
+    total: i64,
+    flete: i64,
+    tienda: Option<String>,
+    notas_origen: Option<String>,
+    novedad: Option<String>,
+    resumen_productos: String,
+    unidades: u32,
+}
+
+#[derive(Serialize)]
+struct FilaLinea {
+    pedido_id: i64,
+    posicion: usize,
+    producto_id_externo: Option<i64>,
+    nombre_producto: String,
+    cantidad: u32,
+    producto_id: Option<i64>,
+}
+
+#[derive(Serialize)]
+struct FilaHistorial {
+    pedido_id: i64,
+    estado_id: i64,
+    grupo: &'static str,
+    grupo_anterior: Option<&'static str>,
+    ocurrido_en: Timestamp,
+    fecha: Date,
+}
+
+#[derive(sqlx::FromRow)]
+struct Guardado {
+    id: i64,
+    id_externo: i64,
+    nuevo: bool,
+    grupo: String,
+    estado_externo_id: i64,
+}
+
+pub(crate) async fn registrar(
+    c: &mut UnidadDeTrabajo,
+    fuente: &Fuente,
+    pedidos: &[PedidoRecibido],
+    ahora: Timestamp,
+    al_cambiar: &dyn AlCambiarEstado,
+) -> Result<Registro, ErrorPersistencia> {
+    // Un pedido repetido en la página (las páginas se solapan): vale el último.
+    let mut vistos = HashSet::new();
+    let mut pedidos: Vec<&PedidoRecibido> = pedidos
+        .iter()
+        .rev()
+        .filter(|p| vistos.insert(p.id_externo))
+        .collect();
+    pedidos.reverse();
+    let empresa = fuente.empresa;
+    // Los días que ya se borraron (retención de 3 meses) no vuelven: un pedido viejo que cambia de estado en el
+    // origen se ignora.
+    if let Some(hasta) = retencion::borrados_hasta_para_registrar(c, empresa).await? {
+        pedidos.retain(|p| fuente.zona.to_datetime(p.creado_en).date() > hasta);
+    }
+    if pedidos.is_empty() {
+        return Ok(Registro::default());
+    }
+    let pais = pais_de_la_fuente(c, fuente).await?;
+    let (estados, estados_nuevos) = registrar_estados(c, empresa, &pais, &pedidos).await?;
+
+    let celulares: Vec<(Telefono, String)> = pedidos
+        .iter()
+        .filter_map(|p| p.celular.clone().map(|t| (t, p.nombre_cliente.clone())))
+        .collect();
+    let clientes = clientes::api::identificar(c, empresa, &celulares).await?;
+    let lugares: Vec<(&str, &str)> = pedidos
+        .iter()
+        .map(|p| (p.departamento.trim(), p.ciudad.trim()))
+        .collect();
+    let municipios = envios::api::resolver_municipios(c, &pais, &lugares).await?;
+    let nombres: Vec<&str> = pedidos.iter().map(|p| p.transportadora.trim()).collect();
+    let transportadoras = envios::api::resolver_transportadoras(c, &pais, &nombres).await?;
+
+    let mut filas = Vec::with_capacity(pedidos.len());
+    for (i, p) in pedidos.iter().enumerate() {
+        let estado_id = *estados
+            .get(&nombre_de_estado(&p.estado))
+            .ok_or_else(|| corrupto("estado sin registrar"))?;
+        let lineas: Vec<Linea<'_>> = p
+            .lineas
+            .iter()
+            .map(|l| Linea {
+                nombre: &l.nombre,
+                cantidad: l.cantidad,
+            })
+            .collect();
+        let (resumen_productos, unidades) = resumir(&lineas);
+        filas.push(FilaPedido {
+            id_externo: p.id_externo,
+            creado_en: p.creado_en,
+            actualizado_en: p.actualizado_en,
+            fecha_creacion: fuente.zona.to_datetime(p.creado_en).date(),
+            estado_id,
+            cliente_id: p.celular.as_ref().and_then(|t| clientes.get(t).copied()),
+            nombre_cliente: cortar(&p.nombre_cliente, 200),
+            telefono: cortar(&p.telefono, 40),
+            departamento: cortar(&p.departamento, 80),
+            ciudad: cortar(&p.ciudad, 120),
+            municipio_id: municipios.get(i).copied().flatten(),
+            direccion: cortar(&p.direccion, 500),
+            transportadora: cortar(&p.transportadora, 80),
+            transportadora_id: transportadoras.get(i).copied().flatten(),
+            guia: cortar_opcional(p.guia.as_deref(), 80),
+            moneda: fuente.moneda.clone(),
+            total: p.total.max(0),
+            flete: p.flete.max(0),
+            tienda: cortar_opcional(p.tienda.as_deref(), 120),
+            notas_origen: cortar_opcional(p.notas.as_deref(), 1000),
+            novedad: cortar_opcional(p.novedad.as_deref(), 300),
+            resumen_productos,
+            unidades,
+        });
+    }
+
+    // Los que ya estaban, con su grupo, bloqueados hasta el final: si otra sincronización (un pedido que
+    // alguien pidió actualizar) registra el mismo pedido, espera y ve el grupo nuevo.
+    let ids: Vec<i64> = pedidos.iter().map(|p| p.id_externo).collect();
+    let previos: HashMap<i64, String> = sqlx::query_as::<_, (i64, String)>(
+        "SELECT id_externo, grupo::text FROM pedidos.pedido \
+         WHERE empresa_id = $1 AND fuente_id = $2 AND id_externo = ANY($3) FOR UPDATE",
+    )
+    .bind(empresa.valor())
+    .bind(fuente.id)
+    .bind(&ids)
+    .fetch_all(c.conexion())
+    .await
+    .map_err(a_error_persistencia)?
+    .into_iter()
+    .collect();
+
+    let guardados = guardar_pedidos(c, fuente, &filas).await?;
+    if guardados.is_empty() {
+        return Ok(Registro {
+            estados_nuevos,
+            ..Registro::default()
+        });
+    }
+    let por_numero: HashMap<i64, &PedidoRecibido> = pedidos.iter().map(|p| (p.id_externo, *p)).collect();
+    guardar_lineas(c, empresa, &pais, &guardados, &por_numero).await?;
+
+    let mut registro = Registro {
+        estados_nuevos,
+        ..Registro::default()
+    };
+    let mut historial = Vec::new();
+    for g in &guardados {
+        let p = por_numero
+            .get(&g.id_externo)
+            .ok_or_else(|| corrupto("pedido guardado que no llegó"))?;
+        let grupo = Grupo::desde_clave(&g.grupo).ok_or_else(|| corrupto("grupo"))?;
+        let anterior = previos.get(&g.id_externo).and_then(|x| Grupo::desde_clave(x));
+        let ocurrido_en = if g.nuevo {
+            registro.nuevos += 1;
+            // Un pedido nuevo está en su grupo desde que llegó a él; si es pendiente, desde que se creó.
+            p.estado_desde.unwrap_or(match grupo {
+                Grupo::PendienteConfirmacion => p.creado_en,
+                _ => p.actualizado_en.unwrap_or(p.creado_en),
+            })
+        } else {
+            registro.actualizados += 1;
+            match anterior {
+                // Otra sincronización lo creó mientras tanto: ya dejó su fila del historial.
+                None => continue,
+                Some(antes) if antes == grupo => continue,
+                Some(_) => {
+                    registro.cambios_de_grupo += 1;
+                    p.estado_desde.or(p.actualizado_en).unwrap_or(ahora)
+                }
+            }
+        };
+        historial.push(FilaHistorial {
+            pedido_id: g.id,
+            estado_id: g.estado_externo_id,
+            grupo: grupo.clave(),
+            grupo_anterior: if g.nuevo { None } else { anterior.map(Grupo::clave) },
+            ocurrido_en,
+            fecha: fuente.zona.to_datetime(ocurrido_en).date(),
+        });
+    }
+    let salidas = guardar_historial(c, empresa, &historial).await?;
+    if !salidas.is_empty() {
+        al_cambiar.salieron_de_pendiente(c, empresa, &salidas).await?;
+    }
+    avisar(c, empresa).await?;
+    Ok(registro)
+}
+
+async fn pais_de_la_fuente(c: &mut UnidadDeTrabajo, fuente: &Fuente) -> Result<String, ErrorPersistencia> {
+    sqlx::query_scalar("SELECT pais FROM pedidos.fuente WHERE empresa_id = $1 AND id = $2")
+        .bind(fuente.empresa.valor())
+        .bind(fuente.id)
+        .fetch_optional(c.conexion())
+        .await
+        .map_err(a_error_persistencia)?
+        .ok_or(ErrorPersistencia::FueraDeAlcance)
+}
+
+/// PED-03 · Los estados de la página: los que no existían quedan con el grupo que sugieren las reglas.
+/// Devuelve el ID de cada nombre y los nombres nuevos.
+async fn registrar_estados(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    pais: &str,
+    pedidos: &[&PedidoRecibido],
+) -> Result<(HashMap<String, i64>, Vec<String>), ErrorPersistencia> {
+    let mut nombres = Vec::new();
+    let mut grupos = Vec::new();
+    for p in pedidos {
+        let nombre = nombre_de_estado(&p.estado);
+        if !nombres.contains(&nombre) {
+            grupos.push(Grupo::sugerido(&p.estado).clave());
+            nombres.push(nombre);
+        }
+    }
+    let nuevos: Vec<String> = sqlx::query_scalar(
+        "INSERT INTO pedidos.estado_externo (empresa_id, pais, nombre, grupo_sugerido) \
+         SELECT $1, $2, e.nombre, e.grupo::pedidos.grupo_estado FROM unnest($3::text[], $4::text[]) AS e(nombre, grupo) \
+         ON CONFLICT (empresa_id, origen, pais, (nucleo.normalizar(nombre))) DO NOTHING RETURNING nombre",
+    )
+    .bind(empresa.valor())
+    .bind(pais)
+    .bind(&nombres)
+    .bind(&grupos)
+    .fetch_all(c.conexion())
+    .await
+    .map_err(a_error_persistencia)?;
+    // Los recién creados no se ven en el SELECT de la misma sentencia; en esta, sí.
+    let ids: HashMap<String, i64> = sqlx::query_as::<_, (String, i64)>(
+        "SELECT n.nombre, e.id FROM unnest($3::text[]) AS n(nombre) \
+         JOIN pedidos.estado_externo e ON e.empresa_id = $1 AND e.origen = 'dropi' AND e.pais = $2 \
+          AND nucleo.normalizar(e.nombre) = nucleo.normalizar(n.nombre)",
+    )
+    .bind(empresa.valor())
+    .bind(pais)
+    .bind(&nombres)
+    .fetch_all(c.conexion())
+    .await
+    .map_err(a_error_persistencia)?
+    .into_iter()
+    .collect();
+    Ok((ids, nuevos))
+}
+
+/// Crea los nuevos y actualiza solo los que cambiaron (PED-01). Devuelve los que tocó.
+async fn guardar_pedidos(
+    c: &mut UnidadDeTrabajo,
+    fuente: &Fuente,
+    filas: &[FilaPedido],
+) -> Result<Vec<Guardado>, ErrorPersistencia> {
+    let filas = serde_json::to_value(filas).map_err(|e| ErrorPersistencia::Otro(e.to_string()))?;
+    // `grupo` lo pone el disparador con el del estado; el valor del INSERT no se usa.
+    sqlx::query_as(
+        "INSERT INTO pedidos.pedido AS p (empresa_id, fuente_id, id_externo, creado_en_origen, actualizado_en_origen, \
+            fecha_creacion, estado_externo_id, grupo, cliente_id, nombre_cliente, telefono, departamento, ciudad, \
+            municipio_id, direccion, transportadora, transportadora_id, guia, moneda, total, flete, tienda, \
+            notas_origen, novedad, resumen_productos, unidades) \
+         SELECT $1, $2, f.id_externo, f.creado_en, f.actualizado_en, f.fecha_creacion, f.estado_id, 'sin_estado', \
+            f.cliente_id, f.nombre_cliente, f.telefono, f.departamento, f.ciudad, f.municipio_id, f.direccion, \
+            f.transportadora, f.transportadora_id, f.guia, f.moneda, f.total, f.flete, f.tienda, f.notas_origen, \
+            f.novedad, f.resumen_productos, f.unidades \
+         FROM jsonb_to_recordset($3) AS f(id_externo bigint, creado_en timestamptz, actualizado_en timestamptz, \
+            fecha_creacion date, estado_id bigint, cliente_id bigint, nombre_cliente text, telefono text, \
+            departamento text, ciudad text, municipio_id integer, direccion text, transportadora text, \
+            transportadora_id smallint, guia text, moneda text, total bigint, flete bigint, tienda text, \
+            notas_origen text, novedad text, resumen_productos text, unidades integer) \
+         ON CONFLICT (fuente_id, id_externo) DO UPDATE SET \
+            creado_en_origen = EXCLUDED.creado_en_origen, \
+            actualizado_en_origen = coalesce(EXCLUDED.actualizado_en_origen, p.actualizado_en_origen), \
+            fecha_creacion = EXCLUDED.fecha_creacion, estado_externo_id = EXCLUDED.estado_externo_id, \
+            cliente_id = EXCLUDED.cliente_id, nombre_cliente = EXCLUDED.nombre_cliente, telefono = EXCLUDED.telefono, \
+            departamento = EXCLUDED.departamento, ciudad = EXCLUDED.ciudad, municipio_id = EXCLUDED.municipio_id, \
+            direccion = EXCLUDED.direccion, transportadora = EXCLUDED.transportadora, \
+            transportadora_id = EXCLUDED.transportadora_id, guia = EXCLUDED.guia, moneda = EXCLUDED.moneda, \
+            total = EXCLUDED.total, flete = EXCLUDED.flete, tienda = EXCLUDED.tienda, \
+            notas_origen = EXCLUDED.notas_origen, novedad = EXCLUDED.novedad, \
+            resumen_productos = EXCLUDED.resumen_productos, \
+            unidades = EXCLUDED.unidades, retirado_en = NULL, sincronizado_en = now() \
+         WHERE p.retirado_en IS NOT NULL OR \
+            (p.creado_en_origen, coalesce(EXCLUDED.actualizado_en_origen, p.actualizado_en_origen), p.fecha_creacion, \
+             p.estado_externo_id, p.cliente_id, p.nombre_cliente, p.telefono, p.departamento, p.ciudad, p.municipio_id, \
+             p.direccion, p.transportadora, p.transportadora_id, p.guia, p.moneda, p.total, p.flete, p.tienda, \
+             p.notas_origen, p.novedad, p.resumen_productos, p.unidades) IS DISTINCT FROM \
+            (EXCLUDED.creado_en_origen, p.actualizado_en_origen, EXCLUDED.fecha_creacion, EXCLUDED.estado_externo_id, \
+             EXCLUDED.cliente_id, EXCLUDED.nombre_cliente, EXCLUDED.telefono, EXCLUDED.departamento, EXCLUDED.ciudad, \
+             EXCLUDED.municipio_id, EXCLUDED.direccion, EXCLUDED.transportadora, EXCLUDED.transportadora_id, \
+             EXCLUDED.guia, EXCLUDED.moneda, EXCLUDED.total, EXCLUDED.flete, EXCLUDED.tienda, EXCLUDED.notas_origen, \
+             EXCLUDED.novedad, EXCLUDED.resumen_productos, EXCLUDED.unidades) \
+         RETURNING p.id, p.id_externo, (xmax = 0) AS nuevo, p.grupo::text AS grupo, p.estado_externo_id",
+    )
+    .bind(fuente.empresa.valor())
+    .bind(fuente.id)
+    .bind(filas)
+    .fetch_all(c.conexion())
+    .await
+    .map_err(a_error_persistencia)
+}
+
+/// Las líneas de los pedidos que cambiaron se reemplazan, cada una con su producto del catálogo (PED-08).
+async fn guardar_lineas(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    pais: &str,
+    guardados: &[Guardado],
+    pedidos: &HashMap<i64, &PedidoRecibido>,
+) -> Result<(), ErrorPersistencia> {
+    let mut filas = Vec::new();
+    for g in guardados {
+        let Some(p) = pedidos.get(&g.id_externo) else {
+            continue;
+        };
+        for (i, l) in p.lineas.iter().enumerate() {
+            filas.push(FilaLinea {
+                pedido_id: g.id,
+                posicion: i + 1,
+                producto_id_externo: l.producto_id_externo,
+                nombre_producto: cortar(&l.nombre, 300),
+                cantidad: l.cantidad,
+                producto_id: None,
+            });
+        }
+    }
+    let consulta: Vec<(Option<i64>, &str)> = filas
+        .iter()
+        .map(|f| (f.producto_id_externo, f.nombre_producto.as_str()))
+        .collect();
+    let productos = productos::api::reconocer(c, empresa, pais, &consulta).await?;
+    for (fila, producto) in filas.iter_mut().zip(productos) {
+        fila.producto_id = producto;
+    }
+    let ids: Vec<i64> = guardados.iter().map(|g| g.id).collect();
+    sqlx::query("DELETE FROM pedidos.linea WHERE empresa_id = $1 AND pedido_id = ANY($2)")
+        .bind(empresa.valor())
+        .bind(&ids)
+        .execute(c.conexion())
+        .await
+        .map_err(a_error_persistencia)?;
+    if filas.is_empty() {
+        return Ok(());
+    }
+    let filas = serde_json::to_value(&filas).map_err(|e| ErrorPersistencia::Otro(e.to_string()))?;
+    sqlx::query(
+        "INSERT INTO pedidos.linea (empresa_id, pedido_id, posicion, producto_id_externo, nombre_producto, cantidad, \
+            producto_id) \
+         SELECT $1, f.pedido_id, f.posicion, f.producto_id_externo, f.nombre_producto, f.cantidad, f.producto_id \
+         FROM jsonb_to_recordset($2) AS f(pedido_id bigint, posicion smallint, producto_id_externo bigint, \
+            nombre_producto text, cantidad integer, producto_id bigint)",
+    )
+    .bind(empresa.valor())
+    .bind(filas)
+    .execute(c.conexion())
+    .await
+    .map_err(a_error_persistencia)?;
+    Ok(())
+}
+
+/// Guarda los cambios de grupo y devuelve los que sacaron a un pedido de pendiente.
+async fn guardar_historial(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    filas: &[FilaHistorial],
+) -> Result<Vec<SalidaDePendiente>, ErrorPersistencia> {
+    if filas.is_empty() {
+        return Ok(Vec::new());
+    }
+    let filas = serde_json::to_value(filas).map_err(|e| ErrorPersistencia::Otro(e.to_string()))?;
+    let guardadas: Vec<(i64, i64, String, Option<String>, jiff_sqlx::Timestamp)> = sqlx::query_as(
+        "INSERT INTO pedidos.historial_estado (empresa_id, pedido_id, estado_externo_id, grupo, grupo_anterior, \
+            ocurrido_en, fecha) \
+         SELECT $1, f.pedido_id, f.estado_id, f.grupo::pedidos.grupo_estado, f.grupo_anterior::pedidos.grupo_estado, \
+            f.ocurrido_en, f.fecha \
+         FROM jsonb_to_recordset($2) AS f(pedido_id bigint, estado_id bigint, grupo text, grupo_anterior text, \
+            ocurrido_en timestamptz, fecha date) \
+         RETURNING id, pedido_id, grupo::text, grupo_anterior::text, ocurrido_en",
+    )
+    .bind(empresa.valor())
+    .bind(filas)
+    .fetch_all(c.conexion())
+    .await
+    .map_err(a_error_persistencia)?;
+    Ok(guardadas
+        .into_iter()
+        .filter(|(_, _, _, anterior, _)| anterior.as_deref() == Some(Grupo::PendienteConfirmacion.clave()))
+        .map(|(historial, pedido, grupo, _, ocurrido_en)| SalidaDePendiente {
+            historial,
+            pedido,
+            grupo,
+            ocurrido_en: ocurrido_en.to_jiff(),
+        })
+        .collect())
+}
+
+async fn avisar(c: &mut UnidadDeTrabajo, empresa: IdEmpresa) -> Result<(), ErrorPersistencia> {
+    let evento = Evento {
+        empresa: Some(empresa.valor()),
+        tema: TEMA,
+    };
+    EventosPg.publicar(c, evento).await
+}
+
+pub(crate) async fn retirar_ausentes(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    fuente: i64,
+    dia: Date,
+    presentes: &[i64],
+) -> Result<Retiro, ErrorPersistencia> {
+    let guardados: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pedidos.pedido \
+         WHERE empresa_id = $1 AND fuente_id = $2 AND fecha_creacion = $3 AND retirado_en IS NULL",
+    )
+    .bind(empresa.valor())
+    .bind(fuente)
+    .bind(dia.to_sqlx())
+    .fetch_one(c.conexion())
+    .await
+    .map_err(a_error_persistencia)?;
+    let guardados = u32::try_from(guardados).unwrap_or(u32::MAX);
+    let mut distintos: Vec<i64> = presentes.to_vec();
+    distintos.sort_unstable();
+    distintos.dedup();
+    if !se_puede_retirar(distintos.len(), guardados as usize) {
+        return Ok(Retiro {
+            guardados,
+            retirados: 0,
+        });
+    }
+    let retirados = sqlx::query(
+        "UPDATE pedidos.pedido SET retirado_en = now() \
+         WHERE empresa_id = $1 AND fuente_id = $2 AND fecha_creacion = $3 AND retirado_en IS NULL \
+           AND id_externo <> ALL($4)",
+    )
+    .bind(empresa.valor())
+    .bind(fuente)
+    .bind(dia.to_sqlx())
+    .bind(&distintos)
+    .execute(c.conexion())
+    .await
+    .map_err(a_error_persistencia)?
+    .rows_affected();
+    if retirados > 0 {
+        avisar(c, empresa).await?;
+    }
+    Ok(Retiro {
+        guardados,
+        retirados: u32::try_from(retirados).unwrap_or(u32::MAX),
+    })
+}
+
+pub(crate) async fn guardados_por_dia(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    fuente: i64,
+    desde: Date,
+    hasta: Date,
+) -> Result<BTreeMap<Date, u32>, ErrorPersistencia> {
+    let filas: Vec<(jiff_sqlx::Date, i64)> = sqlx::query_as(
+        "SELECT fecha_creacion, count(*) FROM pedidos.pedido \
+         WHERE empresa_id = $1 AND fuente_id = $2 AND fecha_creacion BETWEEN $3 AND $4 AND retirado_en IS NULL \
+         GROUP BY fecha_creacion",
+    )
+    .bind(empresa.valor())
+    .bind(fuente)
+    .bind(desde.to_sqlx())
+    .bind(hasta.to_sqlx())
+    .fetch_all(c.conexion())
+    .await
+    .map_err(a_error_persistencia)?;
+    Ok(filas
+        .into_iter()
+        .map(|(dia, n)| (dia.to_jiff(), u32::try_from(n).unwrap_or(u32::MAX)))
+        .collect())
+}
+
+pub(crate) async fn crear_fuente(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    nombre: &str,
+    pais: &str,
+) -> Result<i64, ErrorPersistencia> {
+    sqlx::query_scalar(
+        "INSERT INTO pedidos.fuente (empresa_id, origen, nombre, pais) VALUES ($1, 'dropi', $2, $3) RETURNING id",
+    )
+    .bind(empresa.valor())
+    .bind(nombre)
+    .bind(pais)
+    .fetch_one(c.conexion())
+    .await
+    .map_err(a_error_persistencia)
+}
+
+pub(crate) async fn renombrar_fuente(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    fuente: i64,
+    nombre: &str,
+) -> Result<(), ErrorPersistencia> {
+    sqlx::query("UPDATE pedidos.fuente SET nombre = $3 WHERE empresa_id = $1 AND id = $2")
+        .bind(empresa.valor())
+        .bind(fuente)
+        .bind(nombre)
+        .execute(c.conexion())
+        .await
+        .map_err(a_error_persistencia)?;
+    Ok(())
+}
+
+pub(crate) async fn ubicar(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    pedido: i64,
+) -> Result<Option<(i64, i64)>, ErrorPersistencia> {
+    sqlx::query_as("SELECT fuente_id, id_externo FROM pedidos.pedido WHERE empresa_id = $1 AND id = $2")
+        .bind(empresa.valor())
+        .bind(pedido)
+        .fetch_optional(c.conexion())
+        .await
+        .map_err(a_error_persistencia)
+}
+
+pub(crate) async fn relacionar_producto(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    producto: i64,
+    pais: &str,
+    nombre: &str,
+    ids_dropi: &[i64],
+) -> Result<u64, ErrorPersistencia> {
+    // Las dos actualizaciones tocan filas distintas: las que eran del producto y las que no. Solo cuentan los
+    // pedidos de las cuentas del país del producto (ADR 0014): si cambió de país, suelta los del otro.
+    let cambiadas: i64 = sqlx::query_scalar(
+        "WITH del_pais AS ( \
+           SELECT p.id FROM pedidos.pedido p \
+           JOIN pedidos.fuente f ON f.empresa_id = p.empresa_id AND f.id = p.fuente_id \
+           WHERE p.empresa_id = $1 AND f.pais = $5), \
+         soltadas AS ( \
+           UPDATE pedidos.linea SET producto_id = NULL \
+           WHERE empresa_id = $1 AND producto_id = $2 \
+             AND NOT (pedido_id IN (SELECT id FROM del_pais) \
+                      AND (coalesce(producto_id_externo = ANY($4), false) \
+                           OR nucleo.normalizar(nombre_producto) = nucleo.normalizar($3))) \
+           RETURNING 1), \
+         tomadas AS ( \
+           UPDATE pedidos.linea SET producto_id = $2 \
+           WHERE empresa_id = $1 AND producto_id IS DISTINCT FROM $2 \
+             AND pedido_id IN (SELECT id FROM del_pais) \
+             AND (producto_id_externo = ANY($4) \
+                  OR (producto_id IS NULL AND nucleo.normalizar(nombre_producto) = nucleo.normalizar($3))) \
+           RETURNING 1) \
+         SELECT (SELECT count(*) FROM soltadas) + (SELECT count(*) FROM tomadas)",
+    )
+    .bind(empresa.valor())
+    .bind(producto)
+    .bind(nombre)
+    .bind(ids_dropi)
+    .bind(pais)
+    .fetch_one(c.conexion())
+    .await
+    .map_err(a_error_persistencia)?;
+    Ok(u64::try_from(cambiadas).unwrap_or(0))
+}

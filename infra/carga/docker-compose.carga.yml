@@ -1,0 +1,36 @@
+# Prueba de carga (make carga · infra/carga/correr.sh): un proyecto aparte, `notiasis-carga`, con su propia base y sus
+# volúmenes, que se borra al terminar. Usa la imagen de `make dev`; la API queda en http://127.0.0.1:8100.
+# El worker habla con el simulador de Dropi, nunca con Dropi.
+
+services:
+  migraciones:
+    environment:
+      NOTIASIS_ENTORNO: desarrollo
+
+  api:
+    environment:
+      NOTIASIS_ENTORNO: desarrollo
+      NOTIASIS_URL_PUBLICA: http://127.0.0.1:8100
+      NOTIASIS_CONFIAR_PROXY: "false"
+      # Cada persona simulada entra con su propia sesión desde la misma IP.
+      NOTIASIS_LIMITE_PUBLICO: "10000"
+      RUST_LOG: warn
+    ports:
+      - "127.0.0.1:8100:8080"
+
+  worker:
+    environment:
+      NOTIASIS_ENTORNO: desarrollo
+      NOTIASIS_DROPI_URL: http://dropi-simulador:8090
+      RUST_LOG: warn
+    depends_on:
+      dropi-simulador: { condition: service_started }
+
+  dropi-simulador:
+    image: notiasis-backend:${VERSION:-local}
+    command: ["simulador-dropi"]
+    environment:
+      NOTIASIS_ENTORNO: desarrollo
+      RUST_LOG: warn
+    expose:
+      - "8090"

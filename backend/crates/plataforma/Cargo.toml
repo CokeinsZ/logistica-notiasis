@@ -1,0 +1,37 @@
+[package]
+name = "plataforma"
+description = "Infraestructura técnica compartida: configuración, base de datos (con el alcance de cada transacción), HTTP y telemetría. Sin reglas de negocio."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# Base de datos efímera para pruebas de integración. No se usa en producción.
+pruebas = []
+
+[dependencies]
+argon2.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+base64.workspace = true
+contratos.workspace = true
+flate2.workspace = true
+futures-util.workspace = true
+getrandom.workspace = true
+nucleo.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+http-body-util.workspace = true
+tower.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,31 @@
+[package]
+name = "configuracion"
+description = "Ajustes de cada empresa: horario de día, anticipo, alertas y retención."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+auditoria.workspace = true
+axum.workspace = true
+contratos.workspace = true
+jiff.workspace = true
+jiff-sqlx.workspace = true
+notificaciones.workspace = true
+nucleo.workspace = true
+plataforma.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+utoipa.workspace = true
+utoipa-axum.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+
+[lints]
+workspace = true

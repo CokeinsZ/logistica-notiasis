@@ -1,0 +1,431 @@
+/* Mi día, la ficha de gestión, el WhatsApp y «Por pasar a Dropi» (fase 5). Pensado primero para el celular:
+   botones de al menos 44 px de alto y nada más ancho que 320 px. Los colores del semáforo van en bordes (no
+   en el texto), para que el contraste sea siempre el de la tinta. */
+
+.saludo {
+  font-size: 18px;
+  font-weight: 650;
+  margin: 4px 2px;
+}
+
+.insignias {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* Semáforo: día 1 verde, día 2 amarillo, día 3 o más rojo */
+.semaforo {
+  display: inline-block;
+  font-size: 13px;
+  font-weight: 650;
+  background: var(--chip);
+  border-radius: 6px;
+  padding: 1px 8px;
+  border-left: 4px solid var(--linea);
+}
+.semaforo.dia_1,
+.tarjeta.pedido.dia_1,
+.paso.dia_1,
+.grupo-ruta.dia_1 {
+  border-left-color: var(--semaforo-verde);
+}
+.semaforo.dia_2,
+.tarjeta.pedido.dia_2,
+.paso.dia_2,
+.grupo-ruta.dia_2 {
+  border-left-color: var(--semaforo-amarillo);
+}
+.semaforo.dia_3,
+.tarjeta.pedido.dia_3,
+.paso.dia_3,
+.grupo-ruta.dia_3 {
+  border-left-color: var(--semaforo-rojo);
+}
+
+.tarjeta.pedido {
+  border-left-width: 5px;
+}
+.tarjeta.pedido > div {
+  margin-top: 4px;
+}
+
+.grupo-ruta {
+  font-size: 15px;
+  margin: 18px 2px 8px;
+  padding-left: 8px;
+  border-left: 4px solid var(--linea);
+}
+
+/* La ruta del día: tres pasos que también filtran */
+.ruta {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.paso {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  background: var(--tarjeta);
+  color: var(--tinta);
+  border: 1px solid var(--linea);
+  border-left: 5px solid var(--linea);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+.paso[aria-pressed='true'] {
+  outline: 2px solid var(--fondo-encabezado);
+  outline-offset: 1px;
+}
+.paso-titulo {
+  font-weight: 650;
+  font-size: 14px;
+}
+.paso-total {
+  font-size: 26px;
+  line-height: 1.1;
+}
+@media (max-width: 560px) {
+  .ruta {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Progreso y resultado contra ayer */
+.resultados progress {
+  width: 100%;
+  height: 10px;
+  margin: 6px 0;
+  accent-color: var(--bien);
+}
+.resultados .sub {
+  font-size: 14px;
+  margin: 8px 0 6px;
+}
+.cifras {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.cifras > div {
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+}
+.cifras strong {
+  font-size: 22px;
+}
+.texto-bien {
+  color: var(--bien);
+}
+.texto-mal {
+  color: var(--rojo);
+}
+
+/* Botones de gestión: grandes, uno al lado del otro */
+.botones-gestion {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+}
+.botones-gestion .boton,
+.tarjeta.pedido .acciones .boton {
+  min-height: 44px;
+}
+.boton.confirmar {
+  color: var(--bien);
+  border-color: var(--bien);
+}
+.boton.cancelar {
+  color: var(--rojo);
+  border-color: var(--rojo);
+}
+.boton.gestionado[aria-expanded='true'] {
+  background: var(--alerta-suave);
+  color: var(--alerta);
+}
+.boton.whatsapp {
+  background: #146c34;
+  border-color: #146c34;
+  color: #fff;
+}
+a.boton {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+/* Registrar gestión */
+.panel-gestion {
+  border-top: 1px dashed var(--linea);
+  margin-top: 10px;
+  padding-top: 10px;
+}
+.opciones,
+.mensajes {
+  border: 0;
+  padding: 0;
+  margin: 8px 0;
+  min-width: 0;
+}
+.opciones legend,
+.mensajes legend {
+  font-weight: 600;
+  font-size: 14px;
+  padding: 0;
+  margin-bottom: 4px;
+}
+.opciones label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--linea);
+  border-radius: 9px;
+  padding: 10px 12px;
+  margin: 4px 6px 0 0;
+  font-size: 14px;
+  cursor: pointer;
+}
+.opciones label:has(input:checked) {
+  border-color: var(--fondo-encabezado);
+  background: var(--rojo-suave);
+}
+.opciones input,
+.mensaje-opcion input {
+  accent-color: var(--fondo-encabezado);
+}
+
+/* WhatsApp: las plantillas para elegir */
+.mensaje-opcion {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--linea);
+  cursor: pointer;
+}
+.mensaje-opcion > span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  align-items: center;
+  min-width: 0;
+}
+/* NOT-10 · WhatsApp: los datos del pedido para marcar */
+.datos-mensaje,
+.datos-plantilla {
+  border: 0;
+  padding: 0;
+  margin: 12px 0 0;
+  min-width: 0;
+}
+.datos-mensaje legend,
+.datos-plantilla legend {
+  font-weight: 600;
+  font-size: 14px;
+  padding: 0;
+  margin-bottom: 4px;
+}
+.chips-datos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.chip-dato {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--linea);
+  border-radius: 999px;
+  padding: 6px 12px 6px 8px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.chip-dato input {
+  accent-color: var(--fondo-encabezado);
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+.chip-dato:has(input:checked) {
+  border-color: var(--fondo-encabezado);
+  background: var(--rojo-suave);
+}
+.chip-dato:has(input:disabled) {
+  color: var(--tenue);
+  border-style: dashed;
+  cursor: default;
+}
+.datos-plantilla .casillas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 0 12px;
+}
+.datos-plantilla .casilla {
+  margin-top: 8px;
+}
+.datos-plantilla .error-campo,
+.whatsapp-aviso {
+  color: var(--rojo);
+  font-size: 13px;
+  margin-top: 4px;
+}
+.variables {
+  margin-top: 8px;
+}
+.grupo-variables {
+  margin-top: 8px;
+}
+.grupo-variables > .pequeno {
+  display: block;
+  margin-bottom: 4px;
+}
+.boton-enlace {
+  border: 0;
+  background: none;
+  padding: 0;
+  margin-top: 4px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--tinta);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.texto-mensaje,
+.texto-nota {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  background: var(--chip);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 14px;
+  margin: 6px 0;
+  width: 100%;
+}
+
+/* Ficha de gestión */
+.dialogo:has(.ficha-gestion) {
+  max-width: 640px;
+}
+.ficha-gestion h4,
+.dialogo h4 {
+  margin: 16px 0 6px;
+  font-size: 15px;
+}
+.alerta-precio {
+  margin: 6px 0;
+}
+/* GES-14 · Las alertas de un pedido y las marcas de su cliente (CLI-04). */
+.alertas {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0;
+  display: grid;
+  gap: 4px;
+}
+.alertas .aviso {
+  margin: 0;
+  padding: 6px 10px;
+}
+.alertas .mal,
+.marca-cliente.mal {
+  background: var(--rojo-suave);
+  color: var(--rojo);
+}
+.alertas .bien,
+.marca-cliente.bien {
+  background: var(--bien-suave);
+  color: var(--bien);
+}
+.marca-cliente.alerta {
+  background: var(--alerta-suave);
+  color: var(--alerta);
+}
+.comprobante img {
+  display: block;
+  max-width: 100%;
+  max-height: 240px;
+  border-radius: 8px;
+  border: 1px solid var(--linea);
+  margin-top: 6px;
+}
+
+/* Línea de tiempo */
+.linea-de-tiempo {
+  list-style: none;
+  margin: 8px 0 0 6px;
+  padding: 0;
+  border-left: 2px solid var(--linea);
+}
+.suceso {
+  padding: 2px 0 10px 12px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.suceso .enlace {
+  margin-left: 8px;
+  font-weight: 600;
+}
+.atribucion {
+  font-size: 13px;
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+/* «Por pasar a Dropi» */
+.tarjeta.por-pasar {
+  border-left: 5px solid var(--linea);
+}
+.tarjeta.por-pasar.confirmado {
+  border-left-color: var(--bien);
+}
+.tarjeta.por-pasar.cancelado {
+  border-left-color: var(--rojo);
+}
+.marcado {
+  position: sticky;
+  top: 8px;
+  z-index: 1;
+}
+
+/* GES-18 y GES-19 · Novedades y oficina */
+.chips.pestanas .chip {
+  font-size: 15px;
+  padding: 8px 16px;
+}
+.chips.pestanas .insignia {
+  margin-left: 6px;
+}
+.aviso.novedad {
+  margin: 6px 0;
+  padding: 6px 10px;
+  font-weight: 600;
+}
+.seguimiento-ficha {
+  border-top: 1px solid var(--linea);
+  margin-top: 12px;
+  padding-top: 4px;
+}
+/* ENV-08 · Las oficinas de la ciudad del cliente, para copiar en Dropi. */
+details.oficinas-de-la-ciudad {
+  margin: 12px 0;
+}
+details.oficinas-de-la-ciudad > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+details.oficinas-de-la-ciudad .registro .fila span {
+  overflow-wrap: anywhere;
+}

@@ -1,0 +1,471 @@
+//! Transportadoras, recomendaciones y oficinas de la empresa activa (ENV-01 a ENV-04). Las ve
+//! cualquier miembro; las edita quien tiene `editar_envios`. Al editar se envía la `version` que se
+//! leyó: si otra persona la cambió, 409 `registro_cambiado`. Las oficinas propuestas a partir de los
+//! pedidos (ENV-09) son de quien edita.
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use plataforma::http::{ConEmpresa, Consulta, ContextoDeAcceso, CuerpoJson, ErrorHttp, Ruta};
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
+
+use super::{Estado, MunicipioRespuesta, TransportadoraElegida, datos_invalidos};
+use crate::aplicacion::puertos::{Oficina, PropuestaDeOficina, Recomendacion, TransportadoraDeEmpresa};
+use crate::aplicacion::{RevisionDeOficinas, TransportadorasConVersion};
+use crate::dominio::{DatosOficina, DatosRecomendacion, DatosTransportadorasDeEmpresa};
+
+/// Una transportadora con que trabaja la empresa.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct TransportadoraDeEmpresaRespuesta {
+    id: i16,
+    #[schema(example = "CO")]
+    pais: String,
+    #[schema(example = "Interrapidísimo")]
+    nombre: String,
+    /// `false` si la plataforma la desactivó: sigue en la lista, pero no se elige en registros nuevos.
+    activa: bool,
+    #[schema(example = "No recoge los sábados")]
+    nota: Option<String>,
+}
+
+impl From<TransportadoraDeEmpresa> for TransportadoraDeEmpresaRespuesta {
+    fn from(t: TransportadoraDeEmpresa) -> Self {
+        Self {
+            id: t.id,
+            pais: t.pais,
+            nombre: t.nombre,
+            activa: t.activa,
+            nota: t.nota,
+        }
+    }
+}
+
+/// Las transportadoras con que trabaja la empresa, con la versión de la lista (la que se envía al
+/// cambiarla).
+#[derive(Serialize, ToSchema)]
+pub(crate) struct TransportadorasDeEmpresaRespuesta {
+    transportadoras: Vec<TransportadoraDeEmpresaRespuesta>,
+    version: String,
+}
+
+impl From<TransportadorasConVersion> for TransportadorasDeEmpresaRespuesta {
+    fn from(lista: TransportadorasConVersion) -> Self {
+        Self {
+            transportadoras: lista.transportadoras.into_iter().map(Into::into).collect(),
+            version: lista.version,
+        }
+    }
+}
+
+/// Una transportadora del catálogo de un país, con la nota de la empresa.
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct TransportadoraDeEmpresaPeticion {
+    id: i16,
+    #[schema(example = "No recoge los sábados")]
+    nota: Option<String>,
+}
+
+/// La lista completa (reemplaza la anterior), con la `version` que se leyó.
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct TransportadorasDeEmpresaPeticion {
+    version: String,
+    transportadoras: Vec<TransportadoraDeEmpresaPeticion>,
+}
+
+/// Las transportadoras con que trabaja la empresa, por país y nombre (cualquier miembro). Los
+/// formularios de recomendaciones y oficinas ofrecen solo estas.
+#[utoipa::path(get, path = "/envios/mis-transportadoras", tag = "envios",
+    responses((status = 200, description = "Correcto", body = TransportadorasDeEmpresaRespuesta)))]
+pub(crate) async fn transportadoras_de_la_empresa(
+    State(casos): State<Estado>,
+    ConEmpresa(actor): ConEmpresa,
+) -> Result<Json<TransportadorasDeEmpresaRespuesta>, ErrorHttp> {
+    let lista = casos.transportadoras_de_la_empresa(&actor).await?;
+    Ok(Json(lista.into()))
+}
+
+/// Cambiar las transportadoras con que trabaja la empresa (`editar_envios`). Quitar una no cambia las
+/// recomendaciones ni las oficinas que la tienen.
+#[utoipa::path(put, path = "/envios/mis-transportadoras", tag = "envios",
+    request_body = TransportadorasDeEmpresaPeticion,
+    responses((status = 200, description = "Correcto", body = TransportadorasDeEmpresaRespuesta),
+              (status = 403, description = "Sin `editar_envios` (sin_permiso)", content_type = "application/problem+json"),
+              (status = 409, description = "Otra persona cambió la lista (registro_cambiado)", content_type = "application/problem+json"),
+              (status = 422, description = "Datos inválidos (datos_invalidos)", content_type = "application/problem+json")))]
+pub(crate) async fn guardar_transportadoras_de_la_empresa(
+    State(casos): State<Estado>,
+    ConEmpresa(actor): ConEmpresa,
+    acceso: ContextoDeAcceso,
+    CuerpoJson(p): CuerpoJson<TransportadorasDeEmpresaPeticion>,
+) -> Result<Json<TransportadorasDeEmpresaRespuesta>, ErrorHttp> {
+    let lista: Vec<(i16, Option<&str>)> = p
+        .transportadoras
+        .iter()
+        .map(|t| (t.id, t.nota.as_deref()))
+        .collect();
+    let datos = DatosTransportadorasDeEmpresa::nuevos(&lista).map_err(datos_invalidos)?;
+    let guardada = casos
+        .guardar_transportadoras_de_la_empresa(&actor, datos, &p.version, acceso.ip)
+        .await?;
+    Ok(Json(guardada.into()))
+}
+
+/// La transportadora recomendada para una ciudad.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct RecomendacionRespuesta {
+    id: i64,
+    /// Como la escribió la empresa.
+    #[schema(example = "Bello")]
+    ciudad: String,
+    /// El municipio que se reconoció (`null` si no se reconoció: un corregimiento, una errata…).
+    municipio: Option<MunicipioRespuesta>,
+    transportadora: TransportadoraElegida,
+    alterna: Option<TransportadoraElegida>,
+    nota: Option<String>,
+    version: i32,
+}
+
+impl From<Recomendacion> for RecomendacionRespuesta {
+    fn from(r: Recomendacion) -> Self {
+        Self {
+            id: r.id,
+            ciudad: r.ciudad,
+            municipio: r.municipio.map(Into::into),
+            transportadora: r.transportadora.into(),
+            alterna: r.alterna.map(Into::into),
+            nota: r.nota,
+            version: r.version,
+        }
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct RecomendacionPeticion {
+    #[schema(example = "Bello")]
+    ciudad: String,
+    transportadora_id: i16,
+    alterna_id: Option<i16>,
+    nota: Option<String>,
+}
+
+impl RecomendacionPeticion {
+    fn datos(&self) -> Result<DatosRecomendacion, ErrorHttp> {
+        DatosRecomendacion::nuevos(
+            &self.ciudad,
+            self.transportadora_id,
+            self.alterna_id,
+            self.nota.as_deref(),
+        )
+        .map_err(datos_invalidos)
+    }
+}
+
+/// Una recomendación editada, con la `version` que se leyó.
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct EdicionRecomendacionPeticion {
+    version: i32,
+    #[serde(flatten)]
+    recomendacion: RecomendacionPeticion,
+}
+
+/// Las recomendaciones de la empresa, por ciudad (ENV-01, cualquier miembro).
+#[utoipa::path(get, path = "/envios/recomendaciones", tag = "envios",
+    responses((status = 200, description = "Correcto", body = [RecomendacionRespuesta])))]
+pub(crate) async fn recomendaciones(
+    State(casos): State<Estado>,
+    ConEmpresa(actor): ConEmpresa,
+) -> Result<Json<Vec<RecomendacionRespuesta>>, ErrorHttp> {
+    let lista = casos.recomendaciones(&actor).await?;
+    Ok(Json(lista.into_iter().map(Into::into).collect()))
+}
+
+/// Agregar la recomendación de una ciudad (ENV-02, `editar_envios`).
+#[utoipa::path(post, path = "/envios/recomendaciones", tag = "envios", request_body = RecomendacionPeticion,
+    responses((status = 201, description = "Creada", body = RecomendacionRespuesta),
+              (status = 403, description = "Sin `editar_envios` (sin_permiso)", content_type = "application/problem+json"),
+              (status = 409, description = "La ciudad ya tiene una (ciudad_repetida)", content_type = "application/problem+json"),
+              (status = 422, description = "Datos inválidos (datos_invalidos)", content_type = "application/problem+json")))]
+pub(crate) async fn crear_recomendacion(
+    State(casos): State<Estado>,
+    ConEmpresa(actor): ConEmpresa,
+    acceso: ContextoDeAcceso,
+    CuerpoJson(p): CuerpoJson<RecomendacionPeticion>,
+) -> Result<(StatusCode, Json<RecomendacionRespuesta>), ErrorHttp> {
+    let creada = casos.crear_recomendacion(&actor, p.datos()?, acceso.ip).await?;
+    Ok((StatusCode::CREATED, Json(creada.into())))
+}
+
+/// Editar una recomendación (ENV-02, `editar_envios`).
+#[utoipa::path(put, path = "/envios/recomendaciones/{id}", tag = "envios", params(("id" = i64, Path)),
+    request_body = EdicionRecomendacionPeticion,
+    responses((status = 200, description = "Correcto", body = RecomendacionRespuesta),
+              (status = 403, description = "Sin `editar_envios` (sin_permiso)", content_type = "application/problem+json"),
+              (status = 404, description = "No existe (recomendacion_no_encontrada)", content_type = "application/problem+json"),
+              (status = 409, description = "Otra persona la cambió (registro_cambiado) o la ciudad ya tiene otra (ciudad_repetida)", content_type = "application/problem+json"),
+              (status = 422, description = "Datos inválidos (datos_invalidos)", content_type = "application/problem+json")))]
+pub(crate) async fn editar_recomendacion(
+    State(casos): State<Estado>,
+    ConEmpresa(actor): ConEmpresa,
+    acceso: ContextoDeAcceso,
+    Ruta(id): Ruta<i64>,
+    CuerpoJson(p): CuerpoJson<EdicionRecomendacionPeticion>,
+) -> Result<Json<RecomendacionRespuesta>, ErrorHttp> {
+    let datos = p.recomendacion.datos()?;
+    let editada = casos
+        .editar_recomendacion(&actor, id, p.version, datos, acceso.ip)
+        .await?;
+    Ok(Json(editada.into()))
+}
+
+/// Borrar una recomendación (ENV-02, `editar_envios`).
+#[utoipa::path(delete, path = "/envios/recomendaciones/{id}", tag = "envios", params(("id" = i64, Path)),
+    responses((status = 204, description = "Hecho"),
+              (status = 403, description = "Sin `editar_envios` (sin_permiso)", content_type = "application/problem+json"),
+              (status = 404, description = "No existe (recomendacion_no_encontrada)", content_type = "application/problem+json")))]
+pub(crate) async fn borrar_recomendacion(
+    State(casos): State<Estado>,
+    ConEmpresa(actor): ConEmpresa,
+    acceso: ContextoDeAcceso,
+    Ruta(id): Ruta<i64>,
+) -> Result<StatusCode, ErrorHttp> {
+    casos.borrar_recomendacion(&actor, id, acceso.ip).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Una oficina donde el cliente reclama el pedido.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct OficinaRespuesta {
+    id: i64,
+    /// Vacío si no se sabe.
+    #[schema(example = "Antioquia")]
+    departamento: String,
+    #[schema(example = "Andes")]
+    ciudad: String,
+    /// El municipio que se reconoció (`null` si no se reconoció).
+    municipio: Option<MunicipioRespuesta>,
+    /// Se copia tal cual en Dropi.
+    #[schema(example = "RECLAMA EN OFICINA - AGE/ANDES/ANT/COL/KR 51 50 87")]
+    direccion: String,
+    transportadora: Option<TransportadoraElegida>,
+    nota: Option<String>,
+    /// ENV-09 · Cuántos pedidos guardados (los de los últimos 3 meses) se reclaman en esta oficina, según el
+    /// último conteo (cada hora).
+    usos: u32,
+    activa: bool,
+    version: i32,
+}
+
+impl From<Oficina> for OficinaRespuesta {
+    fn from(o: Oficina) -> Self {
+        Self {
+            id: o.id,
+            departamento: o.departamento,
+            ciudad: o.ciudad,
+            municipio: o.municipio.map(Into::into),
+            direccion: o.direccion,
+            transportadora: o.transportadora.map(Into::into),
+            nota: o.nota,
+            usos: o.usos,
+            activa: o.activa,
+            version: o.version,
+        }
+    }
+}
+
+fn activa_por_omision() -> bool {
+    true
+}
+
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct OficinaPeticion {
+    departamento: Option<String>,
+    ciudad: String,
+    direccion: String,
+    transportadora_id: Option<i16>,
+    nota: Option<String>,
+    /// `false` la desactiva (no se borran). Si no viene, activa.
+    #[serde(default = "activa_por_omision")]
+    activa: bool,
+}
+
+impl OficinaPeticion {
+    fn datos(&self) -> Result<DatosOficina, ErrorHttp> {
+        DatosOficina::nuevos(
+            self.departamento.as_deref(),
+            &self.ciudad,
+            &self.direccion,
+            self.transportadora_id,
+            self.nota.as_deref(),
+            self.activa,
+        )
+        .map_err(datos_invalidos)
+    }
+}
+
+/// Una oficina editada, con la `version` que se leyó.
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct EdicionOficinaPeticion {
+    version: i32,
+    #[serde(flatten)]
+    oficina: OficinaPeticion,
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct FiltroOficinas {
+    /// Incluir las desactivadas (solo con `editar_envios`; sin él no cambia nada).
+    #[serde(default)]
+    incluir_inactivas: bool,
+}
+
+/// Las oficinas de la empresa, por departamento y ciudad, de la más usada a la menos (ENV-03, cualquier miembro).
+#[utoipa::path(get, path = "/envios/oficinas", tag = "envios", params(FiltroOficinas),
+    responses((status = 200, description = "Correcto", body = [OficinaRespuesta])))]
+pub(crate) async fn oficinas(
+    State(casos): State<Estado>,
+    ConEmpresa(actor): ConEmpresa,
+    Consulta(filtro): Consulta<FiltroOficinas>,
+) -> Result<Json<Vec<OficinaRespuesta>>, ErrorHttp> {
+    let lista = casos.oficinas(&actor, filtro.incluir_inactivas).await?;
+    Ok(Json(lista.into_iter().map(Into::into).collect()))
+}
+
+/// Agregar una oficina (ENV-04, `editar_envios`).
+#[utoipa::path(post, path = "/envios/oficinas", tag = "envios", request_body = OficinaPeticion,
+    responses((status = 201, description = "Creada", body = OficinaRespuesta),
+              (status = 403, description = "Sin `editar_envios` (sin_permiso)", content_type = "application/problem+json"),
+              (status = 409, description = "Ya está en la lista (oficina_repetida)", content_type = "application/problem+json"),
+              (status = 422, description = "Datos inválidos (datos_invalidos)", content_type = "application/problem+json")))]
+pub(crate) async fn crear_oficina(
+    State(casos): State<Estado>,
+    ConEmpresa(actor): ConEmpresa,
+    acceso: ContextoDeAcceso,
+    CuerpoJson(p): CuerpoJson<OficinaPeticion>,
+) -> Result<(StatusCode, Json<OficinaRespuesta>), ErrorHttp> {
+    let creada = casos.crear_oficina(&actor, p.datos()?, acceso.ip).await?;
+    Ok((StatusCode::CREATED, Json(creada.into())))
+}
+
+/// Editar o desactivar una oficina (ENV-04, `editar_envios`).
+#[utoipa::path(put, path = "/envios/oficinas/{id}", tag = "envios", params(("id" = i64, Path)),
+    request_body = EdicionOficinaPeticion,
+    responses((status = 200, description = "Correcto", body = OficinaRespuesta),
+              (status = 403, description = "Sin `editar_envios` (sin_permiso)", content_type = "application/problem+json"),
+              (status = 404, description = "No existe (oficina_no_encontrada)", content_type = "application/problem+json"),
+              (status = 409, description = "Otra persona la cambió (registro_cambiado) o ya está en la lista (oficina_repetida)", content_type = "application/problem+json"),
+              (status = 422, description = "Datos inválidos (datos_invalidos)", content_type = "application/problem+json")))]
+pub(crate) async fn editar_oficina(
+    State(casos): State<Estado>,
+    ConEmpresa(actor): ConEmpresa,
+    acceso: ContextoDeAcceso,
+    Ruta(id): Ruta<i64>,
+    CuerpoJson(p): CuerpoJson<EdicionOficinaPeticion>,
+) -> Result<Json<OficinaRespuesta>, ErrorHttp> {
+    let datos = p.oficina.datos()?;
+    let editada = casos
+        .editar_oficina(&actor, id, p.version, datos, acceso.ip)
+        .await?;
+    Ok(Json(editada.into()))
+}
+
+/// ENV-09 · Una dirección de reclamo en oficina que se repite en los pedidos guardados y no es de ninguna oficina de
+/// la lista.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct PropuestaRespuesta {
+    id: i64,
+    /// Como lo escribe Dropi, en el pedido más reciente.
+    #[schema(example = "ANTIOQUIA")]
+    departamento: String,
+    #[schema(example = "YARUMAL")]
+    ciudad: String,
+    /// El municipio que se reconoció (`null` si no se reconoció).
+    municipio: Option<MunicipioRespuesta>,
+    /// Como llegó en el pedido más reciente: se puede agregar tal cual como oficina.
+    #[schema(example = "RECLAMA EN OFICINA - AGE/YARUMAL/ANT/COL/CL 20 19 51")]
+    direccion: String,
+    /// La transportadora que llevó más de esos pedidos.
+    transportadora: Option<TransportadoraElegida>,
+    /// Cuántos pedidos guardados tienen esta dirección (2 o más).
+    pedidos: u32,
+    /// Cuándo se creó el más reciente (RFC 3339).
+    ultimo_pedido_en: String,
+}
+
+impl From<PropuestaDeOficina> for PropuestaRespuesta {
+    fn from(p: PropuestaDeOficina) -> Self {
+        Self {
+            id: p.id,
+            departamento: p.departamento,
+            ciudad: p.ciudad,
+            municipio: p.municipio.map(Into::into),
+            direccion: p.direccion,
+            transportadora: p.transportadora.map(Into::into),
+            pedidos: p.pedidos,
+            ultimo_pedido_en: p.ultimo_pedido_en.to_string(),
+        }
+    }
+}
+
+/// ENV-09 · Lo que dejó revisar los pedidos.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct RevisionRespuesta {
+    /// Los pedidos guardados que se reclaman en una oficina («RECLAMA EN OFICINA - …»).
+    pedidos: u32,
+    /// Cuántos de ellos van a una oficina de la lista.
+    en_la_lista: u32,
+    /// Las propuestas a la vista.
+    propuestas: u32,
+}
+
+impl From<RevisionDeOficinas> for RevisionRespuesta {
+    fn from(r: RevisionDeOficinas) -> Self {
+        Self {
+            pedidos: r.pedidos,
+            en_la_lista: r.en_la_lista,
+            propuestas: r.propuestas,
+        }
+    }
+}
+
+/// Las oficinas propuestas: direcciones «reclama en oficina» de 2 pedidos o más que no son de ninguna oficina de la
+/// lista, de la de más pedidos a la de menos (ENV-09, `editar_envios`). Se renuevan cada hora.
+#[utoipa::path(get, path = "/envios/oficinas/propuestas", tag = "envios",
+    responses((status = 200, description = "Correcto", body = [PropuestaRespuesta]),
+              (status = 403, description = "Sin `editar_envios` (sin_permiso)", content_type = "application/problem+json")))]
+pub(crate) async fn propuestas(
+    State(casos): State<Estado>,
+    ConEmpresa(actor): ConEmpresa,
+) -> Result<Json<Vec<PropuestaRespuesta>>, ErrorHttp> {
+    let lista = casos.propuestas_de_oficinas(&actor).await?;
+    Ok(Json(lista.into_iter().map(Into::into).collect()))
+}
+
+/// Revisar ahora los pedidos guardados: cuenta los usos de las oficinas y renueva las propuestas (ENV-09,
+/// `editar_envios`; el worker lo hace cada hora).
+#[utoipa::path(post, path = "/envios/oficinas/propuestas/revisar", tag = "envios",
+    responses((status = 200, description = "Correcto", body = RevisionRespuesta),
+              (status = 403, description = "Sin `editar_envios` (sin_permiso)", content_type = "application/problem+json")))]
+pub(crate) async fn revisar_propuestas(
+    State(casos): State<Estado>,
+    ConEmpresa(actor): ConEmpresa,
+) -> Result<Json<RevisionRespuesta>, ErrorHttp> {
+    let revision = casos.revisar_oficinas(&actor).await?;
+    Ok(Json(revision.into()))
+}
+
+/// Descartar una propuesta: no se vuelve a proponer mientras algún pedido guardado tenga esa dirección (ENV-09,
+/// `editar_envios`). Para agregarla, se crea la oficina con su dirección: la oficina se queda con la propuesta.
+#[utoipa::path(delete, path = "/envios/oficinas/propuestas/{id}", tag = "envios", params(("id" = i64, Path)),
+    responses((status = 204, description = "Hecho"),
+              (status = 403, description = "Sin `editar_envios` (sin_permiso)", content_type = "application/problem+json"),
+              (status = 404, description = "Ya no está (propuesta_no_encontrada)", content_type = "application/problem+json")))]
+pub(crate) async fn descartar_propuesta(
+    State(casos): State<Estado>,
+    ConEmpresa(actor): ConEmpresa,
+    acceso: ContextoDeAcceso,
+    Ruta(id): Ruta<i64>,
+) -> Result<StatusCode, ErrorHttp> {
+    casos.descartar_propuesta(&actor, id, acceso.ip).await?;
+    Ok(StatusCode::NO_CONTENT)
+}

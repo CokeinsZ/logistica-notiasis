@@ -1,0 +1,35 @@
+# Compilación
+/backend/target/
+/frontend/node_modules/
+/frontend/dist/
+/frontend/.astro/
+/e2e/node_modules/
+/e2e/test-results/
+/e2e/playwright-report/
+legado/
+# Secretos y datos locales: nunca al repositorio
+.env
+*.pem
+/pruebas/dropi/respuestas/
+
+# Editores y sistema
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Salidas de la investigación de Dropi (pueden traer datos de la cuenta)
+/salida*.txt
+/e2e/.estado/
+
+# Copias locales que no van al repositorio
+/.respaldo-git/
+__pycache__/
+
+# Solo locales
+/docs/
+/e2e/
+/.github/
+/docker-compose.override.yml
+/expl1.md
+/pruebas/

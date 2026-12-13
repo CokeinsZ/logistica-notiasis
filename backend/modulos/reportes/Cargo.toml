@@ -1,0 +1,29 @@
+[package]
+name = "reportes"
+description = "Reportes: tablero de pedidos por grupo, transportadora, ciudad y estado, duplicados y desempeño del equipo (solo lee las vistas publicadas)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+axum.workspace = true
+configuracion.workspace = true
+contratos.workspace = true
+jiff.workspace = true
+jiff-sqlx.workspace = true
+nucleo.workspace = true
+plataforma.workspace = true
+serde.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+utoipa.workspace = true
+utoipa-axum.workspace = true
+
+[dev-dependencies]
+# Las pruebas de casos de uso usan dobles en memoria (nucleo::SinTransaccion, RelojFijo…).
+tokio.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,4 @@
+[toolchain]
+# Fija la versión: la misma en desarrollo, en el CI y en la imagen de Docker (rust:1.100.0).
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]

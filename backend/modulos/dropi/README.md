@@ -1,0 +1,62 @@
+# Módulo `dropi`
+
+Las cuentas de Dropi de cada empresa y la sincronización de sus pedidos (DRO-01 a DRO-14). Es la **capa
+anticorrupción**: lo que trae Dropi se traduce aquí y se registra en [`pedidos`](../pedidos/README.md), que no
+conoce Dropi.
+
+Sigue la plantilla de [`envios`](../envios/README.md): capas, reglas y cómo agregar un caso de uso. El diseño de
+la sincronización está en el [ADR 0006](../../../docs/decisiones/0006-sincronizacion-dropi.md) (con
+[cómo quedó](../../../docs/decisiones/0006-sincronizacion-dropi.md#cómo-quedó-en-la-fase-4)) y la API de Dropi,
+en [integracion-dropi.md](../../../docs/diseno/integracion-dropi.md).
+
+## Qué tiene
+
+| | |
+|---|---|
+| Esquema | `pais` (compartido, [ADR 0014](../../../docs/decisiones/0014-varios-paises.md)), `cuenta`, `ejecucion`, `conciliacion`, `refresco` |
+| Casos de uso | `aplicacion/mod.rs`: cuentas (conectar, editar, probar el token), estado de la sincronización, últimas vueltas, pedir una sincronización o un pedido |
+| Worker | `infraestructura/planificador.rs` (cada 30 s), `manejadores.rs` (`dropi.sincronizar`, `dropi.probar_cuenta`), `sincronizador.rs` (una vuelta), `limitador.rs`, `cliente.rs` (HTTP) y `traduccion.rs` (JSON de Dropi → `pedidos::api::PedidoRecibido`) |
+| Rutas | `GET /dropi/paises` · `GET·POST /dropi/cuentas` · `PUT /dropi/cuentas/{id}` · `POST /dropi/cuentas/{id}/prueba` · `GET /dropi/estado` · `GET /dropi/ejecuciones` · `POST /dropi/sincronizaciones` · `POST /pedidos/{id}/refresco` |
+| Exportación (EMP-19) | `api::exportar`: las cuentas en CSV, sin el token cifrado ni la versión de su clave. Las vueltas, conciliaciones y refrescos no salen (son registros técnicos) |
+| Pantalla | `frontend/src/modulos/dropi/`, en `/app/dropi` (asistente de conexión, cuentas y estado) y el botón «Traer de Dropi» de `/app/pedidos` |
+| Simulador | `simulador.rs` (DRO-12): `notiasis simulador-dropi`, el servicio `dropi-simulador` de `make dev` (también en `127.0.0.1:8090`) y las pruebas. `POST /simulador/pedidos/{id}/estado` (no es de Dropi) cambia el estado de un pedido como si alguien lo confirmara en dropi.co: lo usan las E2E de la fase 5 |
+| Consola | `notiasis rotar-clave-dropi` vuelve a cifrar los tokens con una clave nueva ([ADR 0009](../../../docs/decisiones/0009-tokens-dropi-cifrados.md)) |
+
+Quién puede qué:
+
+- **Administrador**: conecta y edita cuentas, prueba tokens, concilia los últimos 7 días y recarga el historial.
+- **`ver_pedidos` o `gestionar_pedidos`**: ve el estado de la sincronización y las últimas vueltas, y pide
+  «Traer de Dropi».
+- **`gestionar_pedidos`**: pide «Actualizar de Dropi» en un pedido.
+
+## Reglas propias
+
+1. **Solo el worker habla con Dropi.** La API encola trabajos (uno activo por cuenta) y responde de inmediato.
+   Las pantallas se enteran por el tema `dropi` de los eventos en vivo.
+2. **El token nunca sale**:
+   - se guarda cifrado con AES-256-GCM y el dato asociado «empresa:cuenta»;
+   - en memoria va en un `Secreto`;
+   - la API y la auditoría muestran solo sus últimos 4 caracteres.
+3. **La URL de Dropi sale del país de la cuenta**, nunca de lo que escribe una persona. `NOTIASIS_DROPI_URL` la cambia
+   solo en desarrollo (por la del simulador).
+4. **Nunca más de 30 de 50** peticiones por minuto y cuenta, ni más del tope global. El límite vive en la memoria
+   del worker, que tiene una sola réplica. Las vueltas se turnan con un presupuesto de páginas y tiempo.
+5. **Un día se retira completo o no se toca**: un pedido solo se retira si se recorrió entero su día de creación
+   y Dropi trajo al menos el 70 % de lo guardado (`pedidos::api::retirar_ausentes`).
+6. **Fallas**:
+   - cinco seguidas pausan la cuenta 15 minutos;
+   - un `401` la detiene hasta que le pongan otro token;
+   - en los dos casos se avisa a los administradores con `notificaciones.avisar`.
+7. **Solo Colombia está habilitado.** Antes de agregar otro país a `dropi.pais`:
+   - confirmar con un token real de ese país su URL, la zona de sus fechas, sus decimales y sus estados;
+   - llevar el país a la llave de `productos.id_externo`, porque los IDs de producto son por país
+     ([ADR 0014](../../../docs/decisiones/0014-varios-paises.md#cómo-quedó-en-la-fase-4)).
+
+## Pruebas
+
+```bash
+cargo test -p dropi                     # dominio (calendario, límite, recorrido, fallas), traducción con los
+                                        # ejemplos anonimizados, cifrado, simulador y casos de uso con dobles
+cargo test -p app --test dropi          # con PostgreSQL y el simulador: tres empresas a la vez sin pasar el tope,
+                                        # paginación inestable, token aislado, pausas, conciliación, reinicio
+```

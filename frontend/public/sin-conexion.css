@@ -1,0 +1,52 @@
+/* OPS-05 · La página «Sin conexión» del service worker: sola, sin los estilos de la app (esos no se guardan). */
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+  background: #f6f5f3;
+  color: #1d1d1f;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    background: #141414;
+    color: #f2f2f2;
+  }
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+}
+
+main {
+  max-width: 26rem;
+  padding: 24px;
+  text-align: center;
+}
+
+img {
+  border-radius: 16px;
+}
+
+h1 {
+  font-size: 1.4rem;
+  margin: 16px 0 8px;
+}
+
+.pequeno {
+  font-size: 0.9rem;
+  opacity: 0.75;
+}
+
+.boton {
+  display: inline-block;
+  margin-top: 12px;
+  padding: 10px 22px;
+  border-radius: 10px;
+  background: #c00000;
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+}

@@ -1,0 +1,30 @@
+[package]
+name = "notificaciones"
+description = "Avisos internos, cambios en vivo y cola de salida de mensajes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+auditoria.workspace = true
+axum.workspace = true
+contratos.workspace = true
+futures-util.workspace = true
+jiff.workspace = true
+jiff-sqlx.workspace = true
+nucleo.workspace = true
+plataforma.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+tracing.workspace = true
+utoipa.workspace = true
+utoipa-axum.workspace = true
+
+[lints]
+workspace = true

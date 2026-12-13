@@ -1,0 +1,37 @@
+[package]
+name = "dropi"
+description = "Cuentas de Dropi de cada empresa y la sincronización de sus pedidos (capa anticorrupción)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+auditoria.workspace = true
+axum.workspace = true
+base64.workspace = true
+contratos.workspace = true
+jiff.workspace = true
+jiff-sqlx.workspace = true
+notificaciones.workspace = true
+nucleo.workspace = true
+pedidos.workspace = true
+plataforma.workspace = true
+reqwest.workspace = true
+ring.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+trabajos.workspace = true
+utoipa.workspace = true
+utoipa-axum.workspace = true
+
+[dev-dependencies]
+
+[lints]
+workspace = true

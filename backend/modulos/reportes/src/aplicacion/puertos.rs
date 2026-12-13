@@ -1,0 +1,205 @@
+//! Puertos: lo que el módulo necesita del exterior, como traits genéricos en el contexto transaccional `C`. Los
+//! implementan `infraestructura` (las vistas de PostgreSQL) y los dobles de las pruebas.
+
+use std::fmt;
+
+use async_trait::async_trait;
+use jiff::Timestamp;
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
+use nucleo::{ErrorPersistencia, IdEmpresa, IdUsuario};
+
+use crate::dominio::cancelaciones::FilaDeCancelados;
+use crate::dominio::rendimiento::{Cruce, TiempoDeEntrega};
+use crate::dominio::{Periodo, PorGrupo, Resultado};
+
+/// Los pedidos de una ciudad (como la escribe el origen) en el periodo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Ciudad {
+    pub(crate) ciudad: String,
+    pub(crate) departamento: String,
+    /// El municipio reconocido, si se reconoció (para la transportadora recomendada).
+    pub(crate) municipio_id: Option<i32>,
+    pub(crate) grupos: PorGrupo,
+}
+
+/// Cuántos pedidos tienen un estado del origen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct EstadoContado {
+    pub(crate) estado: String,
+    pub(crate) grupo: String,
+    pub(crate) pedidos: u32,
+}
+
+/// La suma de los pedidos entregados en una moneda (nunca se suman monedas distintas).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ValorPorMoneda {
+    pub(crate) moneda: String,
+    /// En la unidad menor de la moneda.
+    pub(crate) total: i64,
+}
+
+/// REP-02 a REP-04 · Los pedidos creados en el periodo, por grupo y en cada tabla.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Agregados {
+    pub(crate) total: PorGrupo,
+    pub(crate) valor_entregado: Vec<ValorPorMoneda>,
+    /// Solo los días con pedidos, del más viejo al más nuevo.
+    pub(crate) dias: Vec<(Date, PorGrupo)>,
+    /// Las de más pedidos primero. Sin transportadora: «Sin transportadora».
+    pub(crate) transportadoras: Vec<(String, PorGrupo)>,
+    /// Las de más pedidos primero.
+    pub(crate) ciudades: Vec<Ciudad>,
+    /// Los de más pedidos primero.
+    pub(crate) estados: Vec<EstadoContado>,
+}
+
+/// Un pedido de un cliente con más de uno en el periodo (sin datos personales).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PedidoDuplicado {
+    pub(crate) id: i64,
+    pub(crate) id_externo: i64,
+    pub(crate) creado_en: Timestamp,
+    pub(crate) estado: String,
+    pub(crate) grupo: String,
+    /// Hasta 80 letras.
+    pub(crate) productos: String,
+}
+
+/// Un cliente con más de un pedido en el periodo: la ciudad de su primer pedido y sus pedidos, del más viejo al
+/// más nuevo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ClienteDuplicado {
+    pub(crate) ciudad: String,
+    pub(crate) departamento: String,
+    pub(crate) pedidos: Vec<PedidoDuplicado>,
+}
+
+/// CLI-03 · Los clientes (reconocidos por su celular) con más de un pedido en el periodo.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Duplicados {
+    /// Σ (pedidos del cliente − 1).
+    pub(crate) pedidos: u32,
+    pub(crate) clientes: u32,
+    /// Pedidos sin un celular reconocible (no se pueden comparar).
+    pub(crate) sin_telefono: u32,
+    /// Los de primer pedido más reciente primero, hasta el límite.
+    pub(crate) lista: Vec<ClienteDuplicado>,
+}
+
+/// Cuántos pedidos tuvieron un resultado en un día y una franja, por persona o para el equipo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FilaDeResultados {
+    pub(crate) fecha: Date,
+    /// `None`: el equipo (un pedido trabajado por dos personas cuenta una vez).
+    pub(crate) usuario: Option<IdUsuario>,
+    pub(crate) resultado: Resultado,
+    /// 0: antes de las 12:00; 1: de 12:00 a 18:00; 2: desde las 18:00.
+    pub(crate) franja: usize,
+    pub(crate) pedidos: u32,
+}
+
+/// REP-06 · Los pedidos confirmados de una persona (o sin marcar), por su grupo de hoy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ConfirmadosDe {
+    /// `None`: las salidas confirmadas que nadie marcó.
+    pub(crate) usuario: Option<IdUsuario>,
+    pub(crate) grupos: PorGrupo,
+}
+
+/// Las salidas de pendiente que nadie marcó en un día.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct SinMarcar {
+    pub(crate) confirmados: u32,
+    pub(crate) cancelados: u32,
+}
+
+#[async_trait]
+pub(crate) trait RepositorioReportes<C: Send>: Send + Sync + fmt::Debug {
+    /// REP-01 · Cuántos pedidos (sin retirar) hay en cada grupo, de los creados entre `desde` y `hasta` (cada uno,
+    /// si llega).
+    async fn por_grupo(
+        &self,
+        c: &mut C,
+        empresa: IdEmpresa,
+        desde: Option<Date>,
+        hasta: Option<Date>,
+    ) -> Result<PorGrupo, ErrorPersistencia>;
+
+    /// REP-02 a REP-04 · Los pedidos creados en el periodo, en cada tabla.
+    async fn agregados(
+        &self,
+        c: &mut C,
+        empresa: IdEmpresa,
+        periodo: Periodo,
+    ) -> Result<Agregados, ErrorPersistencia>;
+
+    /// CLI-03 · Los clientes con más de un pedido creado en el periodo (hasta `limite` en la lista).
+    async fn duplicados(
+        &self,
+        c: &mut C,
+        empresa: IdEmpresa,
+        periodo: Periodo,
+        limite: u32,
+    ) -> Result<Duplicados, ErrorPersistencia>;
+
+    /// REP-05 · Un resultado por pedido, día y persona (y por pedido y día para el equipo), de las gestiones de
+    /// confirmación del periodo.
+    async fn resultados(
+        &self,
+        c: &mut C,
+        empresa: IdEmpresa,
+        periodo: Periodo,
+    ) -> Result<Vec<FilaDeResultados>, ErrorPersistencia>;
+
+    /// REP-05 · Las salidas de pendiente sin marcar de cada día del periodo (solo los días que tienen).
+    async fn sin_marcar(
+        &self,
+        c: &mut C,
+        empresa: IdEmpresa,
+        periodo: Periodo,
+    ) -> Result<Vec<(Date, SinMarcar)>, ErrorPersistencia>;
+
+    /// REP-07 · Los pedidos que el equipo canceló en el periodo (uno por pedido y día, como en `resultados`), por
+    /// motivo, y por producto y motivo. Ordenadas.
+    async fn cancelados(
+        &self,
+        c: &mut C,
+        empresa: IdEmpresa,
+        periodo: Periodo,
+    ) -> Result<Vec<FilaDeCancelados>, ErrorPersistencia>;
+
+    /// REP-06 · Los pedidos (sin retirar) cuya última salida confirmada de pendiente fue en el periodo, por quien
+    /// la marcó y por su grupo de hoy, también los borrados. Ordenados por persona («sin marcar» al final).
+    async fn confirmados_por_persona(
+        &self,
+        c: &mut C,
+        empresa: IdEmpresa,
+        periodo: Periodo,
+    ) -> Result<Vec<ConfirmadosDe>, ErrorPersistencia>;
+
+    /// ENV-10 · Los pedidos creados en el periodo que ya recogió cada transportadora en cada ciudad (en camino, en
+    /// oficina, en novedad, entregados, devueltos o perdidos), por grupo, también los borrados. Ordenados.
+    async fn cruces(
+        &self,
+        c: &mut C,
+        empresa: IdEmpresa,
+        periodo: Periodo,
+    ) -> Result<Vec<Cruce>, ErrorPersistencia>;
+
+    /// ENV-10 · Cuánto tardó cada transportadora en entregar en cada ciudad, de los pedidos creados en el periodo
+    /// que se entregaron (solo los que se guardan: lo borrado no tiene historial).
+    async fn tiempos_de_entrega(
+        &self,
+        c: &mut C,
+        empresa: IdEmpresa,
+        periodo: Periodo,
+    ) -> Result<Vec<TiempoDeEntrega>, ErrorPersistencia>;
+}
+
+/// Lo que se necesita de los ajustes de la empresa.
+#[async_trait]
+pub(crate) trait AjustesDeLaEmpresa<C: Send>: Send + Sync + fmt::Debug {
+    /// Su zona horaria: define su «hoy».
+    async fn zona(&self, c: &mut C, empresa: IdEmpresa) -> Result<TimeZone, ErrorPersistencia>;
+}

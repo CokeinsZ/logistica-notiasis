@@ -1,0 +1,10 @@
+**/target
+**/node_modules
+**/.astro
+**/dist
+.git
+.env
+legado
+docs
+e2e
+pruebas

@@ -1,0 +1,565 @@
+/* Componentes del sistema actual (legado/index.html): caja de acceso, campos, botones, chips,
+   diálogos y casillas de permisos. Los fondos rojos con texto blanco usan --fondo-encabezado,
+   que cumple el contraste 4,5:1 también en modo oscuro. */
+
+/* Acceso: caja centrada sobre la franja roja */
+.acceso {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background: linear-gradient(180deg, var(--fondo-encabezado) 0, var(--fondo-encabezado) 38%, var(--fondo) 38%);
+}
+
+.acceso .caja {
+  background: var(--tarjeta);
+  border-radius: 16px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.18);
+  padding: 22px;
+  width: 100%;
+  max-width: 420px;
+}
+
+.acceso h1 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  color: var(--rojo);
+  letter-spacing: -0.01em;
+}
+
+.acceso .boton-claro {
+  position: fixed;
+  top: 14px;
+  right: 14px;
+}
+
+.sub {
+  color: var(--tenue);
+  font-size: 14px;
+  margin: 0 0 12px;
+}
+
+/* Campos */
+.campo {
+  margin-top: 12px;
+}
+
+.campo label {
+  display: block;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.campo .ayuda {
+  color: var(--tenue);
+  font-size: 12px;
+  margin: 2px 0 6px;
+}
+
+.campo input,
+.campo select,
+.campo textarea {
+  width: 100%;
+  border: 1px solid var(--linea);
+  background: var(--fondo);
+  color: var(--tinta);
+  border-radius: 9px;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 16px;
+  margin-top: 4px;
+}
+
+.campo input[aria-invalid='true'] {
+  border-color: var(--rojo);
+}
+
+.campo .error-campo {
+  color: var(--rojo);
+  font-size: 13px;
+  margin-top: 4px;
+}
+
+.casilla {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 14px;
+}
+
+.casilla input {
+  accent-color: var(--fondo-encabezado);
+  width: 18px;
+  height: 18px;
+}
+
+/* Botones */
+.enviar {
+  margin-top: 16px;
+  width: 100%;
+  border: 0;
+  background: var(--fondo-encabezado);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  font-size: 16px;
+  border-radius: 11px;
+  padding: 13px;
+  cursor: pointer;
+}
+
+.enviar:disabled,
+.boton:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.boton {
+  border: 1px solid var(--linea);
+  background: var(--tarjeta);
+  color: var(--tinta);
+  border-radius: 9px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.boton.primario {
+  background: var(--fondo-encabezado);
+  border-color: var(--fondo-encabezado);
+  color: #fff;
+}
+
+.boton.peligro {
+  color: var(--rojo);
+}
+
+.acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.mensaje {
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.mensaje.bien {
+  color: var(--bien);
+}
+
+.mensaje.error {
+  color: var(--rojo);
+}
+
+/* Chips (filtros y pestañas pequeñas) */
+.chips {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.chip {
+  border: 1px solid var(--linea);
+  background: var(--tarjeta);
+  color: var(--tinta);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.chips.filtros {
+  margin-top: 12px;
+}
+.chip[aria-pressed='true'] {
+  background: var(--fondo-encabezado);
+  border-color: var(--fondo-encabezado);
+  color: #fff;
+}
+
+/* Permisos (casillas en línea, como hoy) */
+.permisos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 13px;
+  margin-top: 8px;
+}
+
+/* Como fieldset: sin el marco gris del navegador; el título, como la etiqueta de un campo. */
+fieldset.permisos {
+  border: 0;
+  padding: 0;
+  margin-inline: 0;
+  min-width: 0;
+}
+
+.permisos legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.permisos label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.permisos input {
+  accent-color: var(--fondo-encabezado);
+}
+
+/* Insignias */
+.insignia {
+  display: inline-block;
+  border-radius: 6px;
+  padding: 1px 7px;
+  font-size: 12px;
+  font-weight: 650;
+  background: var(--chip);
+  color: var(--tenue);
+}
+
+.insignia.alerta {
+  background: var(--alerta-suave);
+  color: var(--alerta);
+}
+
+.insignia.bien {
+  background: var(--bien-suave);
+  color: var(--bien);
+}
+
+.insignia.mal {
+  background: var(--rojo-suave);
+  color: var(--rojo);
+}
+
+/* Diálogos */
+.dialogo {
+  border: 0;
+  border-radius: 14px;
+  padding: 18px;
+  max-width: 440px;
+  width: calc(100% - 32px);
+  background: var(--tarjeta);
+  color: var(--tinta);
+}
+
+.dialogo::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.dialogo h3 {
+  margin: 0 0 6px;
+  font-size: 17px;
+}
+
+/* Enlace para copiar (invitaciones y enlaces de acceso) */
+.copiar {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.copiar input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--linea);
+  background: var(--fondo);
+  color: var(--tinta);
+  border-radius: 9px;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 13px;
+}
+
+/* Encabezado: persona y avisos */
+.persona {
+  font-size: 13px;
+  opacity: 0.95;
+}
+
+.persona select {
+  font: inherit;
+  font-size: 13px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  background: transparent;
+  color: #fff;
+  padding: 3px 6px;
+  max-width: 180px;
+}
+
+.persona select option {
+  color: #000;
+}
+
+.contador {
+  display: inline-block;
+  min-width: 18px;
+  border-radius: 9px;
+  background: #fff;
+  color: #a30000;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 0 5px;
+  margin-left: 4px;
+}
+
+.registro {
+  font-size: 13px;
+  border-bottom: 1px solid var(--linea);
+  padding: 8px 2px;
+}
+
+.registro:last-child {
+  border-bottom: 0;
+}
+
+.sub.espacio {
+  margin-top: 16px;
+  margin-bottom: 0;
+}
+
+/* Solo para lectores de pantalla */
+.oculto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+a.boton-claro {
+  text-decoration: none;
+  display: inline-block;
+}
+
+/* Encabezado de una sección con su botón de agregar */
+.encabezado-seccion {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 22px 2px 8px;
+}
+.encabezado-seccion h2 {
+  margin: 0;
+}
+
+/* Secciones plegables: el título de la sección abre y cierra. */
+details.plegable > summary {
+  cursor: pointer;
+  margin: 22px 2px 8px;
+}
+details.plegable > summary h2 {
+  display: inline;
+  margin: 0;
+}
+
+/* Envíos: las transportadoras de la empresa, por país, con su nota debajo de la casilla. */
+fieldset.lista-de-transportadoras {
+  border: 0;
+  padding: 0;
+  margin: 14px 0 0;
+  min-width: 0;
+}
+.lista-de-transportadoras legend {
+  padding: 0;
+  font-weight: 600;
+  font-size: 15px;
+}
+.lista-de-transportadoras .campo {
+  margin: 6px 0 0 26px;
+}
+
+/* Envíos: recomendación por ciudad y oficinas (como en el sistema actual) */
+.recomendacion {
+  border-left: 4px solid var(--rojo);
+}
+.transportadora {
+  background: var(--rojo-suave);
+  color: var(--rojo);
+  font-weight: 650;
+  border-radius: 8px;
+  padding: 3px 9px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.nota {
+  color: var(--tenue);
+  font-size: 13px;
+  margin-top: 4px;
+  white-space: pre-line;
+}
+.direccion {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: var(--chip);
+  border-radius: 8px;
+  word-break: break-word;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+.direccion .boton {
+  flex-shrink: 0;
+  font-family: inherit;
+  font-size: 12px;
+  padding: 3px 8px;
+}
+
+/* Productos: precios por cantidad y especificaciones */
+.precios {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.precios span {
+  background: var(--chip);
+  border-radius: 7px;
+  padding: 3px 9px;
+  font-size: 13px;
+}
+.especificaciones {
+  white-space: pre-line;
+  font-size: 13px;
+  color: var(--tenue);
+  margin-top: 6px;
+}
+.precios-por-cantidad {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 0 10px;
+  border: 0;
+  padding: 0;
+  margin: 12px 0 0;
+}
+.precios-por-cantidad legend {
+  font-weight: 600;
+  font-size: 14px;
+  padding: 0;
+}
+
+/* Tablas pequeñas (historial de precios) */
+.tabla {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  margin-top: 8px;
+}
+.tabla th,
+.tabla td {
+  text-align: left;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--linea);
+}
+.tabla .numero {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Un selector dentro de una tabla se ajusta a su columna: sin esto, el texto de su opción más larga
+   ensancha la tabla y en el celular se sale de la pantalla. */
+.tabla td select {
+  width: 100%;
+  min-width: 0;
+}
+
+.tabla td {
+  overflow-wrap: anywhere;
+}
+
+/* Datos de una ficha (pedido): etiqueta y valor */
+.datos {
+  display: grid;
+  grid-template-columns: minmax(96px, max-content) 1fr;
+  gap: 4px 12px;
+  margin: 10px 0;
+  font-size: 14px;
+}
+.datos dt {
+  font-weight: 600;
+  color: var(--tenue);
+}
+.datos dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Tablas anchas: se desplazan solas en pantallas angostas (desde 320 px); con el teclado, al enfocar su caja
+   (<Desplazable>, solo cuando no caben). */
+.desplazable {
+  overflow-x: auto;
+  /* Lo oculto para la vista (.oculto, posición absoluta) dentro de la tabla queda dentro de la caja: si no, su
+     lugar estira la página de lado y el celular la aleja. */
+  position: relative;
+}
+.desplazable:focus-visible {
+  outline: 2px solid var(--tinta);
+  outline-offset: 2px;
+}
+
+/* Plataforma → Operación: en el celular, la tabla de empresas se desplaza de lado en vez de partir cada palabra. */
+.tabla.operacion {
+  min-width: 680px;
+}
+.tabla.operacion .insignia {
+  white-space: nowrap;
+}
+
+/* «Traer de Dropi» con su resultado al lado */
+.traer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Minutos de cada estrategia de una cuenta de Dropi */
+.minutos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 0 12px;
+  border: 0;
+  padding: 0;
+  margin: 12px 0 0;
+}
+.minutos legend {
+  font-weight: 600;
+  font-size: 14px;
+  padding: 0;
+}
+
+/* Envíos (ENV-09): las oficinas propuestas a partir de los pedidos, plegadas sobre la lista de oficinas. */
+details.propuestas-de-oficinas {
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border: 1px dashed var(--linea);
+  border-radius: 10px;
+}
+details.propuestas-de-oficinas > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+details.propuestas-de-oficinas .propuesta {
+  border-left: 4px solid var(--alerta);
+}
