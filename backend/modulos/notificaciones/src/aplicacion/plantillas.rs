@@ -20,7 +20,7 @@ fn para_auditoria(d: &DatosPlantilla) -> serde_json::Value {
         "nombre": d.nombre,
         "para_aviso": d.para_aviso,
         "con_anticipo": d.con_anticipo,
-        "filtro_producto": d.filtro_producto,
+        "productos": d.productos,
         "mensaje": d.mensaje,
         "datos": d.datos,
         "activa": d.activa,

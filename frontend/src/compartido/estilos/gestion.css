@@ -429,3 +429,100 @@ details.oficinas-de-la-ciudad > summary {
 details.oficinas-de-la-ciudad .registro .fila span {
   overflow-wrap: anywhere;
 }
+
+/* NOT-01 · Los productos de una plantilla: fichas de los elegidos y una lista desplegable con buscador. */
+fieldset.elegir-productos {
+  border: 0;
+  margin: 12px 0 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.elegir-productos legend {
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.elegir-productos .chips.elegidos {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+}
+
+.elegir-productos .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: default;
+}
+
+.elegir-productos .quitar {
+  border: 0;
+  background: none;
+  color: var(--tenue);
+  font: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.combo {
+  position: relative;
+  margin-top: 4px;
+}
+
+.combo-boton {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  border: 1px solid var(--linea);
+  background: var(--fondo);
+  color: var(--tinta);
+  font: inherit;
+  font-size: 16px;
+  border-radius: 9px;
+  padding: 10px 12px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.combo-panel {
+  position: absolute;
+  z-index: 3;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  background: var(--tarjeta);
+  border: 1px solid var(--linea);
+  border-radius: 10px;
+  padding: 8px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+
+.combo-buscar {
+  width: 100%;
+  border: 1px solid var(--linea);
+  background: var(--fondo);
+  color: var(--tinta);
+  font: inherit;
+  font-size: 16px;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.combo-opciones {
+  max-height: 240px;
+  overflow-y: auto;
+  margin-top: 4px;
+}
+
+.combo-opciones .casilla {
+  margin-top: 0;
+  padding: 8px 2px;
+  border-bottom: 1px solid var(--linea);
+}
+
+.combo-opciones .casilla:last-child {
+  border-bottom: 0;
+}

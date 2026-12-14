@@ -3911,7 +3911,6 @@ export interface components {
             contexto?: string | null;
             /** @description Los datos que salen marcados (claves de las variables con `etiqueta`). Si no viene, ninguno. */
             datos?: string[];
-            filtro_producto?: string | null;
             /** @description Puede quedar vacío si hay datos marcados (el mensaje es solo `{datos}`). */
             mensaje: string;
             nombre: string;
@@ -3919,6 +3918,8 @@ export interface components {
             orden?: number;
             /** Format: int32 */
             para_aviso?: number | null;
+            /** @description Los productos del catálogo de la empresa (IDs, hasta 100) para cuyos pedidos sale. Si no viene, para todos. */
+            productos?: number[];
         };
         PlantillaRespuesta: {
             activa: boolean;
@@ -3941,8 +3942,6 @@ export interface components {
              *     ]
              */
             datos: string[];
-            /** @description Parte del nombre del producto (sin tildes ni mayúsculas). `null`: para cualquier producto. */
-            filtro_producto?: string | null;
             /** Format: int64 */
             id: number;
             /**
@@ -3963,6 +3962,15 @@ export interface components {
              * @description 1 o 2: se abre sola al guardar ese aviso (si es la única que sirve). `null`: para cualquier momento.
              */
             para_aviso?: number | null;
+            /**
+             * @description Los productos del catálogo (IDs) para cuyos pedidos sale: sirve si alguna línea del pedido es de uno de ellos.
+             *     Vacío: para cualquier producto.
+             * @example [
+             *       12,
+             *       15
+             *     ]
+             */
+            productos: number[];
             /** Format: int32 */
             version: number;
             /** @description El mensaje con los ejemplos de las variables y de los datos marcados. */

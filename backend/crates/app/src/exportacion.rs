@@ -433,6 +433,10 @@ pub const DESCRIPCIONES: &[(&str, &str)] = &[
         "Las plantillas de los mensajes a los clientes.",
     ),
     (
+        "notificaciones/productos_de_plantillas.csv",
+        "Para qué productos del catálogo es cada plantilla (las que no aparecen son para todos).",
+    ),
+    (
         "comprobantes/comprobantes.csv",
         "Los comprobantes subidos: tipo, tamaño, fecha y quién los subió. Su contenido está en la carpeta \
          comprobantes.",

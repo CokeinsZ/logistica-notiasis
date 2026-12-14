@@ -214,7 +214,7 @@ impl OtrosModulos<UnidadDeTrabajo> for OtrosModulosPg {
                     nombre: p.nombre,
                     para_aviso: p.para_aviso,
                     con_anticipo: p.con_anticipo,
-                    filtro_producto: p.filtro_producto,
+                    productos: p.productos,
                     mensaje: p.mensaje,
                     datos: p.datos,
                 })

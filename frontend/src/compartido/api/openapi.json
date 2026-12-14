@@ -10942,12 +10942,6 @@
             },
             "description": "Los datos que salen marcados (claves de las variables con `etiqueta`). Si no viene, ninguno."
           },
-          "filtro_producto": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "mensaje": {
             "type": "string",
             "description": "Puede quedar vacío si hay datos marcados (el mensaje es solo `{datos}`)."
@@ -10966,6 +10960,14 @@
             ],
             "format": "int32",
             "minimum": 0
+          },
+          "productos": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Los productos del catálogo de la empresa (IDs, hasta 100) para cuyos pedidos sale. Si no viene, para todos."
           }
         }
       },
@@ -10975,6 +10977,7 @@
           "id",
           "nombre",
           "contexto",
+          "productos",
           "mensaje",
           "datos",
           "vista_previa",
@@ -11015,13 +11018,6 @@
               "direccion"
             ]
           },
-          "filtro_producto": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Parte del nombre del producto (sin tildes ni mayúsculas). `null`: para cualquier producto."
-          },
           "id": {
             "type": "integer",
             "format": "int64"
@@ -11047,6 +11043,18 @@
             "format": "int32",
             "description": "1 o 2: se abre sola al guardar ese aviso (si es la única que sirve). `null`: para cualquier momento.",
             "minimum": 0
+          },
+          "productos": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Los productos del catálogo (IDs) para cuyos pedidos sale: sirve si alguna línea del pedido es de uno de ellos.\nVacío: para cualquier producto.",
+            "example": [
+              12,
+              15
+            ]
           },
           "version": {
             "type": "integer",

@@ -45,8 +45,10 @@ pub(crate) struct PlantillaRespuesta {
     para_aviso: Option<u8>,
     /// `true`: solo si se espera anticipo; `false`: solo si no; `null`: en los dos casos.
     con_anticipo: Option<bool>,
-    /// Parte del nombre del producto (sin tildes ni mayúsculas). `null`: para cualquier producto.
-    filtro_producto: Option<String>,
+    /// Los productos del catálogo (IDs) para cuyos pedidos sale: sirve si alguna línea del pedido es de uno de ellos.
+    /// Vacío: para cualquier producto.
+    #[schema(example = json!([12, 15]))]
+    productos: Vec<i64>,
     #[schema(example = "Hola {nombre}, te escribimos por tu pedido:\n{datos}\n¿Lo confirmas?")]
     mensaje: String,
     /// NOT-10 · Los datos que salen marcados (claves de las variables con `etiqueta`), en su orden: van uno por
@@ -72,7 +74,7 @@ impl From<Plantilla> for PlantillaRespuesta {
             contexto: p.datos.contexto.clave(),
             para_aviso: p.datos.para_aviso,
             con_anticipo: p.datos.con_anticipo,
-            filtro_producto: p.datos.filtro_producto,
+            productos: p.datos.productos,
             mensaje: p.datos.mensaje,
             datos: p.datos.datos,
             activa: p.datos.activa,
@@ -106,7 +108,9 @@ pub(crate) struct PlantillaPeticion {
     contexto: Option<String>,
     para_aviso: Option<u8>,
     con_anticipo: Option<bool>,
-    filtro_producto: Option<String>,
+    /// Los productos del catálogo de la empresa (IDs, hasta 100) para cuyos pedidos sale. Si no viene, para todos.
+    #[serde(default)]
+    productos: Vec<i64>,
     /// Puede quedar vacío si hay datos marcados (el mensaje es solo `{datos}`).
     mensaje: String,
     /// Los datos que salen marcados (claves de las variables con `etiqueta`). Si no viene, ninguno.
@@ -135,7 +139,7 @@ impl PlantillaPeticion {
             contexto,
             para_aviso: self.para_aviso,
             con_anticipo: self.con_anticipo,
-            filtro_producto: self.filtro_producto.as_deref(),
+            productos: &self.productos,
             mensaje: &self.mensaje,
             datos: &self.datos,
             activa: self.activa,

@@ -2236,7 +2236,7 @@ async fn el_whatsapp_sugiere_la_plantilla_del_aviso_con_el_anticipo_registrado()
         nombre: format!("P{id}"),
         para_aviso,
         con_anticipo: None,
-        filtro_producto: None,
+        productos: Vec::new(),
         mensaje: mensaje.into(),
         datos: Vec::new(),
     };
@@ -2322,7 +2322,7 @@ async fn el_whatsapp_trae_los_datos_para_marcar_y_los_marcados_de_cada_plantilla
         nombre: "Confirmación".into(),
         para_aviso: Some(1),
         con_anticipo: None,
-        filtro_producto: None,
+        productos: Vec::new(),
         mensaje: "Hola {nombre}, te escribe {mi_nombre} de {tienda}:\n{datos}\n¿Lo confirmas?".into(),
         datos: vec!["detalle".into(), "valor".into()],
     }];
@@ -3029,7 +3029,7 @@ async fn la_ficha_trae_el_seguimiento_y_el_whatsapp_de_oficina_lleva_la_oficina_
             nombre: format!("Oficina {id}"),
             para_aviso,
             con_anticipo: None,
-            filtro_producto: None,
+            productos: Vec::new(),
             mensaje: mensaje.into(),
             datos: vec!["oficina".into()],
         };

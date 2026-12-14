@@ -452,7 +452,7 @@ impl<C: Send> CasosDeUso<C> {
         let nombre_empresa = self.equipo.nombre_de_la_empresa(&mut c, empresa).await?;
         self.transacciones.confirmar(c).await?;
 
-        let productos = el_pedido.nombres_de_productos();
+        let productos = el_pedido.productos_del_catalogo();
         let valores = variables(
             &el_pedido,
             &ContextoDelMensaje {
@@ -471,7 +471,7 @@ impl<C: Send> CasosDeUso<C> {
                 nombre: p.nombre.clone(),
                 texto: notificaciones::api::rellenar(&p.mensaje, &valores),
                 datos: p.datos.clone(),
-                de_producto: p.filtro_producto.is_some(),
+                de_producto: p.de_producto(),
             })
             .collect();
         let contexto = contexto_de(consulta.proceso);

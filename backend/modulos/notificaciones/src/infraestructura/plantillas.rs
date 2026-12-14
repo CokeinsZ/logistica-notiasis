@@ -1,5 +1,5 @@
-//! Plantillas de WhatsApp con PostgreSQL (`notificaciones.plantilla`, con RLS). Toda consulta filtra además
-//! por empresa (defensa en profundidad).
+//! Plantillas de WhatsApp con PostgreSQL (`notificaciones.plantilla` y sus productos en
+//! `notificaciones.plantilla_producto`, con RLS). Toda consulta filtra además por empresa (defensa en profundidad).
 
 use async_trait::async_trait;
 use nucleo::{ErrorPersistencia, IdEmpresa, IdUsuario};
@@ -11,10 +11,13 @@ use crate::dominio::plantilla::{Contexto, DatosPlantilla};
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct PlantillasPg;
 
-const COLUMNAS: &str = "id, nombre, contexto::text AS contexto, para_aviso, con_anticipo, filtro_producto, mensaje, \
-                        datos, activa, orden, version, actualizado_en";
+const COLUMNAS: &str = "p.id, p.nombre, p.contexto::text AS contexto, p.para_aviso, p.con_anticipo, \
+                        ARRAY(SELECT pp.producto_id FROM notificaciones.plantilla_producto pp \
+                              WHERE pp.empresa_id = p.empresa_id AND pp.plantilla_id = p.id \
+                              ORDER BY pp.producto_id) AS productos, \
+                        p.mensaje, p.datos, p.activa, p.orden, p.version, p.actualizado_en";
 
-const ORDEN: &str = "ORDER BY orden, nucleo.normalizar(nombre), id";
+const ORDEN: &str = "ORDER BY p.orden, nucleo.normalizar(p.nombre), p.id";
 
 #[derive(sqlx::FromRow)]
 pub(crate) struct Fila {
@@ -23,7 +26,7 @@ pub(crate) struct Fila {
     contexto: String,
     para_aviso: Option<i16>,
     con_anticipo: Option<bool>,
-    filtro_producto: Option<String>,
+    productos: Vec<i64>,
     mensaje: String,
     datos: Vec<String>,
     activa: bool,
@@ -42,7 +45,7 @@ impl From<Fila> for Plantilla {
                 contexto: Contexto::desde_clave(&f.contexto).unwrap_or_default(),
                 para_aviso: f.para_aviso.and_then(|a| u8::try_from(a).ok()),
                 con_anticipo: f.con_anticipo,
-                filtro_producto: f.filtro_producto,
+                productos: f.productos,
                 mensaje: f.mensaje,
                 datos: f.datos,
                 activa: f.activa,
@@ -63,8 +66,8 @@ pub(crate) async fn lista(
     contexto: Option<Contexto>,
 ) -> Result<Vec<Plantilla>, ErrorPersistencia> {
     let filas: Vec<Fila> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNAS} FROM notificaciones.plantilla \
-         WHERE empresa_id = $1 AND (activa OR NOT $2) AND ($3::text IS NULL OR contexto::text = $3) {ORDEN}"
+        "SELECT {COLUMNAS} FROM notificaciones.plantilla p \
+         WHERE p.empresa_id = $1 AND (p.activa OR NOT $2) AND ($3::text IS NULL OR p.contexto::text = $3) {ORDEN}"
     )))
     .bind(empresa.valor())
     .bind(solo_activas)
@@ -73,6 +76,47 @@ pub(crate) async fn lista(
     .await
     .map_err(a_error_persistencia)?;
     Ok(filas.into_iter().map(Into::into).collect())
+}
+
+/// Una plantilla de la empresa.
+async fn obtener(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    id: i64,
+) -> Result<Option<Plantilla>, ErrorPersistencia> {
+    let fila: Option<Fila> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNAS} FROM notificaciones.plantilla p WHERE p.empresa_id = $1 AND p.id = $2"
+    )))
+    .bind(empresa.valor())
+    .bind(id)
+    .fetch_optional(c.conexion())
+    .await
+    .map_err(a_error_persistencia)?;
+    Ok(fila.map(Into::into))
+}
+
+/// Deja a la plantilla con esos productos. Uno que no es del catálogo de la empresa no pasa
+/// (`plantilla_producto_producto_fk`).
+async fn guardar_productos(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    plantilla: i64,
+    productos: &[i64],
+) -> Result<(), ErrorPersistencia> {
+    sqlx::query(
+        "WITH quitados AS ( \
+           DELETE FROM notificaciones.plantilla_producto \
+           WHERE empresa_id = $1 AND plantilla_id = $2 AND NOT (producto_id = ANY($3))) \
+         INSERT INTO notificaciones.plantilla_producto (empresa_id, plantilla_id, producto_id) \
+         SELECT $1, $2, unnest($3::bigint[]) ON CONFLICT DO NOTHING",
+    )
+    .bind(empresa.valor())
+    .bind(plantilla)
+    .bind(productos)
+    .execute(c.conexion())
+    .await
+    .map_err(a_error_persistencia)?;
+    Ok(())
 }
 
 #[async_trait]
@@ -92,15 +136,7 @@ impl RepositorioPlantillas<UnidadDeTrabajo> for PlantillasPg {
         empresa: IdEmpresa,
         id: i64,
     ) -> Result<Option<Plantilla>, ErrorPersistencia> {
-        let fila: Option<Fila> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT {COLUMNAS} FROM notificaciones.plantilla WHERE empresa_id = $1 AND id = $2"
-        )))
-        .bind(empresa.valor())
-        .bind(id)
-        .fetch_optional(c.conexion())
-        .await
-        .map_err(a_error_persistencia)?;
-        Ok(fila.map(Into::into))
+        obtener(c, empresa, id).await
     }
 
     async fn contar(&self, c: &mut UnidadDeTrabajo, empresa: IdEmpresa) -> Result<u32, ErrorPersistencia> {
@@ -120,16 +156,15 @@ impl RepositorioPlantillas<UnidadDeTrabajo> for PlantillasPg {
         d: &DatosPlantilla,
         por: IdUsuario,
     ) -> Result<Plantilla, ErrorPersistencia> {
-        let fila: Fila = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "INSERT INTO notificaciones.plantilla (empresa_id, nombre, para_aviso, con_anticipo, filtro_producto, \
+        let id: i64 = sqlx::query_scalar(
+            "INSERT INTO notificaciones.plantilla (empresa_id, nombre, para_aviso, con_anticipo, \
                 mensaje, datos, activa, orden, actualizado_por, contexto) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::notificaciones.contexto) RETURNING {COLUMNAS}"
-        )))
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::notificaciones.contexto) RETURNING id",
+        )
         .bind(empresa.valor())
         .bind(&d.nombre)
         .bind(d.para_aviso.map(i16::from))
         .bind(d.con_anticipo)
-        .bind(&d.filtro_producto)
         .bind(&d.mensaje)
         .bind(&d.datos)
         .bind(d.activa)
@@ -139,7 +174,10 @@ impl RepositorioPlantillas<UnidadDeTrabajo> for PlantillasPg {
         .fetch_one(c.conexion())
         .await
         .map_err(a_error_persistencia)?;
-        Ok(fila.into())
+        guardar_productos(c, empresa, id, &d.productos).await?;
+        obtener(c, empresa, id)
+            .await?
+            .ok_or_else(|| ErrorPersistencia::Otro("la plantilla recién creada no se pudo leer".into()))
     }
 
     async fn editar(
@@ -151,19 +189,18 @@ impl RepositorioPlantillas<UnidadDeTrabajo> for PlantillasPg {
         d: &DatosPlantilla,
         por: IdUsuario,
     ) -> Result<Option<Plantilla>, ErrorPersistencia> {
-        let fila: Option<Fila> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        let editada: Option<i64> = sqlx::query_scalar(
             "UPDATE notificaciones.plantilla SET nombre = $4, para_aviso = $5, con_anticipo = $6, \
-                filtro_producto = $7, mensaje = $8, datos = $9, activa = $10, orden = $11, actualizado_por = $12, \
-                contexto = $13::notificaciones.contexto, version = version + 1 \
-             WHERE empresa_id = $1 AND id = $2 AND version = $3 RETURNING {COLUMNAS}"
-        )))
+                mensaje = $7, datos = $8, activa = $9, orden = $10, actualizado_por = $11, \
+                contexto = $12::notificaciones.contexto, version = version + 1 \
+             WHERE empresa_id = $1 AND id = $2 AND version = $3 RETURNING id",
+        )
         .bind(empresa.valor())
         .bind(id)
         .bind(version)
         .bind(&d.nombre)
         .bind(d.para_aviso.map(i16::from))
         .bind(d.con_anticipo)
-        .bind(&d.filtro_producto)
         .bind(&d.mensaje)
         .bind(&d.datos)
         .bind(d.activa)
@@ -173,7 +210,11 @@ impl RepositorioPlantillas<UnidadDeTrabajo> for PlantillasPg {
         .fetch_optional(c.conexion())
         .await
         .map_err(a_error_persistencia)?;
-        Ok(fila.map(Into::into))
+        if editada.is_none() {
+            return Ok(None);
+        }
+        guardar_productos(c, empresa, id, &d.productos).await?;
+        obtener(c, empresa, id).await
     }
 
     async fn borrar(

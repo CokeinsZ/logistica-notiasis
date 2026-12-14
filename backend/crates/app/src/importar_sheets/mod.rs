@@ -107,6 +107,9 @@ pub async fn importar(
     escritura::cambios(&mut c, &d, &cambios, &pedidos, &personas, &mut informe).await?;
     escritura::cortes(&mut c, &d, &cortes, &personas, &mut informe).await?;
     escritura::productos(&mut c, &d, &productos, &mut informe).await?;
+    if let Some(config) = config {
+        escritura::plantillas(&mut c, &d, config, &mut informe).await?;
+    }
     escritura::recomendaciones(&mut c, &d, &recomendaciones, &mut informe).await?;
     escritura::oficinas(&mut c, &d, &oficinas, &mut informe).await?;
     escritura::comparar_pedidos(&mut c, &d, &por_dia, &mut informe).await?;

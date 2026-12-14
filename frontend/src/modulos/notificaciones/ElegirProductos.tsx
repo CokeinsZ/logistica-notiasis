@@ -1,0 +1,142 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import { Link } from 'react-router';
+
+import { normalizar } from '@compartido/formato/texto';
+import type { Producto } from '@modulos/productos';
+
+/** El nombre de un producto en la lista: con su país si la empresa vende en más de uno, y si está desactivado. */
+export function nombreDeProducto(p: Producto, variosPaises: boolean): string {
+  return `${p.nombre}${variosPaises ? ` (${p.pais})` : ''}${p.activo ? '' : ' · desactivado'}`;
+}
+
+/** NOT-01 · Los productos del catálogo para cuyos pedidos sale una plantilla: los elegidos como fichas que se quitan con ✕
+ * y una lista desplegable con buscador para marcar varios. Sin ninguno, la plantilla sale en todos los pedidos. */
+export function ElegirProductos({
+  catalogo,
+  elegidos,
+  alCambiar,
+  error,
+}: {
+  /** El catálogo de la empresa; `undefined` mientras carga. */
+  catalogo: Producto[] | undefined;
+  elegidos: number[];
+  alCambiar: (ids: number[]) => void;
+  error?: string;
+}) {
+  const id = useId();
+  const [abierta, setAbierta] = useState(false);
+  const [texto, setTexto] = useState('');
+  const caja = useRef<HTMLDivElement>(null);
+
+  // Se cierra al hacer clic o enfocar fuera, o con Escape.
+  useEffect(() => {
+    if (!abierta) return;
+    const fuera = (evento: Event) => {
+      if (caja.current && !caja.current.contains(evento.target as Node)) setAbierta(false);
+    };
+    document.addEventListener('pointerdown', fuera);
+    document.addEventListener('focusin', fuera);
+    return () => {
+      document.removeEventListener('pointerdown', fuera);
+      document.removeEventListener('focusin', fuera);
+    };
+  }, [abierta]);
+
+  const lista = catalogo ?? [];
+  const variosPaises = new Set(lista.map((p) => p.pais)).size > 1;
+  const porId = new Map(lista.map((p) => [p.id, p]));
+  const buscado = normalizar(texto);
+  const visibles = lista
+    .filter((p) => p.activo || elegidos.includes(p.id))
+    .filter((p) => !buscado || normalizar(p.nombre).includes(buscado))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  const marcar = (producto: number, si: boolean) =>
+    alCambiar(si ? [...elegidos.filter((x) => x !== producto), producto] : elegidos.filter((x) => x !== producto));
+  const resumen =
+    elegidos.length === 0 ? 'Todos los productos' : elegidos.length === 1 ? '1 producto elegido' : `${elegidos.length} productos elegidos`;
+
+  return (
+    <fieldset
+      className="campo elegir-productos"
+      aria-describedby={`${id}-ayuda${error ? ` ${id}-error` : ''}`}
+      onKeyDown={(evento) => {
+        // Escape cierra la lista, no la ventana de la plantilla.
+        if (evento.key === 'Escape' && abierta) {
+          evento.preventDefault();
+          evento.stopPropagation();
+          setAbierta(false);
+        }
+      }}
+    >
+      <legend>Solo para los productos (opcional)</legend>
+      <div className="ayuda" id={`${id}-ayuda`}>
+        Sale solo en los pedidos que llevan alguno de estos productos. Sin ninguno, sale en todos.
+      </div>
+      {elegidos.length > 0 && (
+        <ul className="chips elegidos" aria-label="Productos elegidos">
+          {elegidos.map((x) => {
+            const producto = porId.get(x);
+            const nombre = producto ? nombreDeProducto(producto, variosPaises) : `Producto ${x}`;
+            return (
+              <li key={x} className="chip">
+                {nombre}
+                <button type="button" className="quitar" aria-label={`Quitar ${nombre}`} onClick={() => marcar(x, false)}>
+                  ✕
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <div className="combo" ref={caja}>
+        <button type="button" className="combo-boton" aria-expanded={abierta} aria-controls={`${id}-lista`} onClick={() => setAbierta(!abierta)}>
+          <span>{resumen}</span>
+          <span aria-hidden="true">{abierta ? '▴' : '▾'}</span>
+        </button>
+        {abierta && (
+          <div className="combo-panel" id={`${id}-lista`}>
+            {catalogo === undefined ? (
+              <p className="cargando">Cargando los productos…</p>
+            ) : lista.length === 0 ? (
+              <p className="pequeno">
+                Todavía no hay productos en el catálogo: agrégalos en <Link to="/app/productos">Productos</Link>.
+              </p>
+            ) : (
+              <>
+                <input
+                  type="search"
+                  className="combo-buscar"
+                  value={texto}
+                  onChange={(e) => setTexto(e.target.value)}
+                  placeholder="Buscar producto…"
+                  aria-label="Buscar producto"
+                  autoComplete="off"
+                  autoFocus
+                />
+                <div className="combo-opciones" role="group" aria-label="Productos del catálogo">
+                  {visibles.length === 0 && <p className="pequeno">Ningún producto coincide.</p>}
+                  {visibles.map((p) => (
+                    <label key={p.id} className="casilla">
+                      <input type="checkbox" checked={elegidos.includes(p.id)} onChange={(e) => marcar(p.id, e.target.checked)} />
+                      {nombreDeProducto(p, variosPaises)}
+                    </label>
+                  ))}
+                </div>
+                {elegidos.length > 0 && (
+                  <button type="button" className="boton-enlace" onClick={() => alCambiar([])}>
+                    Quitar todos (sale en todos los productos)
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+      {error && (
+        <div className="error-campo" id={`${id}-error`} role="alert">
+          {error}
+        </div>
+      )}
+    </fieldset>
+  );
+}

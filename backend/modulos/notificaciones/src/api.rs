@@ -47,8 +47,8 @@ pub struct PlantillaActiva {
     pub para_aviso: Option<u8>,
     /// `Some(true)`: solo si se espera anticipo; `Some(false)`: solo si no; `None`: en los dos casos.
     pub con_anticipo: Option<bool>,
-    /// Parte del nombre del producto; `None`, para cualquier producto.
-    pub filtro_producto: Option<String>,
+    /// Los productos del catálogo (IDs) para cuyos pedidos sale; vacío, para cualquier producto.
+    pub productos: Vec<i64>,
     /// Con variables (`{nombre}`…): se rellena con [`rellenar`]. Puede tener `{datos}`.
     pub mensaje: String,
     /// NOT-10 · Los datos que salen marcados para `{datos}` (claves de [`VARIABLES`]), en su orden.
@@ -69,7 +69,7 @@ pub async fn plantillas_activas(
             nombre: p.datos.nombre,
             para_aviso: p.datos.para_aviso,
             con_anticipo: p.datos.con_anticipo,
-            filtro_producto: p.datos.filtro_producto,
+            productos: p.datos.productos,
             mensaje: p.datos.mensaje,
             datos: p.datos.datos,
         })
@@ -162,7 +162,14 @@ pub async fn exportar(
     plataforma::exportacion::tablas(
         c,
         empresa,
-        &[("notificaciones/plantillas.csv", "notificaciones.plantilla", &[])],
+        &[
+            ("notificaciones/plantillas.csv", "notificaciones.plantilla", &[]),
+            (
+                "notificaciones/productos_de_plantillas.csv",
+                "notificaciones.plantilla_producto",
+                &[],
+            ),
+        ],
     )
     .await
 }

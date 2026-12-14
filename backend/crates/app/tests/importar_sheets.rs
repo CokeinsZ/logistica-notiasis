@@ -861,9 +861,13 @@ async fn el_sheets_pasa_a_la_empresa_con_simulacro_informe_y_sin_duplicar() {
     );
 
     // CONFIG: plantillas con su aviso por el nombre, horas de los cortes y horario de día.
-    let plantillas: Vec<(String, Option<i16>, Option<bool>, Option<String>)> = sqlx::query_as(
-        "SELECT nombre, para_aviso, con_anticipo, filtro_producto FROM notificaciones.plantilla \
-         WHERE empresa_id = $1 ORDER BY nombre",
+    // El producto del Sheets pasa a los productos del catálogo cuyo nombre lo contiene.
+    let plantillas: Vec<(String, Option<i16>, Option<bool>, bool, Vec<String>)> = sqlx::query_as(
+        "SELECT p.nombre, p.para_aviso, p.con_anticipo, p.activa, \
+                ARRAY(SELECT pr.nombre FROM notificaciones.plantilla_producto pp \
+                      JOIN productos.producto pr ON pr.empresa_id = pp.empresa_id AND pr.id = pp.producto_id \
+                      WHERE pp.empresa_id = p.empresa_id AND pp.plantilla_id = p.id ORDER BY pr.nombre) \
+         FROM notificaciones.plantilla p WHERE p.empresa_id = $1 ORDER BY p.nombre",
     )
     .bind(empresa)
     .fetch_all(p)
@@ -872,12 +876,13 @@ async fn el_sheets_pasa_a_la_empresa_con_simulacro_informe_y_sin_duplicar() {
     assert_eq!(
         plantillas,
         [
-            ("Aviso 1".to_owned(), Some(1), None, None),
+            ("Aviso 1".to_owned(), Some(1), None, true, Vec::new()),
             (
                 "Aviso 2 con anticipo".to_owned(),
                 Some(2),
                 Some(true),
-                Some("Crema".to_owned())
+                true,
+                vec!["Crema facial".to_owned()]
             ),
         ]
     );

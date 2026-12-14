@@ -124,7 +124,8 @@ fn contar(n: usize) -> i16 {
 /// El horario de día de omisión de `configuracion.ajustes`.
 const HORARIO_DIA_DE_OMISION: (&str, &str) = ("07:00", "21:00");
 
-/// Etiquetas, plantillas de WhatsApp, horas de los cortes y horario de día del `CONFIG`.
+/// Etiquetas, horas de los cortes y horario de día del `CONFIG` (las plantillas van después de los productos: ver
+/// [`plantillas`]).
 pub(crate) async fn configuracion(
     c: &mut UnidadDeTrabajo,
     d: &Destino,
@@ -132,7 +133,6 @@ pub(crate) async fn configuracion(
     informe: &mut Informe,
 ) -> Resultado<()> {
     etiquetas_del_config(c, d, config, informe).await?;
-    plantillas(c, d, config, informe).await?;
     for (tipo, nombre, horas) in [
         ("gestion", "gestión", config.cortes_gestion.as_deref()),
         ("plataforma", "plataforma", config.cortes_plataforma.as_deref()),
@@ -181,8 +181,9 @@ async fn etiquetas_del_config(
     Ok(())
 }
 
-/// Las plantillas, con su aviso y si son de anticipo según el nombre (como las elegía el sistema anterior).
-async fn plantillas(
+/// Las plantillas del `CONFIG`, con su aviso y si son de anticipo según el nombre (como las elegía el sistema
+/// anterior). Van después de los productos: su producto pasa a los del catálogo.
+pub(crate) async fn plantillas(
     c: &mut UnidadDeTrabajo,
     d: &Destino,
     config: &ConfigLegada,
@@ -225,13 +226,24 @@ async fn plantillas(
         productos.push((!producto.is_empty()).then(|| producto.to_owned()));
         mensajes.push(mensaje.to_owned());
     }
+    // El producto del Sheets (parte del nombre) pasa a los productos del catálogo cuyo nombre lo contiene; si no es de
+    // ninguno, la plantilla queda desactivada (sin productos saldría en todos los pedidos).
     let nuevas: Vec<String> = sqlx::query_scalar(
-        "INSERT INTO notificaciones.plantilla (empresa_id, nombre, para_aviso, con_anticipo, filtro_producto, mensaje, \
-                activa, orden) \
-         SELECT $1, p.nombre, p.aviso, p.anticipo, p.producto, p.mensaje, true, p.orden \
-         FROM unnest($2::text[], $3::smallint[], $4::boolean[], $5::text[], $6::text[], $7::smallint[]) \
-              AS p (nombre, aviso, anticipo, producto, mensaje, orden) \
-         ON CONFLICT DO NOTHING RETURNING nombre",
+        "WITH entrada AS ( \
+           SELECT p.*, ARRAY(SELECT pr.id FROM productos.producto pr \
+                             WHERE pr.empresa_id = $1 AND p.producto IS NOT NULL \
+                               AND strpos(nucleo.normalizar(pr.nombre), nucleo.normalizar(p.producto)) > 0) AS ids \
+           FROM unnest($2::text[], $3::smallint[], $4::boolean[], $5::text[], $6::text[], $7::smallint[]) \
+                AS p (nombre, aviso, anticipo, producto, mensaje, orden)), \
+         nuevas AS ( \
+           INSERT INTO notificaciones.plantilla (empresa_id, nombre, para_aviso, con_anticipo, mensaje, activa, orden) \
+           SELECT $1, e.nombre, e.aviso, e.anticipo, e.mensaje, e.producto IS NULL OR cardinality(e.ids) > 0, e.orden \
+           FROM entrada e \
+           ON CONFLICT DO NOTHING RETURNING id, nombre), \
+         sus_productos AS ( \
+           INSERT INTO notificaciones.plantilla_producto (empresa_id, plantilla_id, producto_id) \
+           SELECT $1, n.id, unnest(e.ids) FROM nuevas n JOIN entrada e ON e.nombre = n.nombre) \
+         SELECT nombre FROM nuevas",
     )
     .bind(d.empresa)
     .bind(&nombres)

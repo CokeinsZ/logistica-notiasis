@@ -81,15 +81,12 @@ impl Pedido {
             .join(" + ")
     }
 
-    /// Los nombres de sus productos, sin repetir, en orden.
-    pub(crate) fn nombres_de_productos(&self) -> Vec<&str> {
-        let mut nombres: Vec<&str> = Vec::new();
-        for linea in &self.lineas {
-            if !nombres.contains(&linea.nombre.as_str()) {
-                nombres.push(&linea.nombre);
-            }
-        }
-        nombres
+    /// Los productos del catálogo de sus líneas (las reconocidas), de menor a mayor y sin repetir.
+    pub(crate) fn productos_del_catalogo(&self) -> Vec<i64> {
+        let mut ids: Vec<i64> = self.lineas.iter().filter_map(|l| l.producto).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids
     }
 
     pub(crate) fn unidades(&self) -> u32 {
@@ -224,7 +221,7 @@ pub(crate) mod pruebas {
             p.productos_con_cantidad(),
             "2 x Crema facial + 1 x Serum + 1 x Crema facial"
         );
-        assert_eq!(p.nombres_de_productos(), ["Crema facial", "Serum"]);
+        assert_eq!(p.productos_del_catalogo(), [5], "el Serum no está en el catálogo");
         assert_eq!(p.unidades(), 4);
     }
 }

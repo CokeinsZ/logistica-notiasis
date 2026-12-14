@@ -647,3 +647,89 @@ async fn quien_solo_ve_pedidos_no_ve_clientes_ni_valores_ni_gestiona() {
     );
     a.e.terminar().await;
 }
+
+#[tokio::test]
+async fn una_plantilla_sale_solo_en_los_pedidos_de_sus_productos_del_catalogo() {
+    let a = empresa().await;
+    let producto = |nombre: &str, id_dropi: i64| {
+        a.e.pedir(
+            Method::POST,
+            "/api/v1/productos",
+            Some(json!({ "nombre": nombre, "ids_dropi": [id_dropi], "precios": [] })),
+            Some(&a.admin),
+        )
+    };
+    let crema = producto("Crema facial", 555).await;
+    assert_eq!(crema.estado, StatusCode::CREATED, "{:?}", crema.cuerpo);
+    let crema = crema.cuerpo["id"].as_i64().unwrap();
+    let serum = producto("Sérum vitamina C", 777).await.cuerpo["id"]
+        .as_i64()
+        .unwrap();
+    // El pedido lleva la crema (ID de Dropi 555).
+    let pedido = a.pedido(90_000_801).await;
+
+    let plantilla = |nombre: &str, productos: Value| {
+        a.e.pedir(
+            Method::POST,
+            "/api/v1/plantillas",
+            Some(json!({ "nombre": nombre, "para_aviso": 1, "mensaje": "Hola {nombre}", "productos": productos })),
+            Some(&a.admin),
+        )
+    };
+    let de_los_dos = plantilla("Crema o sérum", json!([serum, crema, serum])).await;
+    assert_eq!(de_los_dos.estado, StatusCode::CREATED, "{:?}", de_los_dos.cuerpo);
+    let mut ids = [crema, serum];
+    ids.sort_unstable();
+    assert_eq!(
+        de_los_dos.cuerpo["productos"],
+        json!(ids),
+        "sin repetir y en orden"
+    );
+    let solo_serum = plantilla("Solo sérum", json!([serum])).await;
+    assert_eq!(solo_serum.estado, StatusCode::CREATED);
+    let general = plantilla("General", json!([])).await;
+    assert_eq!(general.estado, StatusCode::CREATED);
+
+    // Sirve la de varios productos (el pedido lleva uno) y la general; la del sérum no. Se abre sola la del producto.
+    let w = a
+        .get(&format!("/api/v1/pedidos/{pedido}/whatsapp?aviso=1"), &a.dalia)
+        .await;
+    let nombres: Vec<(&str, bool)> = w["mensajes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| (m["nombre"].as_str().unwrap(), m["de_producto"].as_bool().unwrap()))
+        .collect();
+    assert_eq!(nombres, [("Crema o sérum", true), ("General", false)]);
+    assert_eq!(w["sugerida"], de_los_dos.cuerpo["id"]);
+
+    // Un producto que no es del catálogo de la empresa no pasa.
+    let ajeno = plantilla("De otro catálogo", json!([crema, 99_999_999])).await;
+    assert_eq!(
+        ajeno.estado,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{:?}",
+        ajeno.cuerpo
+    );
+    assert_eq!(ajeno.cuerpo["errores"][0]["campo"], "productos");
+
+    // Editada para el sérum, ya no sale en el pedido de la crema.
+    let editada =
+        a.e.pedir(
+            Method::PUT,
+            &format!("/api/v1/plantillas/{}", de_los_dos.cuerpo["id"]),
+            Some(json!({
+                "version": de_los_dos.cuerpo["version"], "nombre": "Crema o sérum", "para_aviso": 1,
+                "mensaje": "Hola {nombre}", "productos": [serum]
+            })),
+            Some(&a.admin),
+        )
+        .await;
+    assert_eq!(editada.estado, StatusCode::OK, "{:?}", editada.cuerpo);
+    assert_eq!(editada.cuerpo["productos"], json!([serum]));
+    let w = a
+        .get(&format!("/api/v1/pedidos/{pedido}/whatsapp?aviso=1"), &a.dalia)
+        .await;
+    assert_eq!(w["mensajes"].as_array().unwrap().len(), 1);
+    assert_eq!(w["sugerida"], general.cuerpo["id"]);
+}

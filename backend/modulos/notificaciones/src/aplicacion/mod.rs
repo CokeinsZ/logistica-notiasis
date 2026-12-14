@@ -47,6 +47,14 @@ impl From<ErrorPersistencia> for ErrorNotificaciones {
             ErrorPersistencia::Duplicado { restriccion } if restriccion == "plantilla_nombre_uk" => {
                 Self::PlantillaRepetida
             }
+            ErrorPersistencia::Restriccion { restriccion }
+                if restriccion == "plantilla_producto_producto_fk" =>
+            {
+                Self::Datos(vec![ErrorDeCampo::nuevo(
+                    "productos",
+                    "Uno de los productos ya no está en el catálogo: recarga y vuelve a elegir.",
+                )])
+            }
             _ => Self::Persistencia(error),
         }
     }

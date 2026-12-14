@@ -1,6 +1,6 @@
 //! Plantillas de WhatsApp (NOT-01): un mensaje con variables (`{nombre}`, `{valor}`…) que se rellena con los
-//! datos de un pedido. Cada una puede ser para el aviso 1 o el 2, con o sin anticipo y para un producto (NOT-03
-//! elige con eso la que se abre sola).
+//! datos de un pedido. Cada una puede ser para el aviso 1 o el 2, con o sin anticipo y para unos productos del
+//! catálogo (NOT-03 elige con eso la que se abre sola).
 //!
 //! NOT-10 · Además, los datos del pedido que salen marcados al abrirla: van uno por línea donde el mensaje dice
 //! `{datos}` (o al final), y quien envía el mensaje marca o desmarca los que quiera antes de abrir WhatsApp.
@@ -10,10 +10,12 @@
 //! `{novedad}`.
 
 use nucleo::ErrorDeCampo;
-use nucleo::texto::{obligatorio, opcional, parrafos};
+use nucleo::texto::{obligatorio, parrafos};
 
 /// Cuántas plantillas puede tener una empresa.
 pub(crate) const PLANTILLAS_POR_EMPRESA: u32 = 60;
+/// Para cuántos productos del catálogo puede ser una plantilla.
+pub(crate) const PRODUCTOS_POR_PLANTILLA: usize = 100;
 const LARGO_MENSAJE: usize = 1_500;
 
 /// La variable especial: el lugar de los datos marcados, uno por línea.
@@ -363,8 +365,8 @@ pub(crate) struct DatosPlantilla {
     pub(crate) para_aviso: Option<u8>,
     /// `Some(true)`: solo si se espera anticipo; `Some(false)`: solo si no; `None`: en los dos casos.
     pub(crate) con_anticipo: Option<bool>,
-    /// Parte del nombre del producto; `None`, para cualquier producto.
-    pub(crate) filtro_producto: Option<String>,
+    /// Los productos del catálogo (IDs, de menor a mayor y sin repetir) para cuyos pedidos sale; vacío, para todos.
+    pub(crate) productos: Vec<i64>,
     pub(crate) mensaje: String,
     /// Los datos que salen marcados para `{datos}` (claves de [`VARIABLES`] con etiqueta), en su orden.
     pub(crate) datos: Vec<String>,
@@ -380,7 +382,7 @@ pub(crate) struct PlantillaEscrita<'a> {
     pub(crate) contexto: Contexto,
     pub(crate) para_aviso: Option<u8>,
     pub(crate) con_anticipo: Option<bool>,
-    pub(crate) filtro_producto: Option<&'a str>,
+    pub(crate) productos: &'a [i64],
     pub(crate) mensaje: &'a str,
     pub(crate) datos: &'a [String],
     pub(crate) activa: bool,
@@ -409,15 +411,17 @@ impl DatosPlantilla {
                 "Solo las de confirmación van con o sin anticipo.",
             ));
         }
-        let filtro_producto = opcional(
-            "filtro_producto",
-            p.filtro_producto,
-            80,
-            "El producto va hasta 80 caracteres.",
-        )
-        .map_err(|e| errores.push(e))
-        .ok()
-        .flatten();
+        let mut productos = p.productos.to_vec();
+        productos.sort_unstable();
+        productos.dedup();
+        if productos.iter().any(|id| *id <= 0) {
+            errores.push(ErrorDeCampo::nuevo("productos", "Elige productos del catálogo."));
+        } else if productos.len() > PRODUCTOS_POR_PLANTILLA {
+            errores.push(ErrorDeCampo::nuevo(
+                "productos",
+                format!("Elige hasta {PRODUCTOS_POR_PLANTILLA} productos."),
+            ));
+        }
         let mensaje = parrafos(
             "mensaje",
             Some(p.mensaje),
@@ -498,7 +502,7 @@ impl DatosPlantilla {
             contexto: p.contexto,
             para_aviso: p.para_aviso,
             con_anticipo: p.con_anticipo,
-            filtro_producto,
+            productos,
             mensaje,
             datos,
             activa: p.activa,
@@ -537,7 +541,7 @@ mod pruebas {
             contexto: Contexto::Confirmacion,
             para_aviso: Some(1),
             con_anticipo: Some(true),
-            filtro_producto: Some("  crema "),
+            productos: &[9, 3, 9],
             mensaje,
             datos,
             activa: true,
@@ -642,9 +646,33 @@ mod pruebas {
     fn una_plantilla_valida_queda_limpia() {
         let datos = DatosPlantilla::nuevos(escrita("  Hola {nombre}  \n  Gracias  ", &[])).unwrap();
         assert_eq!(datos.nombre, "Aviso 1 con anticipo");
-        assert_eq!(datos.filtro_producto.as_deref(), Some("crema"));
+        assert_eq!(datos.productos, [3, 9], "de menor a mayor y sin repetir");
         assert_eq!(datos.mensaje, "Hola {nombre}\n  Gracias");
         assert!(datos.datos.is_empty());
+    }
+
+    #[test]
+    fn los_productos_son_ids_del_catalogo_y_hasta_100() {
+        let error = |productos: &[i64]| {
+            let errores = DatosPlantilla::nuevos(PlantillaEscrita {
+                productos,
+                ..escrita("Hola", &[])
+            })
+            .unwrap_err();
+            errores
+                .iter()
+                .find(|e| e.campo == "productos")
+                .map(|e| e.mensaje.clone())
+        };
+        assert_eq!(error(&[4, 0]).as_deref(), Some("Elige productos del catálogo."));
+        let muchos: Vec<i64> = (1..=101).collect();
+        assert_eq!(error(&muchos).as_deref(), Some("Elige hasta 100 productos."));
+        let sin = DatosPlantilla::nuevos(PlantillaEscrita {
+            productos: &[],
+            ..escrita("Hola", &[])
+        })
+        .unwrap();
+        assert!(sin.productos.is_empty(), "sin productos: para todos");
     }
 
     #[test]

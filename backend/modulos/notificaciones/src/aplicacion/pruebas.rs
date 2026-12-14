@@ -218,7 +218,7 @@ fn datos(nombre: &str, activa: bool) -> DatosPlantilla {
         contexto: crate::dominio::plantilla::Contexto::Confirmacion,
         para_aviso: Some(1),
         con_anticipo: None,
-        filtro_producto: None,
+        productos: &[],
         mensaje: "Hola {nombre}",
         datos: &[],
         activa,

@@ -2,7 +2,6 @@
 //! un aviso y con qué datos se rellenan. Las plantillas las guarda `notificaciones`; aquí llegan ya leídas.
 
 use jiff::civil::Date;
-use nucleo::texto::normalizar;
 
 use super::Pedido;
 
@@ -15,8 +14,8 @@ pub(crate) struct Plantilla {
     pub(crate) para_aviso: Option<u8>,
     /// `Some(true)`: solo si se espera anticipo; `Some(false)`: solo si no; `None`: en los dos casos.
     pub(crate) con_anticipo: Option<bool>,
-    /// Parte del nombre del producto (sin tildes ni mayúsculas); `None`, para cualquier producto.
-    pub(crate) filtro_producto: Option<String>,
+    /// Los productos del catálogo para cuyos pedidos sale; vacío, para cualquier producto.
+    pub(crate) productos: Vec<i64>,
     pub(crate) mensaje: String,
     /// NOT-10 · Los datos que salen marcados para `{datos}`.
     pub(crate) datos: Vec<String>,
@@ -47,16 +46,13 @@ pub(crate) struct ContextoDelMensaje {
 }
 
 impl Plantilla {
-    fn de_producto(&self) -> bool {
-        self.filtro_producto.is_some()
+    pub(crate) fn de_producto(&self) -> bool {
+        !self.productos.is_empty()
     }
 
-    /// Sirve para un pedido con esos productos: sin filtro, o con un filtro contenido en alguno.
-    fn sirve_para(&self, productos: &[&str]) -> bool {
-        self.filtro_producto.as_deref().is_none_or(|filtro| {
-            let filtro = normalizar(filtro);
-            productos.iter().any(|p| normalizar(p).contains(&filtro))
-        })
+    /// Sirve para un pedido con esos productos del catálogo: sin productos, o si alguno es de los suyos.
+    fn sirve_para(&self, productos: &[i64]) -> bool {
+        !self.de_producto() || productos.iter().any(|p| self.productos.contains(p))
     }
 
     fn sirve_con_anticipo(&self, anticipo: bool) -> bool {
@@ -64,9 +60,9 @@ impl Plantilla {
     }
 }
 
-/// Las plantillas que sirven para un pedido: primero las de sus productos y luego las generales, cada grupo
-/// en el orden en que llegan (el que eligió la empresa).
-pub(crate) fn para_el_pedido<'a>(plantillas: &'a [Plantilla], productos: &[&str]) -> Vec<&'a Plantilla> {
+/// Las plantillas que sirven para un pedido con esos productos del catálogo: primero las de sus productos y luego las
+/// generales, cada grupo en el orden en que llegan (el que eligió la empresa).
+pub(crate) fn para_el_pedido<'a>(plantillas: &'a [Plantilla], productos: &[i64]) -> Vec<&'a Plantilla> {
     let mut lista: Vec<&Plantilla> = plantillas.iter().filter(|p| p.sirve_para(productos)).collect();
     lista.sort_by_key(|p| !p.de_producto());
     lista
@@ -77,7 +73,7 @@ pub(crate) fn para_el_pedido<'a>(plantillas: &'a [Plantilla], productos: &[&str]
 /// las de su producto. Solo si queda **exactamente una**: si hay varias o ninguna, la persona elige.
 pub(crate) fn sugerida<'a>(
     plantillas: &'a [Plantilla],
-    productos: &[&str],
+    productos: &[i64],
     aviso: u8,
     anticipo: bool,
 ) -> Option<&'a Plantilla> {
@@ -105,7 +101,7 @@ pub(crate) fn sugerida<'a>(
 
 /// GES-18 · La plantilla que se abre sola cuando no hay avisos (las de novedades): la única que sirve para el
 /// pedido o, si hay varias, la única de su producto.
-pub(crate) fn unica<'a>(plantillas: &'a [Plantilla], productos: &[&str]) -> Option<&'a Plantilla> {
+pub(crate) fn unica<'a>(plantillas: &'a [Plantilla], productos: &[i64]) -> Option<&'a Plantilla> {
     let candidatas = para_el_pedido(plantillas, productos);
     let de_producto: Vec<&Plantilla> = candidatas.iter().copied().filter(|p| p.de_producto()).collect();
     match (de_producto.as_slice(), candidatas.as_slice()) {
@@ -281,13 +277,13 @@ mod pruebas {
     use super::*;
     use crate::dominio::pedido::pruebas::pedido;
 
-    fn plantilla(id: i64, aviso: Option<u8>, anticipo: Option<bool>, filtro: Option<&str>) -> Plantilla {
+    fn plantilla(id: i64, aviso: Option<u8>, anticipo: Option<bool>, productos: &[i64]) -> Plantilla {
         Plantilla {
             id,
             nombre: format!("Plantilla {id}"),
             para_aviso: aviso,
             con_anticipo: anticipo,
-            filtro_producto: filtro.map(Into::into),
+            productos: productos.to_vec(),
             mensaje: "Hola {nombre}".into(),
             datos: Vec::new(),
         }
@@ -304,36 +300,50 @@ mod pruebas {
         }
     }
 
-    const CREMA: &[&str] = &["Crema Facial Nocturna"];
+    /// Los productos del catálogo: la crema y el sérum.
+    const CREMA: i64 = 5;
+    const SERUM: i64 = 7;
+    /// Un pedido con la crema y un producto que no está en el catálogo.
+    const CON_CREMA: &[i64] = &[CREMA];
 
     #[test]
     fn primero_las_del_producto_y_nunca_las_de_otro_producto() {
         let plantillas = [
-            plantilla(1, None, None, None),
-            plantilla(2, None, None, Some("CREMA facial")),
-            plantilla(3, None, None, Some("sérum")),
+            plantilla(1, None, None, &[]),
+            plantilla(2, None, None, &[SERUM, CREMA]),
+            plantilla(3, None, None, &[SERUM]),
         ];
-        let ids: Vec<i64> = para_el_pedido(&plantillas, CREMA).iter().map(|p| p.id).collect();
-        assert_eq!(ids, [2, 1]);
+        let ids: Vec<i64> = para_el_pedido(&plantillas, CON_CREMA)
+            .iter()
+            .map(|p| p.id)
+            .collect();
+        assert_eq!(
+            ids,
+            [2, 1],
+            "la de varios productos sirve si el pedido lleva uno de ellos"
+        );
+        let sin_catalogo: Vec<i64> = para_el_pedido(&plantillas, &[]).iter().map(|p| p.id).collect();
+        assert_eq!(
+            sin_catalogo,
+            [1],
+            "sin productos del catálogo, solo las generales"
+        );
     }
 
     #[test]
     fn la_del_aviso_se_elige_sola_si_queda_una() {
         let plantillas = [
-            plantilla(1, Some(1), None, None),
-            plantilla(2, Some(2), None, None),
-            plantilla(3, None, None, None),
+            plantilla(1, Some(1), None, &[]),
+            plantilla(2, Some(2), None, &[]),
+            plantilla(3, None, None, &[]),
         ];
-        assert_eq!(sugerida(&plantillas, CREMA, 1, false).map(|p| p.id), Some(1));
-        assert_eq!(sugerida(&plantillas, CREMA, 2, true).map(|p| p.id), Some(2));
+        assert_eq!(sugerida(&plantillas, CON_CREMA, 1, false).map(|p| p.id), Some(1));
+        assert_eq!(sugerida(&plantillas, CON_CREMA, 2, true).map(|p| p.id), Some(2));
         // Dos para el mismo aviso: elige la persona.
-        let dos = [
-            plantilla(1, Some(1), None, None),
-            plantilla(4, Some(1), None, None),
-        ];
-        assert_eq!(sugerida(&dos, CREMA, 1, false), None);
+        let dos = [plantilla(1, Some(1), None, &[]), plantilla(4, Some(1), None, &[])];
+        assert_eq!(sugerida(&dos, CON_CREMA, 1, false), None);
         assert_eq!(
-            sugerida(&plantillas[2..], CREMA, 1, false),
+            sugerida(&plantillas[2..], CON_CREMA, 1, false),
             None,
             "ninguna del aviso"
         );
@@ -342,25 +352,28 @@ mod pruebas {
     #[test]
     fn con_anticipo_prefiere_la_de_anticipo_y_sin_anticipo_la_otra() {
         let plantillas = [
-            plantilla(1, Some(1), Some(true), None),
-            plantilla(2, Some(1), Some(false), None),
-            plantilla(3, Some(1), None, None),
+            plantilla(1, Some(1), Some(true), &[]),
+            plantilla(2, Some(1), Some(false), &[]),
+            plantilla(3, Some(1), None, &[]),
         ];
-        assert_eq!(sugerida(&plantillas, CREMA, 1, true).map(|p| p.id), Some(1));
-        assert_eq!(sugerida(&plantillas, CREMA, 1, false).map(|p| p.id), Some(2));
+        assert_eq!(sugerida(&plantillas, CON_CREMA, 1, true).map(|p| p.id), Some(1));
+        assert_eq!(sugerida(&plantillas, CON_CREMA, 1, false).map(|p| p.id), Some(2));
         // Sin una hecha para el caso, sirve la que no dice; la del caso contrario nunca.
-        assert_eq!(sugerida(&plantillas[1..], CREMA, 1, true).map(|p| p.id), Some(3));
-        assert_eq!(sugerida(&plantillas[..1], CREMA, 1, false), None);
+        assert_eq!(
+            sugerida(&plantillas[1..], CON_CREMA, 1, true).map(|p| p.id),
+            Some(3)
+        );
+        assert_eq!(sugerida(&plantillas[..1], CON_CREMA, 1, false), None);
     }
 
     #[test]
     fn mejor_la_del_producto_que_la_general() {
         let plantillas = [
-            plantilla(1, Some(1), None, None),
-            plantilla(2, Some(1), None, Some("crema")),
+            plantilla(1, Some(1), None, &[]),
+            plantilla(2, Some(1), None, &[CREMA]),
         ];
-        assert_eq!(sugerida(&plantillas, CREMA, 1, false).map(|p| p.id), Some(2));
-        assert_eq!(sugerida(&plantillas, &["Serum"], 1, false).map(|p| p.id), Some(1));
+        assert_eq!(sugerida(&plantillas, CON_CREMA, 1, false).map(|p| p.id), Some(2));
+        assert_eq!(sugerida(&plantillas, &[SERUM], 1, false).map(|p| p.id), Some(1));
     }
 
     #[test]
@@ -439,10 +452,10 @@ mod pruebas {
 
     #[test]
     fn sin_avisos_se_abre_sola_la_unica_o_la_unica_del_producto() {
-        let general = plantilla(1, None, None, None);
-        let de_crema = plantilla(2, None, None, Some("crema"));
-        let otra_general = plantilla(3, None, None, None);
-        let productos = ["Crema facial"];
+        let general = plantilla(1, None, None, &[]);
+        let de_crema = plantilla(2, None, None, &[CREMA]);
+        let otra_general = plantilla(3, None, None, &[]);
+        let productos = [CREMA];
         assert_eq!(
             unica(std::slice::from_ref(&general), &productos).map(|p| p.id),
             Some(1)
