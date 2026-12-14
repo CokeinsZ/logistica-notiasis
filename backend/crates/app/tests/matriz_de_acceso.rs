@@ -73,6 +73,7 @@ const DE_EMPRESA: &[(&str, &str)] = &[
     ("PUT", "/api/v1/envios/mis-transportadoras"),
     ("GET", "/api/v1/productos"),
     ("POST", "/api/v1/productos"),
+    ("POST", "/api/v1/productos/varios"),
     ("PUT", "/api/v1/productos/{id}"),
     ("GET", "/api/v1/productos/{id}/precios"),
     ("GET", "/api/v1/proveedores"),

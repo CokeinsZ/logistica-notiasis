@@ -6,7 +6,7 @@ import { aUnidadMenor, paraEscribir } from '@compartido/formato/dinero';
 import { monedaDelPais, nombreDelPais, PAISES_DE_DROPI } from '@compartido/formato/pais';
 import { Campo, CampoArea, CampoLista, Dialogo, Mensaje } from '@compartido/ui';
 
-import { guardarProducto, useProveedores, type PrecioDeProducto, type Producto } from './consultas';
+import { guardarProducto, useProveedores, type PrecioDeProducto, type Producto, type ProductoNuevo } from './consultas';
 
 const CANTIDAD_MAXIMA = 20;
 
@@ -43,11 +43,20 @@ function cantidadesIniciales(precios: PrecioDeProducto[]): number[] {
 }
 
 /** PRO-02 y PRO-03 · Agregar o editar un producto con sus IDs de Dropi y sus precios por cantidad. El país es el
- * de la cuenta de Dropi donde se vende (ADR 0014): sus IDs son de ese catálogo y sus precios, de esa moneda. */
-export function FormularioProducto({ producto, alCerrar }: { producto: Producto | null; alCerrar: () => void }) {
-  const [nombre, setNombre] = useState(producto?.nombre ?? '');
-  const [pais, setPais] = useState(producto?.pais ?? 'CO');
-  const [ids, setIds] = useState(producto?.ids_dropi.join(', ') ?? '');
+ * de la cuenta de Dropi donde se vende (ADR 0014): sus IDs son de ese catálogo y sus precios, de esa moneda. Uno
+ * nuevo puede venir lleno con lo que trae un pedido (`inicial`, PED-08). */
+export function FormularioProducto({
+  producto,
+  inicial,
+  alCerrar,
+}: {
+  producto: Producto | null;
+  inicial?: ProductoNuevo;
+  alCerrar: () => void;
+}) {
+  const [nombre, setNombre] = useState(producto?.nombre ?? inicial?.nombre ?? '');
+  const [pais, setPais] = useState(producto?.pais ?? inicial?.pais ?? 'CO');
+  const [ids, setIds] = useState((producto?.ids_dropi ?? inicial?.ids_dropi ?? []).join(', '));
   const [especificaciones, setEspecificaciones] = useState(producto?.especificaciones ?? '');
   const [proveedor, setProveedor] = useState(producto?.proveedor?.id ?? 0);
   const [activo, setActivo] = useState(producto?.activo ?? true);
@@ -60,7 +69,7 @@ export function FormularioProducto({ producto, alCerrar }: { producto: Producto 
   const moneda = monedaDelPais(pais);
   const [errorLocal, setErrorLocal] = useState<{ campo: string; mensaje: string } | null>(null);
   const proveedores = useProveedores(true);
-  const guardado = useCambio(guardarProducto, ['productos', 'proveedores']);
+  const guardado = useCambio(guardarProducto, ['productos', 'proveedores', 'productos-sin-catalogo']);
   const de = (campo: string) =>
     errorLocal?.campo === campo ? errorLocal.mensaje : guardado.error instanceof ErrorApi ? guardado.error.campo(campo) : undefined;
 

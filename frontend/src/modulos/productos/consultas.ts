@@ -52,3 +52,10 @@ export const guardarProveedor = async ({ id, version, datos: cuerpo }: Edicion<P
   id === null
     ? datos(await api.POST('/api/v1/proveedores', { body: cuerpo }))
     : datos(await api.PUT('/api/v1/proveedores/{id}', { params: { path: { id } }, body: { ...cuerpo, version } }));
+
+export type ProductoNuevo = components['schemas']['ProductoNuevoPeticion'];
+
+/** PED-08 · Agrega de una vez los que llegan en los pedidos sin estar en el catálogo: devuelve los agregados y
+ * los omitidos con su motivo (ya estaban, o un ID es de otro). */
+export const agregarProductos = async (productos: ProductoNuevo[]) =>
+  datos(await api.POST('/api/v1/productos/varios', { body: { productos } }));

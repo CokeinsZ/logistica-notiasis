@@ -1632,6 +1632,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/productos/varios": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Agregar de una vez los productos que llegan en los pedidos y no están en el catálogo (PED-08,
+         *     `gestionar_productos`): con su nombre, país e IDs de Dropi, sin precios. Los que ya están o no son
+         *     válidos se omiten con el motivo; los demás quedan creados y sus pedidos relacionados.
+         */
+        post: operations["agregar_productos"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/productos/{id}": {
         parameters: {
             query?: never;
@@ -4086,6 +4107,25 @@ export interface components {
             precios?: components["schemas"]["PrecioRespuesta"][] | null;
             proveedor?: string | null;
         };
+        /** @description Un producto que se agrega junto con otros (PED-08): como llega en los pedidos de Dropi. */
+        ProductoNuevoPeticion: {
+            ids_dropi?: number[];
+            /** @example Reloj Cayenne Pro */
+            nombre: string;
+            /**
+             * @description El país de la cuenta de Dropi de sus pedidos. Si no viene, Colombia.
+             * @example CO
+             */
+            pais?: string;
+        };
+        /** @description Uno que no se agregó, y por qué (ya estaba en el catálogo, uno de sus IDs es de otro o no es válido). */
+        ProductoOmitido: {
+            /** @example Ya está en el catálogo como «Reloj Cayenne Pro». */
+            motivo: string;
+            nombre: string;
+            /** @example CO */
+            pais: string;
+        };
         /**
          * @description Un producto como se escribe. `ids_dropi` y `precios` son la lista completa: reemplazan los que
          *     había (un precio que cambia rige desde hoy; el anterior queda en el historial).
@@ -4745,6 +4785,15 @@ export interface components {
              * @example null
              */
             solo_en?: string | null;
+        };
+        /** @description Los productos que se agregan de una vez (de 1 a 300). */
+        VariosProductosPeticion: {
+            productos: components["schemas"]["ProductoNuevoPeticion"][];
+        };
+        /** @description Lo que pasó al agregar varios productos. */
+        VariosProductosRespuesta: {
+            agregados: components["schemas"]["ProductoRespuesta"][];
+            omitidos: components["schemas"]["ProductoOmitido"][];
         };
         WhatsAppRespuesta: {
             /** @description NOT-10 · Los datos del pedido y del cliente que se pueden marcar, en el orden de sus líneas. */
@@ -9126,6 +9175,48 @@ export interface operations {
                 };
             };
             /** @description Datos inválidos (datos_invalidos) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    agregar_productos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VariosProductosPeticion"];
+            };
+        };
+        responses: {
+            /** @description Los agregados y los omitidos con su motivo */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VariosProductosRespuesta"];
+                };
+            };
+            /** @description Sin `gestionar_productos` (sin_permiso) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Ninguno o más de 300 (datos_invalidos) */
             422: {
                 headers: {
                     [name: string]: unknown;

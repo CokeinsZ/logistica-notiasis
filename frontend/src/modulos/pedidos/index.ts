@@ -7,5 +7,5 @@ export { FichaPedido } from './FichaPedido';
 export { PaginaEstados } from './PaginaEstados';
 export { ProductosSinCatalogo } from './ProductosSinCatalogo';
 export { HistorialDelCliente, HistorialDelClienteDelPedido } from './HistorialDelCliente';
-export { actualizarDeDropi, type FiltroDeLista, type GrupoEstado } from './consultas';
+export { actualizarDeDropi, type FiltroDeLista, type GrupoEstado, type ProductoSinCatalogo } from './consultas';
 export { claseDeGrupo, GRUPOS, textoDeGrupo } from './grupos';

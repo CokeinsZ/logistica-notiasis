@@ -775,6 +775,99 @@ async fn registrar_un_producto_relaciona_las_lineas_que_lo_traen() {
     e.terminar().await;
 }
 
+#[tokio::test]
+async fn agregar_de_una_vez_los_que_no_estan_en_el_catalogo_relaciona_sus_pedidos() {
+    let e = Entorno::nuevo().await;
+    let a = e.empresa_con_propietario("Tienda A", "ana").await;
+    let fuente = e.fuente(a.empresa.unwrap(), "Cuenta principal").await;
+    e.registrar(
+        &fuente,
+        &[
+            con_linea(6101, 15, Some(555), "Crema facial"),
+            con_linea(6102, 16, Some(555), "Crema facial x 2"),
+            con_linea(6103, 17, Some(777), "Crema facial"),
+            con_linea(6104, 18, None, "Jabón de avena"),
+        ],
+    )
+    .await;
+    // Como los manda la pantalla: uno por fila, con su nombre, su país y su ID.
+    let lote = json!({ "productos": [
+        { "nombre": "Crema facial x 2", "pais": "CO", "ids_dropi": [555] },
+        { "nombre": "Jabón de avena", "pais": "CO", "ids_dropi": [] },
+        { "nombre": "Crema facial", "pais": "CO", "ids_dropi": [777] },
+        { "nombre": "Gorra", "pais": "CO", "ids_dropi": [555] },
+    ] });
+    let solo_pedidos = confirmador(&e, &a, "conf.a", &["ver_pedidos", "gestionar_pedidos"]).await;
+    let r = e
+        .pedir(
+            Method::POST,
+            "/api/v1/productos/varios",
+            Some(lote.clone()),
+            Some(&solo_pedidos),
+        )
+        .await;
+    assert_eq!((r.estado, r.codigo()), (StatusCode::FORBIDDEN, "sin_permiso"));
+
+    let r = e
+        .pedir(Method::POST, "/api/v1/productos/varios", Some(lote), Some(&a))
+        .await;
+    assert_eq!(r.estado, StatusCode::OK, "{:?}", r.cuerpo);
+    let agregados: Vec<(&str, Value, usize)> = r.cuerpo["agregados"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            (
+                p["nombre"].as_str().unwrap(),
+                p["ids_dropi"].clone(),
+                p["precios"].as_array().unwrap().len(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        agregados,
+        [
+            ("Crema facial x 2", json!([555]), 0),
+            ("Jabón de avena", json!([]), 0),
+            ("Crema facial", json!([777]), 0),
+        ]
+    );
+    assert_eq!(
+        r.cuerpo["omitidos"],
+        json!([{ "nombre": "Gorra", "pais": "CO",
+                 "motivo": "Estos IDs de Dropi ya son de otro producto: 555 (Crema facial x 2)." }])
+    );
+    let id = |i: usize| r.cuerpo["agregados"][i]["id"].as_i64();
+    assert_eq!(producto_de_la_linea(&e, &fuente, 6101).await, id(0));
+    assert_eq!(producto_de_la_linea(&e, &fuente, 6102).await, id(0));
+    assert_eq!(producto_de_la_linea(&e, &fuente, 6103).await, id(2));
+    assert_eq!(producto_de_la_linea(&e, &fuente, 6104).await, id(1));
+    assert!(sin_catalogo(&e, &a).await.is_empty());
+    let auditados: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM auditoria.registro WHERE modulo = 'productos' AND accion = 'producto.creado' AND empresa_id = $1",
+    )
+    .bind(a.empresa.unwrap())
+    .fetch_one(&e.base.propietario)
+    .await
+    .unwrap();
+    assert_eq!(auditados, 3);
+
+    // Ninguno, o más de los que caben en la lista, no es válido.
+    let r = e
+        .pedir(
+            Method::POST,
+            "/api/v1/productos/varios",
+            Some(json!({ "productos": [] })),
+            Some(&a),
+        )
+        .await;
+    assert_eq!(
+        (r.estado, r.codigo()),
+        (StatusCode::UNPROCESSABLE_ENTITY, "datos_invalidos")
+    );
+    e.terminar().await;
+}
+
 // ---------------------------------------------------------------------------------------------------
 // Listas (PED-10) y descargas (PED-11)
 // ---------------------------------------------------------------------------------------------------

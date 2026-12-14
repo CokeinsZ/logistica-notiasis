@@ -5,9 +5,10 @@ import { dinero } from '@compartido/formato/dinero';
 import { monedaDelPais, nombreDelPais } from '@compartido/formato/pais';
 import { normalizar } from '@compartido/formato/texto';
 import { useEmpresa } from '@modulos/cascaron';
-import { ProductosSinCatalogo } from '@modulos/pedidos';
+import { ProductosSinCatalogo, type ProductoSinCatalogo } from '@modulos/pedidos';
 
-import { useProductos, type Producto } from './consultas';
+import { AgregarTodos, productoDeLaFila } from './AgregarSinCatalogo';
+import { useProductos, type Producto, type ProductoNuevo } from './consultas';
 import { FormularioProducto } from './FormularioProducto';
 import { HistorialDePrecios } from './HistorialDePrecios';
 import { Proveedores } from './Proveedores';
@@ -26,6 +27,9 @@ export function PaginaProductos() {
   const [conDesactivados, setConDesactivados] = useState(false);
   const [editando, setEditando] = useState<Producto | 'nuevo' | null>(null);
   const [historial, setHistorial] = useState<Producto | null>(null);
+  // PED-08 · Uno que llega en los pedidos (el formulario sale lleno) o todos los de la lista.
+  const [desdePedido, setDesdePedido] = useState<ProductoNuevo | null>(null);
+  const [porAgregar, setPorAgregar] = useState<ProductoSinCatalogo[] | null>(null);
   const productos = useProductos(gestiona && conDesactivados);
   const texto = normalizar(busqueda);
   const todos = productos.data ?? [];
@@ -113,9 +117,16 @@ export function PaginaProductos() {
           ))}
         </ul>
       </section>
-      {gestiona && <ProductosSinCatalogo />}
+      {gestiona && (
+        <ProductosSinCatalogo
+          alAgregar={(fila, todas) => setDesdePedido(productoDeLaFila(fila, todas))}
+          alAgregarTodos={setPorAgregar}
+        />
+      )}
       {gestiona && <Proveedores />}
       {editando && <FormularioProducto producto={editando === 'nuevo' ? null : editando} alCerrar={() => setEditando(null)} />}
+      {desdePedido && <FormularioProducto producto={null} inicial={desdePedido} alCerrar={() => setDesdePedido(null)} />}
+      {porAgregar && <AgregarTodos filas={porAgregar} alCerrar={() => setPorAgregar(null)} />}
       {historial && <HistorialDePrecios producto={historial} alCerrar={() => setHistorial(null)} />}
     </>
   );

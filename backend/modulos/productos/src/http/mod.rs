@@ -1,7 +1,8 @@
 //! Rutas HTTP del módulo (relativas a `/api/v1`) y su documentación OpenAPI. Solo traducen entre
 //! HTTP y los casos de uso: sin reglas de negocio.
 //!
-//! - `productos`: los productos con sus IDs de Dropi y precios (PRO-01 a PRO-03).
+//! - `productos`: los productos con sus IDs de Dropi y precios (PRO-01 a PRO-03), y los que se agregan de una
+//!   vez desde los pedidos (PED-08).
 //! - `proveedores`: los proveedores de la empresa (PRO-05).
 //!
 //! Al editar se envía la `version` que se leyó: si otra persona cambió el registro, 409
@@ -30,6 +31,7 @@ type Estado = Arc<CasosDeUso<UnidadDeTrabajo>>;
 pub(crate) fn enrutador() -> OpenApiRouter<Estado> {
     OpenApiRouter::with_openapi(Documentacion::openapi())
         .routes(routes!(productos::productos, productos::crear_producto))
+        .routes(routes!(productos::agregar_productos))
         .routes(routes!(productos::editar_producto))
         .routes(routes!(productos::historial_de_precios))
         .routes(routes!(proveedores::proveedores, proveedores::crear_proveedor))

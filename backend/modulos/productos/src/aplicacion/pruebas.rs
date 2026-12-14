@@ -15,7 +15,7 @@ use notificaciones::api::NotificacionesEnMemoria;
 use nucleo::{ErrorPersistencia, IdEmpresa, IdUsuario, Reloj, SinTransaccion};
 
 use super::puertos::*;
-use super::{CasosDeUso, ErrorProductos};
+use super::{CasosDeUso, ErrorProductos, ProductoNuevo};
 use crate::dominio::{DatosProducto, DatosProveedor, PrecioPorCantidad};
 
 // ---------------------------------------------------------------------------------------------------
@@ -727,6 +727,146 @@ async fn un_id_de_dropi_es_de_un_solo_producto_de_la_empresa() {
         .await
         .unwrap();
     assert_eq!(ajena.ids_dropi, [123]);
+}
+
+fn nuevo(nombre: &str, pais: &str, ids: &[i64]) -> ProductoNuevo {
+    ProductoNuevo {
+        nombre: nombre.into(),
+        pais: pais.into(),
+        ids_dropi: ids.to_vec(),
+    }
+}
+
+#[tokio::test]
+async fn agregar_varios_crea_los_que_faltan_y_omite_los_que_ya_estan_con_su_motivo() {
+    let e = entorno();
+    let admin = administrador(1);
+    e.casos
+        .crear_producto(&admin, producto("Reloj Cayenne", &[12345], &[]), ip())
+        .await
+        .unwrap();
+    let gorra = DatosProducto {
+        activo: false,
+        ..producto("Gorra Vieja", &[], &[])
+    };
+    e.casos.crear_producto(&admin, gorra, ip()).await.unwrap();
+    let antes = (e.auditoria.entradas().len(), e.notificaciones.temas().len());
+
+    let lote = e
+        .casos
+        .agregar_productos(
+            &admin,
+            vec![
+                nuevo("Crema facial nocturna", "CO", &[2240718, 2240719]),
+                nuevo("  reloj CAYENNE ", "CO", &[]),
+                nuevo("Gorra vieja", "CO", &[]),
+                nuevo("Sérum", "CO", &[777, 12345]),
+                nuevo("Crema Facial Nocturna", "CO", &[999]),
+                nuevo("x", "CO", &[]),
+                nuevo("Reloj Cayenne", "GT", &[12345]),
+            ],
+            ip(),
+        )
+        .await
+        .unwrap();
+
+    let agregados: Vec<_> = lote
+        .agregados
+        .iter()
+        .map(|p| {
+            (
+                p.nombre.as_str(),
+                p.pais.as_str(),
+                p.ids_dropi.as_slice(),
+                p.precios.len(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        agregados,
+        [
+            ("Crema facial nocturna", "CO", &[2240718, 2240719][..], 0),
+            ("Reloj Cayenne", "GT", &[12345][..], 0),
+        ]
+    );
+    let omitidos: Vec<_> = lote
+        .omitidos
+        .iter()
+        .map(|o| (o.nombre.as_str(), o.motivo.as_str()))
+        .collect();
+    assert_eq!(
+        omitidos,
+        [
+            ("reloj CAYENNE", "Ya está en el catálogo como «Reloj Cayenne»."),
+            // Los desactivados también cuentan: se reactivan editándolos.
+            ("Gorra vieja", "Ya está en el catálogo como «Gorra Vieja»."),
+            (
+                "Sérum",
+                "Estos IDs de Dropi ya son de otro producto: 12345 (Reloj Cayenne)."
+            ),
+            // Lo que se acaba de agregar también.
+            (
+                "Crema Facial Nocturna",
+                "Ya está en el catálogo como «Crema facial nocturna»."
+            ),
+            (
+                "x",
+                "Escribe el nombre exacto como sale en Dropi (de 2 a 200 caracteres)."
+            ),
+        ]
+    );
+    // Cada uno con su auditoría y su aviso a los pedidos; las pantallas recargan una sola vez.
+    let entradas = e.auditoria.entradas();
+    let nuevas: Vec<_> = entradas[antes.0..].iter().map(|x| x.accion).collect();
+    assert_eq!(nuevas, ["producto.creado", "producto.creado"]);
+    let avisados: Vec<_> = e.catalogados.0.lock().unwrap()[2..]
+        .iter()
+        .map(|p| (p.nombre.clone(), p.pais.clone()))
+        .collect();
+    assert_eq!(
+        avisados,
+        [
+            ("Crema facial nocturna".to_string(), "CO".to_string()),
+            ("Reloj Cayenne".to_string(), "GT".to_string())
+        ]
+    );
+    assert_eq!(e.notificaciones.temas().len(), antes.1 + 1);
+
+    // Si no se agrega ninguno, nadie recarga.
+    let nada = e
+        .casos
+        .agregar_productos(&admin, vec![nuevo("Reloj Cayenne", "CO", &[])], ip())
+        .await
+        .unwrap();
+    assert!(nada.agregados.is_empty());
+    assert_eq!(e.notificaciones.temas().len(), antes.1 + 1);
+}
+
+#[tokio::test]
+async fn agregar_varios_pide_gestionar_productos_y_de_1_a_300() {
+    let e = entorno();
+    let quien_confirma = confirmador([Permiso::GestionarPedidos]);
+    let error = e
+        .casos
+        .agregar_productos(&quien_confirma, vec![nuevo("Gorra", "CO", &[])], ip())
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ErrorProductos::SinPermiso), "{error:?}");
+    let admin = administrador(1);
+    for cuantos in [0, 301] {
+        let nuevos = (0..cuantos)
+            .map(|i| nuevo(&format!("Producto {i}"), "CO", &[]))
+            .collect();
+        let error = e.casos.agregar_productos(&admin, nuevos, ip()).await.unwrap_err();
+        assert_eq!(
+            campos(&error),
+            [(
+                "productos".to_string(),
+                "Agrega de 1 a 300 productos a la vez.".to_string()
+            )]
+        );
+    }
+    assert!(e.casos.productos(&admin, true).await.unwrap().is_empty());
 }
 
 #[tokio::test]

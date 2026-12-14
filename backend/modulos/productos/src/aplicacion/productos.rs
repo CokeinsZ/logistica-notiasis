@@ -2,11 +2,12 @@
 //! consulta quien gestiona pedidos (para confirmar) o productos; los cambia quien tiene
 //! `gestionar_productos`. Un precio nuevo rige desde hoy: el anterior queda en el historial.
 
+use std::collections::HashMap;
 use std::net::IpAddr;
 
 use auditoria::api::EntradaAuditoria;
 use contratos::acceso::{ActorDeEmpresa, Permiso};
-use nucleo::ErrorDeCampo;
+use nucleo::{ErrorDeCampo, texto};
 use serde_json::{Value, json};
 
 use super::puertos::{PrecioConVigencia, Producto};
@@ -23,6 +24,79 @@ fn para_auditoria(p: &Producto) -> Value {
         "precios": p.precios.iter().map(|x| json!({ "cantidad": x.cantidad, "precio": x.precio })).collect::<Vec<_>>(),
         "especificaciones": p.especificaciones,
     })
+}
+
+/// Cuántos productos se agregan de una vez (los que muestra la lista de los que no están en el catálogo).
+pub(crate) const MAXIMO_POR_LOTE: usize = 300;
+
+/// Un producto que se agrega junto con otros: como llega en los pedidos de Dropi.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ProductoNuevo {
+    pub(crate) nombre: String,
+    pub(crate) pais: String,
+    pub(crate) ids_dropi: Vec<i64>,
+}
+
+/// Uno que no se agregó, y por qué.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Omitido {
+    pub(crate) nombre: String,
+    pub(crate) pais: String,
+    pub(crate) motivo: String,
+}
+
+/// Lo que pasó al agregar varios productos.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Agregados {
+    pub(crate) agregados: Vec<Producto>,
+    pub(crate) omitidos: Vec<Omitido>,
+}
+
+impl Agregados {
+    fn omitir(&mut self, nombre: String, pais: String, motivo: String) {
+        self.omitidos.push(Omitido { nombre, pais, motivo });
+    }
+}
+
+/// Los nombres (sin tildes ni mayúsculas) y los IDs de Dropi que ya tienen dueño, por país: los del
+/// catálogo (también los desactivados) y los que se van agregando. Se revisan antes de guardar porque
+/// un nombre repetido dañaría la transacción de todos.
+#[derive(Default)]
+struct Ocupados {
+    nombres: HashMap<(String, String), String>,
+    ids: HashMap<(String, i64), String>,
+}
+
+impl Ocupados {
+    fn anotar(&mut self, p: &Producto) {
+        self.nombres
+            .insert((p.pais.clone(), texto::normalizar(&p.nombre)), p.nombre.clone());
+        for id in &p.ids_dropi {
+            self.ids.insert((p.pais.clone(), *id), p.nombre.clone());
+        }
+    }
+
+    /// Por qué no se puede agregar: ya hay uno con ese nombre o alguno de sus IDs es de otro.
+    fn choque(&self, datos: &DatosProducto) -> Option<String> {
+        let nombre = (datos.pais.clone(), texto::normalizar(&datos.nombre));
+        if let Some(otro) = self.nombres.get(&nombre) {
+            return Some(format!("Ya está en el catálogo como «{otro}»."));
+        }
+        let de_otros: Vec<String> = datos
+            .ids_dropi
+            .iter()
+            .filter_map(|id| {
+                let otro = self.ids.get(&(datos.pais.clone(), *id))?;
+                Some(format!("{id} ({otro})"))
+            })
+            .collect();
+        (!de_otros.is_empty()).then(|| {
+            format!(
+                "Estos IDs de Dropi ya son de otro producto: {}.",
+                de_otros.join(", ")
+            )
+        })
+    }
 }
 
 /// Ver productos: para confirmar pedidos o para gestionarlos.
@@ -85,20 +159,92 @@ impl<C: Send> CasosDeUso<C> {
         let mut c = self.transacciones.iniciar(actor.alcance()).await?;
         self.validar_proveedor(&mut c, actor, datos.proveedor, None)
             .await?;
+        let creado = self.registrar(&mut c, actor, &datos, ip).await?;
+        self.avisar_cambio(&mut c, actor).await?;
+        self.transacciones.confirmar(c).await?;
+        Ok(creado)
+    }
+
+    /// PED-08 · Agregar de una vez los productos que llegan en los pedidos y no están en el catálogo: con
+    /// su nombre, su país y sus IDs de Dropi, sin precios ni proveedor (se ponen después al editarlos).
+    /// Los que ya están (con ese nombre o con alguno de sus IDs) o no son válidos se omiten con el motivo;
+    /// los demás se crean en una sola transacción, cada uno con su auditoría, y las pantallas recargan una
+    /// sola vez.
+    pub(crate) async fn agregar_productos(
+        &self,
+        actor: &ActorDeEmpresa,
+        nuevos: Vec<ProductoNuevo>,
+        ip: IpAddr,
+    ) -> Result<Agregados, ErrorProductos> {
+        Self::exigir_gestion(actor)?;
+        if nuevos.is_empty() || nuevos.len() > MAXIMO_POR_LOTE {
+            return Err(ErrorProductos::de_campo(ErrorDeCampo::nuevo(
+                "productos",
+                format!("Agrega de 1 a {MAXIMO_POR_LOTE} productos a la vez."),
+            )));
+        }
+        let mut c = self.transacciones.iniciar(actor.alcance()).await?;
+        let mut ocupados = Ocupados::default();
+        for p in self
+            .repositorio
+            .productos(&mut c, actor.empresa, self.reloj.hoy(), true)
+            .await?
+        {
+            ocupados.anotar(&p);
+        }
+        let mut agregados = Agregados::default();
+        for nuevo in nuevos {
+            let datos = match DatosProducto::nuevos(
+                &nuevo.nombre,
+                &nuevo.pais,
+                &nuevo.ids_dropi,
+                None,
+                None,
+                true,
+                &[],
+            ) {
+                Ok(datos) => datos,
+                Err(errores) => {
+                    let motivo = errores.into_iter().map(|e| e.mensaje).collect::<Vec<_>>();
+                    agregados.omitir(nuevo.nombre, nuevo.pais, motivo.join(" "));
+                    continue;
+                }
+            };
+            if let Some(motivo) = ocupados.choque(&datos) {
+                agregados.omitir(datos.nombre, datos.pais, motivo);
+                continue;
+            }
+            let creado = self.registrar(&mut c, actor, &datos, ip).await?;
+            ocupados.anotar(&creado);
+            agregados.agregados.push(creado);
+        }
+        if !agregados.agregados.is_empty() {
+            self.avisar_cambio(&mut c, actor).await?;
+        }
+        self.transacciones.confirmar(c).await?;
+        Ok(agregados)
+    }
+
+    /// Crea el producto con sus IDs y precios, avisa a los pedidos y lo audita (sin confirmar).
+    async fn registrar(
+        &self,
+        c: &mut C,
+        actor: &ActorDeEmpresa,
+        datos: &DatosProducto,
+        ip: IpAddr,
+    ) -> Result<Producto, ErrorProductos> {
         let id = self
             .repositorio
-            .crear_producto(&mut c, actor.empresa, &datos, actor.usuario)
+            .crear_producto(c, actor.empresa, datos, actor.usuario)
             .await?;
-        let creado = self.guardar_ids_y_precios(&mut c, actor, id, &datos).await?;
-        self.avisar_catalogo(&mut c, actor, &creado).await?;
+        let creado = self.guardar_ids_y_precios(c, actor, id, datos).await?;
+        self.avisar_catalogo(c, actor, &creado).await?;
         let entrada = EntradaAuditoria::nueva(MODULO, "producto.creado", "producto", id)
             .en_empresa(actor.empresa)
             .por(actor.usuario)
             .desde(ip)
             .despues(para_auditoria(&creado));
-        self.auditar(&mut c, entrada).await?;
-        self.avisar_cambio(&mut c, actor).await?;
-        self.transacciones.confirmar(c).await?;
+        self.auditar(c, entrada).await?;
         Ok(creado)
     }
 

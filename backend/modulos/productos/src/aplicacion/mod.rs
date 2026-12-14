@@ -1,7 +1,7 @@
 //! Casos de uso de `productos`. Dependen de puertos (traits), nunca de SQLx ni de Axum.
 //!
 //! - `productos`: listar, crear, editar y desactivar productos con sus IDs de Dropi y precios
-//!   (PRO-01 a PRO-03).
+//!   (PRO-01 a PRO-03), y agregar de una vez los que llegan en los pedidos sin estar en el catálogo (PED-08).
 //! - `proveedores`: los proveedores de la empresa (PRO-05).
 
 pub(crate) mod errores;
@@ -20,6 +20,7 @@ use notificaciones::api::{Evento, Eventos};
 use nucleo::{Reloj, Transacciones};
 
 pub(crate) use self::errores::ErrorProductos;
+pub(crate) use self::productos::{Omitido, ProductoNuevo};
 use self::puertos::{AlCatalogarProducto, ProductoCatalogado, RepositorioProductos};
 
 pub(crate) const MODULO: &str = "productos";

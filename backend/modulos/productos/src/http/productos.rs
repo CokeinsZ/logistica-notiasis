@@ -1,6 +1,7 @@
 //! Productos de la empresa activa (PRO-01 a PRO-03). Los consulta quien tiene `gestionar_pedidos` o
 //! `gestionar_productos`; los cambia quien tiene `gestionar_productos`. Los IDs de Dropi y los precios
-//! viajan con el producto: lo que se envía reemplaza lo que había.
+//! viajan con el producto: lo que se envía reemplaza lo que había. Los que llegan en los pedidos sin estar en
+//! el catálogo se pueden agregar de una vez (PED-08).
 
 use axum::Json;
 use axum::extract::State;
@@ -11,6 +12,7 @@ use utoipa::ToSchema;
 
 use super::{Estado, FiltroActivos, activo_por_omision, datos_invalidos};
 use crate::aplicacion::puertos::{PrecioConVigencia, Producto, ProveedorResumen};
+use crate::aplicacion::{Omitido, ProductoNuevo};
 use crate::dominio::{DatosProducto, PrecioPorCantidad};
 
 /// El precio de vender `cantidad` unidades juntas (x1, x2, x3…), en la unidad menor de la moneda del país del
@@ -233,4 +235,79 @@ pub(crate) async fn historial_de_precios(
 ) -> Result<Json<Vec<PrecioConVigenciaRespuesta>>, ErrorHttp> {
     let historial = casos.historial_de_precios(&actor, id).await?;
     Ok(Json(historial.into_iter().map(Into::into).collect()))
+}
+
+/// Un producto que se agrega junto con otros (PED-08): como llega en los pedidos de Dropi.
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct ProductoNuevoPeticion {
+    #[schema(example = "Reloj Cayenne Pro")]
+    nombre: String,
+    /// El país de la cuenta de Dropi de sus pedidos. Si no viene, Colombia.
+    #[serde(default = "colombia")]
+    #[schema(example = "CO")]
+    pais: String,
+    #[serde(default)]
+    ids_dropi: Vec<i64>,
+}
+
+/// Los productos que se agregan de una vez (de 1 a 300).
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct VariosProductosPeticion {
+    productos: Vec<ProductoNuevoPeticion>,
+}
+
+/// Uno que no se agregó, y por qué (ya estaba en el catálogo, uno de sus IDs es de otro o no es válido).
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ProductoOmitido {
+    nombre: String,
+    #[schema(example = "CO")]
+    pais: String,
+    #[schema(example = "Ya está en el catálogo como «Reloj Cayenne Pro».")]
+    motivo: String,
+}
+
+impl From<Omitido> for ProductoOmitido {
+    fn from(o: Omitido) -> Self {
+        Self {
+            nombre: o.nombre,
+            pais: o.pais,
+            motivo: o.motivo,
+        }
+    }
+}
+
+/// Lo que pasó al agregar varios productos.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct VariosProductosRespuesta {
+    agregados: Vec<ProductoRespuesta>,
+    omitidos: Vec<ProductoOmitido>,
+}
+
+/// Agregar de una vez los productos que llegan en los pedidos y no están en el catálogo (PED-08,
+/// `gestionar_productos`): con su nombre, país e IDs de Dropi, sin precios. Los que ya están o no son
+/// válidos se omiten con el motivo; los demás quedan creados y sus pedidos relacionados.
+#[utoipa::path(post, path = "/productos/varios", tag = "productos", request_body = VariosProductosPeticion,
+    responses((status = 200, description = "Los agregados y los omitidos con su motivo", body = VariosProductosRespuesta),
+              (status = 403, description = "Sin `gestionar_productos` (sin_permiso)", content_type = "application/problem+json"),
+              (status = 422, description = "Ninguno o más de 300 (datos_invalidos)", content_type = "application/problem+json")))]
+pub(crate) async fn agregar_productos(
+    State(casos): State<Estado>,
+    ConEmpresa(actor): ConEmpresa,
+    acceso: ContextoDeAcceso,
+    CuerpoJson(p): CuerpoJson<VariosProductosPeticion>,
+) -> Result<Json<VariosProductosRespuesta>, ErrorHttp> {
+    let nuevos = p
+        .productos
+        .into_iter()
+        .map(|p| ProductoNuevo {
+            nombre: p.nombre,
+            pais: p.pais,
+            ids_dropi: p.ids_dropi,
+        })
+        .collect();
+    let lote = casos.agregar_productos(&actor, nuevos, acceso.ip).await?;
+    Ok(Json(VariosProductosRespuesta {
+        agregados: lote.agregados.into_iter().map(Into::into).collect(),
+        omitidos: lote.omitidos.into_iter().map(Into::into).collect(),
+    }))
 }

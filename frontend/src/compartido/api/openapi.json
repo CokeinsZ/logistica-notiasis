@@ -4719,6 +4719,49 @@
         }
       }
     },
+    "/api/v1/productos/varios": {
+      "post": {
+        "tags": [
+          "productos"
+        ],
+        "summary": "Agregar de una vez los productos que llegan en los pedidos y no están en el catálogo (PED-08,\n`gestionar_productos`): con su nombre, país e IDs de Dropi, sin precios. Los que ya están o no son\nválidos se omiten con el motivo; los demás quedan creados y sus pedidos relacionados.",
+        "operationId": "agregar_productos",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VariosProductosPeticion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Los agregados y los omitidos con su motivo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariosProductosRespuesta"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin `gestionar_productos` (sin_permiso)",
+            "content": {
+              "application/problem+json": {}
+            }
+          },
+          "422": {
+            "description": "Ninguno o más de 300 (datos_invalidos)",
+            "content": {
+              "application/problem+json": {}
+            }
+          }
+        }
+      }
+    },
     "/api/v1/productos/{id}": {
       "put": {
         "tags": [
@@ -11338,6 +11381,53 @@
           }
         }
       },
+      "ProductoNuevoPeticion": {
+        "type": "object",
+        "description": "Un producto que se agrega junto con otros (PED-08): como llega en los pedidos de Dropi.",
+        "required": [
+          "nombre"
+        ],
+        "properties": {
+          "ids_dropi": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "nombre": {
+            "type": "string",
+            "example": "Reloj Cayenne Pro"
+          },
+          "pais": {
+            "type": "string",
+            "description": "El país de la cuenta de Dropi de sus pedidos. Si no viene, Colombia.",
+            "example": "CO"
+          }
+        }
+      },
+      "ProductoOmitido": {
+        "type": "object",
+        "description": "Uno que no se agregó, y por qué (ya estaba en el catálogo, uno de sus IDs es de otro o no es válido).",
+        "required": [
+          "nombre",
+          "pais",
+          "motivo"
+        ],
+        "properties": {
+          "motivo": {
+            "type": "string",
+            "example": "Ya está en el catálogo como «Reloj Cayenne Pro»."
+          },
+          "nombre": {
+            "type": "string"
+          },
+          "pais": {
+            "type": "string",
+            "example": "CO"
+          }
+        }
+      },
       "ProductoPeticion": {
         "type": "object",
         "description": "Un producto como se escribe. `ids_dropi` y `precios` son la lista completa: reemplazan los que\nhabía (un precio que cambia rige desde hoy; el anterior queda en el historial).",
@@ -13074,6 +13164,43 @@
             ],
             "description": "Solo va en las plantillas de ese proceso (`oficina` o `novedad`). `null`: en todas.",
             "example": null
+          }
+        }
+      },
+      "VariosProductosPeticion": {
+        "type": "object",
+        "description": "Los productos que se agregan de una vez (de 1 a 300).",
+        "required": [
+          "productos"
+        ],
+        "properties": {
+          "productos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductoNuevoPeticion"
+            }
+          }
+        }
+      },
+      "VariosProductosRespuesta": {
+        "type": "object",
+        "description": "Lo que pasó al agregar varios productos.",
+        "required": [
+          "agregados",
+          "omitidos"
+        ],
+        "properties": {
+          "agregados": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductoRespuesta"
+            }
+          },
+          "omitidos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductoOmitido"
+            }
           }
         }
       },
