@@ -436,6 +436,22 @@ impl Entorno {
     }
 }
 
+/// Hace `dias` días (de 24 horas) desde ahora.
+pub fn hace_dias(dias: i64) -> Timestamp {
+    Timestamp::now()
+        .checked_sub(jiff::SignedDuration::from_hours(24 * dias))
+        .unwrap()
+}
+
+/// El de [`pedido_recibido`], pero creado hace 2 días («Día 3»): Mi día muestra hasta el «Día 7», y el 1 de
+/// diciembre ya quedó atrás.
+pub fn pedido_reciente(id_externo: i64) -> PedidoRecibido {
+    PedidoRecibido {
+        creado_en: hace_dias(2),
+        ..pedido_recibido(id_externo)
+    }
+}
+
 /// Un pedido pendiente de confirmar como llega de Dropi (ya traducido): creado el 1 de diciembre de 2026 a
 /// las 10:00 de Bogotá, de Laura Gómez en Medellín, con 2 cremas.
 pub fn pedido_recibido(id_externo: i64) -> PedidoRecibido {

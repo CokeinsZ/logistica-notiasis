@@ -1,6 +1,9 @@
 //! Mi día (GES-01, GES-04 y GES-12): dónde va cada pedido pendiente, los filtros, la ruta del día y el orden
 //! de las tarjetas. Lo que ya tiene marca (confirmado o cancelado) sale de la ruta y espera en la bandeja «Por
 //! pasar a Dropi» (GES-20); un programado para otro día se esconde hasta ese día.
+//!
+//! Mi día muestra hasta el «Día 7» (pedido del dueño, 13/12/2026): lo que lleva más espera en un apartado de la
+//! página de Pedidos (filtro `viejos`) y sale en Mi día solo si se busca.
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
@@ -12,6 +15,9 @@ use super::{Busqueda, Color, EstadoDeGestion, Pedido};
 
 /// Hasta cuántas tarjetas devuelve Mi día (como el sistema anterior: con más, conviene filtrar).
 pub(crate) const MAXIMO_DE_TARJETAS: usize = 300;
+
+/// Mi día muestra hasta el «Día 7» (creado hace 6 días o menos); lo que lleva más espera en el apartado de Pedidos.
+pub(crate) const HASTA_EL_DIA: i32 = 7;
 
 /// Un pedido pendiente con su estado de gestión y su color.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,6 +39,8 @@ pub(crate) enum Lugar {
     Programado,
     /// Ya tiene marca: espera en «Por pasar a Dropi».
     PorPasar,
+    /// Pasó del «Día 7» sin marca: fuera de Mi día (salvo que se busque), en el apartado de Pedidos.
+    Viejo,
 }
 
 impl Pendiente {
@@ -47,6 +55,20 @@ impl Pendiente {
     }
 
     pub(crate) fn lugar(&self, hoy: Date) -> Lugar {
+        if self.estado.marca.is_none() && self.viejo() {
+            Lugar::Viejo
+        } else {
+            self.lugar_sin_edad(hoy)
+        }
+    }
+
+    /// Pasó del «Día 7».
+    pub(crate) fn viejo(&self) -> bool {
+        self.dias >= HASTA_EL_DIA
+    }
+
+    /// Dónde iría sin mirar cuánto lleva: así sale un viejo que se busca en Mi día.
+    fn lugar_sin_edad(&self, hoy: Date) -> Lugar {
         if self.estado.marca.is_some() {
             Lugar::PorPasar
         } else if self.estado.programada_para.is_some_and(|dia| dia > hoy) {
@@ -95,13 +117,22 @@ pub(crate) enum Filtro {
     EsperandoAnticipo,
     /// Todos los programados, también los de otro día.
     Programados,
+    /// Los que pasaron del «Día 7» (el apartado de Pedidos), programados o no.
+    Viejos,
 }
 
 impl Filtro {
-    fn cumple(self, p: &Pendiente, hoy: Date) -> bool {
-        let lugar = p.lugar(hoy);
+    /// `buscando`: lo que se busca sale aunque haya pasado del «Día 7», en el filtro donde estaría si no.
+    fn cumple(self, p: &Pendiente, hoy: Date, buscando: bool) -> bool {
+        let lugar = match p.lugar(hoy) {
+            Lugar::Viejo if buscando && self != Self::Viejos => p.lugar_sin_edad(hoy),
+            lugar => lugar,
+        };
         match self {
-            Self::Programados => lugar != Lugar::PorPasar && p.estado.programada_para.is_some(),
+            Self::Viejos => lugar == Lugar::Viejo,
+            Self::Programados => {
+                matches!(lugar, Lugar::Ruta | Lugar::Programado) && p.estado.programada_para.is_some()
+            }
             _ if lugar != Lugar::Ruta => false,
             Self::Todos => true,
             Self::SinGestion => p.estado.gestiones == 0,
@@ -134,10 +165,12 @@ pub(crate) struct Conteos {
     /// Programados para hoy (están en la ruta).
     pub(crate) programados_hoy: usize,
     pub(crate) por_pasar_a_dropi: usize,
+    /// Los que pasaron del «Día 7» sin marca.
+    pub(crate) viejos: usize,
 }
 
 pub(crate) fn conteos(pendientes: &[Pendiente], hoy: Date) -> Conteos {
-    let cuantos = |filtro: Filtro| pendientes.iter().filter(|p| filtro.cumple(p, hoy)).count();
+    let cuantos = |filtro: Filtro| pendientes.iter().filter(|p| filtro.cumple(p, hoy, false)).count();
     Conteos {
         todos: cuantos(Filtro::Todos),
         sin_gestion: cuantos(Filtro::SinGestion),
@@ -153,6 +186,7 @@ pub(crate) fn conteos(pendientes: &[Pendiente], hoy: Date) -> Conteos {
             .iter()
             .filter(|p| p.lugar(hoy) == Lugar::PorPasar)
             .count(),
+        viejos: cuantos(Filtro::Viejos),
     }
 }
 
@@ -165,7 +199,7 @@ pub(crate) struct Paso {
     pub(crate) hechos_hoy: usize,
 }
 
-/// GES-01 · La ruta del día: Día 3 o más, Día 2 y Día 1, con lo que falta en cada paso.
+/// GES-01 · La ruta del día: Día 3 a 7, Día 2 y Día 1, con lo que falta en cada paso.
 pub(crate) fn ruta(pendientes: &[Pendiente], hoy: Date) -> [Paso; 3] {
     Color::RUTA.map(|color| {
         let del_color: Vec<&Pendiente> = pendientes
@@ -217,17 +251,18 @@ pub(crate) fn productos(pendientes: &[Pendiente], hoy: Date) -> Vec<ProductoEnRu
 
 /// GES-01 y GES-04 · Los pendientes que cumplen los criterios, en el orden de trabajo: por color (primero
 /// los más viejos), dentro de cada color primero lo que no tiene gestión y al final lo trabajado hoy, y del
-/// más viejo al más nuevo. Los programados se ordenan por su día. Devuelve hasta `limite` y cuántos
-/// cumplen.
+/// más viejo al más nuevo. Los programados se ordenan por su día. Lo que pasó del «Día 7» sale solo con el filtro
+/// `Viejos` o si se busca. Devuelve hasta `limite` y cuántos cumplen.
 pub(crate) fn seleccionar<'a>(
     pendientes: &'a [Pendiente],
     criterios: &Criterios,
     hoy: Date,
     limite: usize,
 ) -> (Vec<&'a Pendiente>, usize) {
+    let buscando = !criterios.busqueda.vacia();
     let mut elegidos: Vec<&Pendiente> = pendientes
         .iter()
-        .filter(|p| criterios.filtro.cumple(p, hoy))
+        .filter(|p| criterios.filtro.cumple(p, hoy, buscando))
         .filter(|p| criterios.color.is_none_or(|c| p.color == c))
         .filter(|p| criterios.producto.as_deref().is_none_or(|x| p.tiene_producto(x)))
         .filter(|p| p.pedido.coincide(&criterios.busqueda))
@@ -343,6 +378,75 @@ mod pruebas {
         assert_eq!(
             (c.todos, c.programados, c.programados_hoy, c.por_pasar_a_dropi),
             (2, 2, 1, 1)
+        );
+    }
+
+    #[test]
+    fn hasta_el_dia_7_en_mi_dia_y_lo_mas_viejo_en_su_apartado_o_si_se_busca() {
+        let dia_7 = date(2026, 11, 28);
+        let dia_8 = date(2026, 11, 27);
+        let mut programado = gestion(1, Resultado::Programado, HOY, 9);
+        programado.programada_para = Some(date(2026, 12, 9));
+        let mut viejo_programado = pendiente(4, dia_8, &[programado]);
+        viejo_programado.pedido.nombre_cliente = "Mario Ruiz".into();
+        let pendientes = vec![
+            pendiente(1, dia_7, &[]),
+            pendiente(2, dia_8, &[]),
+            pendiente(3, date(2026, 10, 1), &[gestion(2, Resultado::Confirmado, HOY, 9)]),
+            viejo_programado,
+            pendiente(5, HOY, &[]),
+        ];
+        assert_eq!(pendientes[0].lugar(HOY), Lugar::Ruta, "el Día 7 sigue en la ruta");
+        assert_eq!(pendientes[1].lugar(HOY), Lugar::Viejo, "el Día 8 ya no");
+        assert_eq!(
+            pendientes[2].lugar(HOY),
+            Lugar::PorPasar,
+            "lo marcado espera en «Por pasar a Dropi» aunque sea viejo"
+        );
+        assert_eq!(pendientes[3].lugar(HOY), Lugar::Viejo);
+
+        let (todos, total) = seleccionar(&pendientes, &Criterios::default(), HOY, 300);
+        assert_eq!((ids(&todos), total), (vec![1, 5], 2));
+        assert_eq!(ruta(&pendientes, HOY)[0].total, 1, "el rojo es del Día 3 al 7");
+        let c = conteos(&pendientes, HOY);
+        assert_eq!(
+            (c.todos, c.programados, c.por_pasar_a_dropi, c.viejos),
+            (2, 0, 1, 2)
+        );
+
+        let viejos = Criterios {
+            filtro: Filtro::Viejos,
+            ..Criterios::default()
+        };
+        assert_eq!(
+            ids(&seleccionar(&pendientes, &viejos, HOY, 300).0),
+            [2, 4],
+            "primero el que no tiene gestión"
+        );
+
+        // Buscado, sale en Mi día donde estaría: el programado para otro día, solo en «Programados».
+        let buscar = |texto: &str, filtro: Filtro| Criterios {
+            filtro,
+            busqueda: Busqueda::nueva(texto),
+            ..Criterios::default()
+        };
+        let numero = pendientes[1].pedido.id_externo.to_string();
+        assert_eq!(
+            ids(&seleccionar(&pendientes, &buscar(&numero, Filtro::Todos), HOY, 300).0),
+            [2]
+        );
+        assert!(
+            seleccionar(&pendientes, &buscar("mario", Filtro::Todos), HOY, 300)
+                .0
+                .is_empty()
+        );
+        assert_eq!(
+            ids(&seleccionar(&pendientes, &buscar("mario", Filtro::Programados), HOY, 300).0),
+            [4]
+        );
+        assert_eq!(
+            ids(&seleccionar(&pendientes, &buscar("mario", Filtro::Viejos), HOY, 300).0),
+            [4]
         );
     }
 

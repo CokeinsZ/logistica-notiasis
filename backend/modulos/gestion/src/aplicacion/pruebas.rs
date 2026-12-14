@@ -1631,6 +1631,12 @@ async fn avisa_las_marcas_sin_reflejar_y_los_programados_de_hoy() {
     e.doble.datos().gestiones[usize::try_from(programado - 1).unwrap()]
         .0
         .programada_para = Some(HOY);
+    // Uno del «Día 8» programado para hoy no está en Mi día: no se avisa.
+    e.doble.con_pedido(pedido(4, date(2026, 11, 27)));
+    let viejo = e.doble.con_gestion(4, Resultado::Programado, DALIA, 30);
+    e.doble.datos().gestiones[usize::try_from(viejo - 1).unwrap()]
+        .0
+        .programada_para = Some(HOY);
 
     let personas = avisar(
         &e.doble,
@@ -1654,6 +1660,7 @@ async fn avisa_las_marcas_sin_reflejar_y_los_programados_de_hoy() {
     assert_eq!(avisos[1].tipo, TipoAviso::ProgramadosHoy);
     assert_eq!(avisos[1].destinatarios, [EVA]);
     assert_eq!(avisos[1].clave.as_deref(), Some("programados_hoy:2026-12-04:8"));
+    assert_eq!(avisos.len(), 2, "{avisos:?}");
 
     // Antes del inicio del horario de día, solo las marcas.
     let madrugada = "2026-12-04T11:00:00Z".parse().unwrap();

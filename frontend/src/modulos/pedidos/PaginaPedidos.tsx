@@ -15,8 +15,11 @@ import { claseDeGrupo, textoDeGrupo } from './grupos';
 export type FichaDeGestion = ComponentType<{ id: number; numero: number; alCerrar: () => void }>;
 
 /** PED-07 · Buscar un pedido por número, celular, nombre, producto, ciudad o guía, y abrir su ficha. Quien
- * gestiona pedidos abre también su gestión (notas, línea de tiempo, anticipo), aunque ya no esté pendiente. */
-export function PaginaPedidos({ FichaDeGestion }: { FichaDeGestion?: FichaDeGestion }) {
+ * gestiona pedidos abre también su gestión (notas, línea de tiempo, anticipo), aunque ya no esté pendiente.
+ *
+ * Sin búsqueda, quien gestiona pedidos ve debajo el apartado de los pendientes que pasaron del «Día 7» (ya no salen en
+ * Mi día): `PendientesViejos`, del módulo `gestion`, que también pone la app. */
+export function PaginaPedidos({ FichaDeGestion, PendientesViejos }: { FichaDeGestion?: FichaDeGestion; PendientesViejos?: ComponentType }) {
   const { puede } = useEmpresa();
   const [texto, setTexto] = useState('');
   const [abierto, setAbierto] = useState<Pedido | null>(null);
@@ -93,6 +96,7 @@ export function PaginaPedidos({ FichaDeGestion }: { FichaDeGestion?: FichaDeGest
           </li>
         ))}
       </ul>
+      {corto && PendientesViejos && puede('gestionar_pedidos') && <PendientesViejos />}
       {abierto && (
         <FichaPedido id={abierto.id} numero={abierto.id_externo} gestiona={puede('gestionar_pedidos')} alCerrar={() => setAbierto(null)} />
       )}

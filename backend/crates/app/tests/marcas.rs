@@ -8,7 +8,7 @@
 mod comun;
 
 use axum::http::{Method, StatusCode};
-use comun::{Entorno, Persona, pedido_recibido};
+use comun::{Entorno, Persona, hace_dias, pedido_recibido, pedido_reciente};
 use pedidos::api::{Fuente, LineaRecibida, PedidoRecibido};
 use serde_json::{Value, json};
 
@@ -102,12 +102,12 @@ async fn quien_gestiona_marca_al_cliente_y_las_alertas_salen_segun_los_ajustes()
                 nombre: "Crema facial".into(),
                 cantidad: 5,
             }],
-            ..pedido_recibido(7001)
+            ..pedido_reciente(7001)
         })
         .await;
     let dos = a
         .pedido(PedidoRecibido {
-            creado_en: "2026-12-02T15:00:00Z".parse().unwrap(),
+            creado_en: hace_dias(1),
             ..pedido_recibido(7002)
         })
         .await;

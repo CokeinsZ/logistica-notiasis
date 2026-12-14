@@ -2531,7 +2531,7 @@
         "tags": [
           "gestion"
         ],
-        "summary": "Mi día (GES-01 a GES-04): los pendientes de la ruta con su semáforo, los conteos, el progreso y el resultado\nde hoy. Pide `gestionar_pedidos`.",
+        "summary": "Mi día (GES-01 a GES-04): los pendientes de la ruta con su semáforo (hasta el «Día 7»), los conteos, el\nprogreso y el resultado de hoy. Con `filtro=viejos`, los que pasaron del «Día 7» (el apartado de Pedidos). Pide\n`gestionar_pedidos`.",
         "operationId": "mi_dia",
         "parameters": [
           {
@@ -2546,7 +2546,7 @@
           {
             "name": "filtro",
             "in": "query",
-            "description": "`todos` (la ruta), `sin_gestion`, `aviso_1`, `aviso_2`, `esperando_anticipo` o `programados`.",
+            "description": "`todos` (la ruta), `sin_gestion`, `aviso_1`, `aviso_2`, `esperando_anticipo`, `programados` o `viejos` (los\nque pasaron del «Día 7», para el apartado de Pedidos).",
             "required": false,
             "schema": {
               "type": "string"
@@ -2573,7 +2573,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "Número, nombre, ciudad, departamento, producto, dirección o parte del celular.",
+            "description": "Número, nombre, ciudad, departamento, producto, dirección o parte del celular. Lo buscado sale aunque haya\npasado del «Día 7».",
             "required": false,
             "schema": {
               "type": "string"
@@ -6991,7 +6991,8 @@
           "esperando_anticipo",
           "programados",
           "programados_hoy",
-          "por_pasar_a_dropi"
+          "por_pasar_a_dropi",
+          "viejos"
         ],
         "properties": {
           "aviso_1": {
@@ -7028,6 +7029,11 @@
           "todos": {
             "type": "integer",
             "description": "Los de la ruta del día.",
+            "minimum": 0
+          },
+          "viejos": {
+            "type": "integer",
+            "description": "Los que pasaron del «Día 7» sin marca: no están en Mi día (salvo que se busquen), sino en Pedidos.",
             "minimum": 0
           }
         }
@@ -9596,6 +9602,7 @@
         "type": "object",
         "required": [
           "hoy",
+          "hasta_el_dia",
           "personas",
           "conteos",
           "ruta",
@@ -9623,6 +9630,12 @@
           },
           "conteos": {
             "$ref": "#/components/schemas/ConteosRespuesta"
+          },
+          "hasta_el_dia": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Mi día muestra hasta este «Día» (el 1 es hoy); lo más viejo sale con el filtro `viejos` o si se busca.",
+            "example": 7
           },
           "hoy": {
             "type": "string",

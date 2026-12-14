@@ -15,7 +15,7 @@ use super::{
 use crate::aplicacion::ErrorGestion;
 use crate::aplicacion::mi_dia::{ConsultaMiDia, Ver};
 use crate::aplicacion::puertos::Resultados;
-use crate::dominio::mi_dia::{Criterios, Filtro};
+use crate::dominio::mi_dia::{Criterios, Filtro, HASTA_EL_DIA};
 use crate::dominio::{Busqueda, Color};
 
 #[derive(Deserialize, IntoParams)]
@@ -24,13 +24,15 @@ pub(crate) struct ConsultaMiDiaPeticion {
     /// De quién son el progreso y el resultado: `equipo` o el ID de una persona (solo un administrador ve a
     /// otros). Sin él, el administrador ve al equipo y los demás a sí mismos.
     ver: Option<String>,
-    /// `todos` (la ruta), `sin_gestion`, `aviso_1`, `aviso_2`, `esperando_anticipo` o `programados`.
+    /// `todos` (la ruta), `sin_gestion`, `aviso_1`, `aviso_2`, `esperando_anticipo`, `programados` o `viejos` (los
+    /// que pasaron del «Día 7», para el apartado de Pedidos).
     filtro: Option<String>,
     /// `dia_1`, `dia_2` o `dia_3`.
     color: Option<String>,
     /// El nombre del producto (como sale en `productos`).
     producto: Option<String>,
-    /// Número, nombre, ciudad, departamento, producto, dirección o parte del celular.
+    /// Número, nombre, ciudad, departamento, producto, dirección o parte del celular. Lo buscado sale aunque haya
+    /// pasado del «Día 7».
     q: Option<String>,
 }
 
@@ -42,6 +44,7 @@ fn filtro(clave: &str) -> Option<Filtro> {
         "aviso_2" => Filtro::Aviso2,
         "esperando_anticipo" => Filtro::EsperandoAnticipo,
         "programados" => Filtro::Programados,
+        "viejos" => Filtro::Viejos,
         _ => return None,
     })
 }
@@ -107,6 +110,8 @@ pub(crate) struct ConteosRespuesta {
     programados_hoy: usize,
     /// Marcados que Dropi aún muestra pendientes.
     por_pasar_a_dropi: usize,
+    /// Los que pasaron del «Día 7» sin marca: no están en Mi día (salvo que se busquen), sino en Pedidos.
+    viejos: usize,
 }
 
 /// Un color de la ruta del día (primero los más viejos).
@@ -183,6 +188,9 @@ pub(crate) struct TarjetaRespuesta {
 pub(crate) struct MiDiaRespuesta {
     /// El día de la empresa.
     hoy: String,
+    /// Mi día muestra hasta este «Día» (el 1 es hoy); lo más viejo sale con el filtro `viejos` o si se busca.
+    #[schema(example = 7)]
+    hasta_el_dia: i32,
     /// De quién son el progreso y el resultado: `null`, del equipo.
     ver: Option<i64>,
     /// A quiénes puede ver un administrador (vacío para los demás), por nombre.
@@ -205,8 +213,9 @@ pub(crate) struct MiDiaRespuesta {
     atiende: Option<Vec<CuentaDePedidosRespuesta>>,
 }
 
-/// Mi día (GES-01 a GES-04): los pendientes de la ruta con su semáforo, los conteos, el progreso y el resultado
-/// de hoy. Pide `gestionar_pedidos`.
+/// Mi día (GES-01 a GES-04): los pendientes de la ruta con su semáforo (hasta el «Día 7»), los conteos, el
+/// progreso y el resultado de hoy. Con `filtro=viejos`, los que pasaron del «Día 7» (el apartado de Pedidos). Pide
+/// `gestionar_pedidos`.
 #[utoipa::path(get, path = "/mi-dia", tag = "gestion", params(ConsultaMiDiaPeticion),
     responses((status = 200, description = "Correcto", body = MiDiaRespuesta),
               (status = 403, description = "Sin `gestionar_pedidos`, o ver a otra persona sin ser administrador (sin_permiso)", content_type = "application/problem+json"),
@@ -221,6 +230,7 @@ pub(crate) async fn mi_dia(
     let vista = dia.vista;
     Ok(Json(MiDiaRespuesta {
         hoy: dia.hoy.to_string(),
+        hasta_el_dia: HASTA_EL_DIA,
         ver: match dia.ver {
             Ver::Persona(u) => Some(u.valor()),
             Ver::Equipo => None,
@@ -235,6 +245,7 @@ pub(crate) async fn mi_dia(
             programados: dia.conteos.programados,
             programados_hoy: dia.conteos.programados_hoy,
             por_pasar_a_dropi: dia.conteos.por_pasar_a_dropi,
+            viejos: dia.conteos.viejos,
         },
         ruta: dia
             .ruta

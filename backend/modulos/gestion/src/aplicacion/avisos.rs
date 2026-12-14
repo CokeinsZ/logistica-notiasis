@@ -13,7 +13,8 @@ use nucleo::{ErrorPersistencia, IdEmpresa, IdUsuario};
 
 use super::Momento;
 use super::puertos::{OtrosModulos, RepositorioGestion};
-use crate::dominio::{EstadoDeGestion, Gestion, Resultado};
+use crate::dominio::mi_dia::HASTA_EL_DIA;
+use crate::dominio::{Color, EstadoDeGestion, Gestion, Resultado};
 
 /// Avisa lo que toque en la empresa. Devuelve a cuántas personas les avisó (aunque ya tuvieran el aviso: la
 /// clave evita que se repita).
@@ -129,11 +130,12 @@ async fn programados_de_hoy<C: Send>(
         return Ok(Vec::new());
     }
     let ids: Vec<i64> = programados.iter().map(|(p, _)| *p).collect();
+    // Solo los que están en Mi día: lo que pasó del «Día 7» espera en el apartado de Pedidos.
     let pendientes: Vec<i64> = otros
         .pedidos(c, empresa, &ids)
         .await?
         .into_iter()
-        .filter(|p| p.pendiente())
+        .filter(|p| p.pendiente() && Color::dias(p.fecha_creacion, momento.hoy) < HASTA_EL_DIA)
         .map(|p| p.id)
         .collect();
     let mut por_persona: BTreeMap<IdUsuario, u32> = BTreeMap::new();

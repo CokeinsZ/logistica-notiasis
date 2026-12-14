@@ -1,4 +1,3 @@
-import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 
@@ -8,22 +7,9 @@ import { useSesion } from '@modulos/acceso';
 import { useEmpresa } from '@modulos/cascaron';
 import { TraerDeDropi } from '@modulos/dropi';
 
-import {
-  anularGestion,
-  useMiDia,
-  useRecargarGestion,
-  useToma,
-  type ColorRuta,
-  type ConsultaMiDia,
-  type Filtro,
-  type MiDia,
-  type Tarjeta,
-} from './consultas';
-import { DialogoWhatsApp } from './DialogoWhatsApp';
-import { FichaGestion } from './FichaGestion';
-import type { Guardado } from './PanelGestion';
-import { TarjetaPedido, type Marcado } from './TarjetaPedido';
-import { FILTROS, RUTA, textoDeResultado } from './textos';
+import { useMiDia, type ColorRuta, type ConsultaMiDia, type Filtro, type MiDia } from './consultas';
+import { TarjetasDeGestion } from './TarjetasDeGestion';
+import { FILTROS, RUTA } from './textos';
 
 function saludo(): string {
   const hora = new Date().getHours();
@@ -68,12 +54,13 @@ function Resultados({ dia, titulo }: { dia: MiDia; titulo: string }) {
  * gestión), el progreso y el resultado de hoy, filtros, búsqueda y «Ver a» (administradores). Los
  * filtros quedan en la dirección: un aviso de programados abre `?filtro=programados`.
  *
+ * Llega hasta el «Día 7»: lo más viejo está en Pedidos («Pendientes del Día 8 o más») y aquí sale solo si se busca.
+ *
  * Fase 8 · Con carteras, cada persona ve las cuentas que atiende; al abrir «Gestionado» o el WhatsApp de un pedido,
  * lo toma (GES-15) y las demás lo ven al final de su color, con quién lo tiene. */
 export function PaginaMiDia() {
   const sesion = useSesion();
   const { esAdministrador } = useEmpresa();
-  const recargar = useRecargarGestion();
   const [parametros, setParametros] = useSearchParams();
   const filtroUrl = parametros.get('filtro') ?? 'todos';
   const filtro = (FILTROS_VALIDOS.has(filtroUrl) ? filtroUrl : 'todos') as Filtro;
@@ -91,18 +78,6 @@ export function PaginaMiDia() {
     q: q || undefined,
   };
   const dia = useMiDia(consulta);
-  const [panel, setPanel] = useState<number | null>(null);
-  const [whatsapp, setWhatsapp] = useState<{ pedido: number; numero: number; aviso?: number; anticipo?: boolean } | null>(null);
-  const [ficha, setFicha] = useState<{ pedido: number; numero: number } | null>(null);
-  const [marcado, setMarcado] = useState<Marcado | null>(null);
-  const toma = useToma();
-  const deshacer = useMutation({
-    mutationFn: (id: number) => anularGestion(id),
-    onSuccess: () => {
-      setMarcado(null);
-      recargar();
-    },
-  });
 
   const cambiar = (clave: string, valor: string | undefined) =>
     setParametros(
@@ -127,21 +102,7 @@ export function PaginaMiDia() {
   const { conteos } = d;
   const personaVista = d.personas.find((p) => p.id === d.ver);
   const titulo = !esAdministrador ? 'Tu resultado hoy' : personaVista ? `Resultado de ${personaVista.nombre} hoy` : 'Resultado del equipo hoy';
-  // Quien abre «Gestionado» toma el pedido; si lo cierra sin guardar, lo suelta (guardar lo suelta en el servidor).
-  const abrirPanel = (pedido: number, abrir: boolean) => {
-    if (panel !== null && panel !== pedido) toma.soltar(panel);
-    if (abrir) void toma.tomar(pedido);
-    else toma.soltar(pedido);
-    setPanel(abrir ? pedido : null);
-  };
-  // Quien tiene la sesión: los textos de cada tarjeta («Lo estás gestionando») son desde su punto de vista.
-  const yo = sesion.data?.id ?? null;
-  const esSuDia = d.ver != null && d.ver === yo;
-  const alGuardar = (t: Tarjeta) => (g: Guardado) => {
-    setPanel(null);
-    toma.olvidar(t.pedido.id);
-    if (g.whatsapp) setWhatsapp({ pedido: t.pedido.id, numero: t.pedido.id_externo, aviso: g.aviso, anticipo: g.anticipo });
-  };
+  const esSuDia = d.ver != null && d.ver === (sesion.data?.id ?? null);
   const porColor = RUTA.map((r) => ({ ...r, tarjetas: d.tarjetas.filter((t) => t.color === r.color) })).filter((g) => g.tarjetas.length > 0);
 
   return (
@@ -170,6 +131,14 @@ export function PaginaMiDia() {
           <>
             {' · '}
             <Link to="/app/por-pasar">{conteos.por_pasar_a_dropi} por pasar a Dropi</Link>
+          </>
+        )}
+        {conteos.viejos > 0 && (
+          <>
+            {' · '}
+            <Link to="/app/pedidos">
+              {conteos.viejos} del Día {d.hasta_el_dia + 1} o más, en Pedidos
+            </Link>
           </>
         )}
       </p>
@@ -260,65 +229,32 @@ export function PaginaMiDia() {
         </div>
       )}
 
-      {marcado && (
-        <div className="aviso marcado" role="status">
-          #{marcado.numero} quedó <strong>{textoDeResultado(marcado.gestion.resultado).toLowerCase()}</strong>
-          {marcado.gestion.motivo && ` (${marcado.gestion.motivo})`}: pásalo en Dropi; queda en{' '}
-          <Link to="/app/por-pasar">«Por pasar a Dropi»</Link> hasta que Dropi lo refleje.{' '}
-          <button type="button" className="enlace" disabled={deshacer.isPending} onClick={() => deshacer.mutate(marcado.gestion.id)}>
-            Deshacer
-          </button>
-          {deshacer.error && <span> · {mensajeDeError(deshacer.error)}</span>}
-        </div>
-      )}
-
-      <p className="pequeno" aria-live="polite">
-        {d.coinciden === 0
-          ? 'No hay pedidos con estos filtros.'
-          : d.coinciden > d.tarjetas.length
-            ? `Los primeros ${d.tarjetas.length} de ${d.coinciden}: usa los filtros para ver los demás.`
-            : `${d.coinciden} ${d.coinciden === 1 ? 'pedido' : 'pedidos'}, del más viejo al más nuevo.`}
-      </p>
-      {porColor.map((g, i) => (
-        <section key={g.color} aria-labelledby={`grupo-${g.color}`}>
-          <h3 id={`grupo-${g.color}`} className={`grupo-ruta ${g.color}`}>
-            {RUTA.findIndex((r) => r.color === g.color) + 1}. {g.titulo} · {g.tarjetas.length}
-            <span className="pequeno"> · {i === 0 && g.color === 'dia_3' ? 'primero los que no tienen ninguna gestión' : g.explicacion.toLowerCase()}</span>
-          </h3>
-          <ul className="lista" aria-label={g.titulo}>
-            {g.tarjetas.map((t) => (
-              <TarjetaPedido
-                key={t.pedido.id}
-                tarjeta={t}
-                hoy={d.hoy}
-                yo={yo}
-                avisoDeToma={toma.avisos[t.pedido.id]}
-                abierta={panel === t.pedido.id}
-                alAbrirPanel={(abrir) => abrirPanel(t.pedido.id, abrir)}
-                alGuardar={alGuardar(t)}
-                alMarcar={setMarcado}
-                alWhatsApp={() => {
-                  void toma.tomar(t.pedido.id);
-                  setWhatsapp({ pedido: t.pedido.id, numero: t.pedido.id_externo });
-                }}
-                alVerFicha={() => setFicha({ pedido: t.pedido.id, numero: t.pedido.id_externo })}
-              />
-            ))}
-          </ul>
-        </section>
-      ))}
-
-      {whatsapp && (
-        <DialogoWhatsApp
-          pedido={whatsapp.pedido}
-          numero={whatsapp.numero}
-          aviso={whatsapp.aviso}
-          anticipo={whatsapp.anticipo}
-          avisoDeToma={toma.avisos[whatsapp.pedido]}
-          alCerrar={() => setWhatsapp(null)}
-        />
-      )}
-      {ficha && <FichaGestion id={ficha.pedido} numero={ficha.numero} alCerrar={() => setFicha(null)} />}
+      <TarjetasDeGestion
+        hoy={d.hoy}
+        resumen={
+          <p className="pequeno" aria-live="polite">
+            {d.coinciden === 0
+              ? 'No hay pedidos con estos filtros.'
+              : d.coinciden > d.tarjetas.length
+                ? `Los primeros ${d.tarjetas.length} de ${d.coinciden}: usa los filtros para ver los demás.`
+                : `${d.coinciden} ${d.coinciden === 1 ? 'pedido' : 'pedidos'}, del más viejo al más nuevo.`}
+          </p>
+        }
+        grupos={porColor.map((g, i) => ({
+          clave: g.color,
+          nombre: g.titulo,
+          titulo: {
+            clase: `grupo-ruta ${g.color}`,
+            texto: (
+              <>
+                {RUTA.findIndex((r) => r.color === g.color) + 1}. {g.titulo} · {g.tarjetas.length}
+                <span className="pequeno"> · {i === 0 && g.color === 'dia_3' ? 'primero los que no tienen ninguna gestión' : g.explicacion.toLowerCase()}</span>
+              </>
+            ),
+          },
+          tarjetas: g.tarjetas,
+        }))}
+      />
     </section>
   );
 }

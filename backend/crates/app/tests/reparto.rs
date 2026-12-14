@@ -7,7 +7,7 @@
 mod comun;
 
 use axum::http::{Method, StatusCode};
-use comun::{Entorno, Persona, pedido_recibido};
+use comun::{Entorno, Persona, pedido_reciente};
 use jiff::tz::TimeZone;
 use nucleo::IdEmpresa;
 use pedidos::api::{Fuente, PedidoRecibido};
@@ -54,7 +54,7 @@ async fn empresa() -> Empresa {
 
 impl Empresa {
     async fn pedido(&self, fuente: &Fuente, id_externo: i64) -> i64 {
-        self.e.registrar(fuente, &[pedido_recibido(id_externo)]).await;
+        self.e.registrar(fuente, &[pedido_reciente(id_externo)]).await;
         self.e.id_del_pedido(id_externo, &self.admin).await
     }
 
@@ -270,7 +270,7 @@ async fn el_reparto_la_asignacion_a_mano_y_la_salida_de_pendiente() {
         &a.colombia,
         &[PedidoRecibido {
             estado: "GUIA_GENERADA".into(),
-            ..pedido_recibido(92_000_001)
+            ..pedido_reciente(92_000_001)
         }],
     )
     .await;
