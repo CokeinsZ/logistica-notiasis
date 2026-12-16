@@ -136,11 +136,6 @@ impl Busqueda {
             digitos: texto.chars().filter(char::is_ascii_digit).collect(),
         }
     }
-
-    /// No se escribió nada (o solo espacios o signos).
-    pub(crate) fn vacia(&self) -> bool {
-        self.texto.is_empty()
-    }
 }
 
 #[cfg(test)]

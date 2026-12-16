@@ -7,7 +7,7 @@
 mod comun;
 
 use axum::http::{Method, StatusCode};
-use comun::{Entorno, Persona, hace_dias, pedido_reciente};
+use comun::{Entorno, Persona, pedido_recibido};
 use jiff::{Timestamp, ToSpan};
 use nucleo::IdEmpresa;
 use pedidos::api::{Fuente, PedidoRecibido};
@@ -41,14 +41,14 @@ async fn empresa() -> Empresa {
 fn con_estado(id_externo: i64, estado: &str) -> PedidoRecibido {
     PedidoRecibido {
         estado: estado.into(),
-        ..pedido_reciente(id_externo)
+        ..pedido_recibido(id_externo)
     }
 }
 
 impl Empresa {
     async fn pedido(&self, id_externo: i64) -> i64 {
         self.e
-            .registrar(&self.fuente, &[pedido_reciente(id_externo)])
+            .registrar(&self.fuente, &[pedido_recibido(id_externo)])
             .await;
         self.e.id_del_pedido(id_externo, &self.admin).await
     }
@@ -89,61 +89,6 @@ impl Empresa {
             .unwrap_or_else(|| panic!("sin salida: {ficha:?}"))["cambio"]["atribucion"]
             .clone()
     }
-}
-
-/// Los IDs de las tarjetas de Mi día con esa consulta.
-async fn tarjetas(a: &Empresa, consulta: &str) -> Vec<i64> {
-    a.get(&format!("/api/v1/mi-dia{consulta}"), &a.dalia).await["tarjetas"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|t| t["pedido"]["id"].as_i64().unwrap())
-        .collect()
-}
-
-#[tokio::test]
-async fn mi_dia_llega_hasta_el_dia_7_y_lo_mas_viejo_sale_en_su_apartado_o_si_se_busca() {
-    let a = empresa().await;
-    let creado = |id_externo: i64, dias: i64| PedidoRecibido {
-        creado_en: hace_dias(dias),
-        ..pedido_reciente(id_externo)
-    };
-    a.e.registrar(
-        &a.fuente,
-        &[
-            creado(90_000_701, 0),
-            creado(90_000_702, 6),
-            creado(90_000_703, 7),
-            creado(90_000_704, 30),
-        ],
-    )
-    .await;
-    let mut ids = Vec::new();
-    for numero in 90_000_701..=90_000_704 {
-        ids.push(a.e.id_del_pedido(numero, &a.admin).await);
-    }
-    let [hoy, dia_7, dia_8, dia_31] = ids[..] else {
-        unreachable!()
-    };
-
-    let dia = a.get("/api/v1/mi-dia", &a.dalia).await;
-    assert_eq!(dia["hasta_el_dia"], 7);
-    assert_eq!(dia["conteos"]["todos"], 2);
-    assert_eq!(dia["conteos"]["viejos"], 2);
-    assert_eq!(tarjetas(&a, "").await, [dia_7, hoy], "el Día 7 sigue; el 8 ya no");
-    assert_eq!(
-        tarjetas(&a, "?filtro=viejos").await,
-        [dia_31, dia_8],
-        "el apartado de Pedidos, del más viejo al más nuevo"
-    );
-    assert_eq!(
-        tarjetas(&a, "?q=90000704").await,
-        [dia_31],
-        "buscado directamente sale en Mi día"
-    );
-    let dia_31_buscado = a.get("/api/v1/mi-dia?q=90000704", &a.dalia).await;
-    assert_eq!(dia_31_buscado["tarjetas"][0]["dias"], 30);
-    assert_eq!(dia_31_buscado["tarjetas"][0]["color"], "dia_3");
 }
 
 #[tokio::test]

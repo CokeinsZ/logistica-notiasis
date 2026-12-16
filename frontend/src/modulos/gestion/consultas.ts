@@ -40,8 +40,7 @@ export type Proceso = 'novedad' | 'oficina';
 /** En qué va un pedido del seguimiento hoy (las claves de la API). */
 export type Turno = 'por_seguir' | 'seguido_hoy' | 'programado' | 'cerrado';
 
-/** `viejos`: los que pasaron del «Día 7» (el apartado de Pedidos; no es un filtro de Mi día). */
-export type Filtro = 'todos' | 'sin_gestion' | 'aviso_1' | 'aviso_2' | 'esperando_anticipo' | 'programados' | 'viejos';
+export type Filtro = 'todos' | 'sin_gestion' | 'aviso_1' | 'aviso_2' | 'esperando_anticipo' | 'programados';
 export type ColorRuta = 'dia_1' | 'dia_2' | 'dia_3';
 
 export interface ConsultaMiDia {

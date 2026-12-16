@@ -11,7 +11,7 @@ import { PaginaCuenta } from '@modulos/cuenta';
 import { PaginaDropi } from '@modulos/dropi';
 import { PaginaEnvios } from '@modulos/envios';
 import { PaginaEquipo } from '@modulos/equipo';
-import { FichaGestion, PaginaEtiquetas, PaginaMiDia, PaginaMotivos, PaginaPorPasar, PaginaReparto, PaginaSeguimiento, PendientesViejos } from '@modulos/gestion';
+import { FichaGestion, PaginaEtiquetas, PaginaMiDia, PaginaMotivos, PaginaPorPasar, PaginaReparto, PaginaSeguimiento } from '@modulos/gestion';
 import { PaginaPlantillas } from '@modulos/notificaciones';
 import { PaginaEstados, PaginaPedidos } from '@modulos/pedidos';
 import { PaginaPlataforma } from '@modulos/plataforma';
@@ -53,7 +53,7 @@ const enrutador = createBrowserRouter([
           { path: 'por-pasar', element: <Permitida seccion="por-pasar"><PaginaPorPasar /></Permitida> },
           { path: 'seguimiento', element: <Permitida seccion="seguimiento"><PaginaSeguimiento /></Permitida> },
           { path: 'reparto', element: <Permitida seccion="reparto"><PaginaReparto /></Permitida> },
-          { path: 'pedidos', element: <Permitida seccion="pedidos"><PaginaPedidos FichaDeGestion={FichaGestion} PendientesViejos={PendientesViejos} /></Permitida> },
+          { path: 'pedidos', element: <Permitida seccion="pedidos"><PaginaPedidos FichaDeGestion={FichaGestion} /></Permitida> },
           { path: 'tablero', element: <Permitida seccion="tablero"><PaginaTablero /></Permitida> },
           { path: 'desempeno', element: <Permitida seccion="desempeno"><PaginaDesempeno /></Permitida> },
           { path: 'dropi', element: <Permitida seccion="dropi"><PaginaDropi /></Permitida> },

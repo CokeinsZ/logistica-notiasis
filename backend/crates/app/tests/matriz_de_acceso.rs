@@ -320,7 +320,7 @@ async fn ninguna_empresa_ve_ni_toca_lo_de_otra() {
 
     // Lo de gestión de B: un pedido pendiente con un aviso, una nota con etiqueta, un anticipo y una
     // plantilla.
-    e.registrar(&fuente_b, &[comun::pedido_reciente(81_000_002)])
+    e.registrar(&fuente_b, &[comun::pedido_recibido(81_000_002)])
         .await;
     let pendiente_b = e
         .pedir(Method::GET, "/api/v1/pedidos?q=81000002", None, Some(&b))

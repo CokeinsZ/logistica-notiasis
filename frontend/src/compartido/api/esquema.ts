@@ -939,9 +939,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Mi día (GES-01 a GES-04): los pendientes de la ruta con su semáforo (hasta el «Día 7»), los conteos, el
-         *     progreso y el resultado de hoy. Con `filtro=viejos`, los que pasaron del «Día 7» (el apartado de Pedidos). Pide
-         *     `gestionar_pedidos`.
+         * Mi día (GES-01 a GES-04): los pendientes de la ruta con su semáforo, los conteos, el progreso y el resultado
+         *     de hoy. Pide `gestionar_pedidos`.
          */
         get: operations["mi_dia"];
         put?: never;
@@ -2538,8 +2537,6 @@ export interface components {
             sin_gestion: number;
             /** @description Los de la ruta del día. */
             todos: number;
-            /** @description Los que pasaron del «Día 7» sin marca: no están en Mi día (salvo que se busquen), sino en Pedidos. */
-            viejos: number;
         };
         /** @description Un corte: los números de la plataforma en ese momento y, si es de gestión, una fila por persona. */
         CorteRespuesta: {
@@ -3470,12 +3467,6 @@ export interface components {
             /** @description Cuántos cumplen los filtros. */
             coinciden: number;
             conteos: components["schemas"]["ConteosRespuesta"];
-            /**
-             * Format: int32
-             * @description Mi día muestra hasta este «Día» (el 1 es hoy); lo más viejo sale con el filtro `viejos` o si se busca.
-             * @example 7
-             */
-            hasta_el_dia: number;
             /** @description El día de la empresa. */
             hoy: string;
             hoy_resultados: components["schemas"]["ResultadosRespuesta"];
@@ -7259,19 +7250,13 @@ export interface operations {
                  *     otros). Sin él, el administrador ve al equipo y los demás a sí mismos.
                  */
                 ver?: string;
-                /**
-                 * @description `todos` (la ruta), `sin_gestion`, `aviso_1`, `aviso_2`, `esperando_anticipo`, `programados` o `viejos` (los
-                 *     que pasaron del «Día 7», para el apartado de Pedidos).
-                 */
+                /** @description `todos` (la ruta), `sin_gestion`, `aviso_1`, `aviso_2`, `esperando_anticipo` o `programados`. */
                 filtro?: string;
                 /** @description `dia_1`, `dia_2` o `dia_3`. */
                 color?: string;
                 /** @description El nombre del producto (como sale en `productos`). */
                 producto?: string;
-                /**
-                 * @description Número, nombre, ciudad, departamento, producto, dirección o parte del celular. Lo buscado sale aunque haya
-                 *     pasado del «Día 7».
-                 */
+                /** @description Número, nombre, ciudad, departamento, producto, dirección o parte del celular. */
                 q?: string;
             };
             header?: never;
