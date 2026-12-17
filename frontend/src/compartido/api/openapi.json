@@ -1502,6 +1502,29 @@
         }
       }
     },
+    "/api/v1/envios/descarga": {
+      "get": {
+        "tags": [
+          "envios"
+        ],
+        "summary": "Descargar en Excel las transportadoras por ciudad y producto y las oficinas de la empresa (ENV-11): una hoja\n«Transportadoras» (una fila por ciudad y otra por cada producto que va con otra allí) y una «Oficinas» (las\napagadas, con la columna «Activa», solo para quien tiene `editar_envios`). Pide `exportar`; queda en la auditoría.",
+        "operationId": "descargar_envios",
+        "responses": {
+          "200": {
+            "description": "El libro de Excel",
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {}
+            }
+          },
+          "403": {
+            "description": "Sin `exportar` (sin_permiso)",
+            "content": {
+              "application/problem+json": {}
+            }
+          }
+        }
+      }
+    },
     "/api/v1/envios/mis-transportadoras": {
       "get": {
         "tags": [
@@ -3065,6 +3088,120 @@
           },
           "404": {
             "description": "No existe o ya se borró (nota_no_encontrada)",
+            "content": {
+              "application/problem+json": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pausas": {
+      "get": {
+        "tags": [
+          "empresas"
+        ],
+        "summary": "Las pausas activas en curso y programadas de la empresa, por inicio, y la zona horaria en la que se programan\n(EMP-21). Solo el administrador.",
+        "operationId": "pausas",
+        "responses": {
+          "200": {
+            "description": "Correcto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PausasRespuesta"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No es administrador (sin_permiso)",
+            "content": {
+              "application/problem+json": {}
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "empresas"
+        ],
+        "summary": "Programar una pausa activa a unas personas que confirman (EMP-21): mientras dura, no trabajan en la empresa (la\nAPI les responde 403 `pausa_activa`). Ninguna puede tener otra que se cruce. Solo el administrador.",
+        "operationId": "programar_pausas",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PausaPeticion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Programadas, una por persona",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PausaRespuesta"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No es administrador (sin_permiso)",
+            "content": {
+              "application/problem+json": {}
+            }
+          },
+          "409": {
+            "description": "Otra pausa se cruzó al mismo tiempo (pausa_cruzada)",
+            "content": {
+              "application/problem+json": {}
+            }
+          },
+          "422": {
+            "description": "Datos inválidos, hora pasada, personas que no confirman o con otra pausa a esa hora (datos_invalidos)",
+            "content": {
+              "application/problem+json": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pausas/{id}": {
+      "delete": {
+        "tags": [
+          "empresas"
+        ],
+        "summary": "Cancelar una pausa programada, o terminar ya la que está en curso (EMP-21). Solo el administrador.",
+        "operationId": "cancelar_pausa",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Hecho"
+          },
+          "403": {
+            "description": "No es administrador (sin_permiso)",
+            "content": {
+              "application/problem+json": {}
+            }
+          },
+          "404": {
+            "description": "No existe o ya terminó (pausa_no_encontrada)",
             "content": {
               "application/problem+json": {}
             }
@@ -8928,6 +9065,17 @@
               "$ref": "#/components/schemas/ProductoGestionRespuesta"
             }
           },
+          "recomendada": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecomendadaDelPedidoRespuesta",
+                "description": "ENV-12 · La transportadora que la empresa recomienda para el pedido; `null` si no recomienda ninguna\nen su ciudad."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "se_puede_gestionar": {
             "type": "boolean",
             "description": "Se le pueden registrar avisos y marcas."
@@ -9575,6 +9723,41 @@
           }
         }
       },
+      "LineaRecomendadaRespuesta": {
+        "type": "object",
+        "description": "Una transportadora recomendada para todo el pedido o para algunos de sus productos.",
+        "required": [
+          "transportadora"
+        ],
+        "properties": {
+          "alterna": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nota": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "productos": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Los nombres de los productos del pedido que van con ella; `null`: la de la ciudad (los demás)."
+          },
+          "transportadora": {
+            "type": "string",
+            "example": "TCC"
+          }
+        }
+      },
       "LineaRespuesta": {
         "type": "object",
         "required": [
@@ -9862,6 +10045,17 @@
           "nombre": {
             "type": "string"
           },
+          "pausa": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MiPausaRespuesta",
+                "description": "EMP-21 · Tu pausa activa en curso o la próxima en esta empresa (si confirmas): mientras dura, no trabajas aquí."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "permisos": {
             "type": "array",
             "items": {
@@ -9871,6 +10065,22 @@
           },
           "rol": {
             "$ref": "#/components/schemas/Rol"
+          }
+        }
+      },
+      "MiPausaRespuesta": {
+        "type": "object",
+        "description": "EMP-21 · Cuándo empieza y termina una pausa activa.",
+        "required": [
+          "inicio",
+          "fin"
+        ],
+        "properties": {
+          "fin": {
+            "type": "string"
+          },
+          "inicio": {
+            "type": "string"
           }
         }
       },
@@ -10556,6 +10766,122 @@
           "total": {
             "type": "integer",
             "minimum": 0
+          }
+        }
+      },
+      "PausaPeticion": {
+        "type": "object",
+        "description": "Una pausa para unas personas que confirman.",
+        "required": [
+          "fecha",
+          "hora",
+          "minutos",
+          "usuarios"
+        ],
+        "properties": {
+          "fecha": {
+            "type": "string",
+            "description": "AAAA-MM-DD, en la zona de la empresa.",
+            "example": "2026-12-17"
+          },
+          "hora": {
+            "type": "string",
+            "description": "HH:MM, en la zona de la empresa: desde el minuto en curso y hasta 90 días después.",
+            "example": "15:00"
+          },
+          "minutos": {
+            "type": "integer",
+            "format": "int64",
+            "description": "De 1 a 240.",
+            "example": 15
+          },
+          "usuarios": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Quienes confirman (activas en la empresa), hasta 50."
+          }
+        }
+      },
+      "PausaRespuesta": {
+        "type": "object",
+        "description": "La pausa activa de una persona.",
+        "required": [
+          "id",
+          "usuario_id",
+          "nombre",
+          "inicio",
+          "fin",
+          "dia",
+          "desde",
+          "hasta",
+          "minutos",
+          "en_curso"
+        ],
+        "properties": {
+          "desde": {
+            "type": "string",
+            "example": "15:00"
+          },
+          "dia": {
+            "type": "string",
+            "description": "El día y las horas como se programaron (en la zona de la empresa).",
+            "example": "2026-12-17"
+          },
+          "en_curso": {
+            "type": "boolean",
+            "description": "Ya empezó: la persona no está trabajando."
+          },
+          "fin": {
+            "type": "string"
+          },
+          "hasta": {
+            "type": "string",
+            "example": "15:15"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "inicio": {
+            "type": "string"
+          },
+          "minutos": {
+            "type": "integer",
+            "format": "int64",
+            "example": 15
+          },
+          "nombre": {
+            "type": "string",
+            "description": "Su nombre visible en la empresa.",
+            "example": "Dalia"
+          },
+          "usuario_id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PausasRespuesta": {
+        "type": "object",
+        "description": "Las pausas activas de la empresa, con su zona horaria.",
+        "required": [
+          "pausas",
+          "zona"
+        ],
+        "properties": {
+          "pausas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PausaRespuesta"
+            }
+          },
+          "zona": {
+            "type": "string",
+            "description": "La zona horaria de la empresa (IANA): la fecha y la hora de una pausa se escriben en ella.",
+            "example": "America/Bogota"
           }
         }
       },
@@ -12194,6 +12520,33 @@
           "version": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "RecomendadaDelPedidoRespuesta": {
+        "type": "object",
+        "description": "ENV-12 · Lo que la empresa recomienda para un pedido en su ciudad.",
+        "required": [
+          "ciudad",
+          "lineas",
+          "otra_en_dropi"
+        ],
+        "properties": {
+          "ciudad": {
+            "type": "string",
+            "description": "La ciudad como la escribió la empresa.",
+            "example": "Medellín"
+          },
+          "lineas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LineaRecomendadaRespuesta"
+            },
+            "description": "Primero las de los productos del pedido que van con otra transportadora en esa ciudad; al final, la de la\nciudad si algo del pedido va con ella."
+          },
+          "otra_en_dropi": {
+            "type": "boolean",
+            "description": "Todo el pedido va con una transportadora y la que tiene en Dropi no es esa ni su alterna."
           }
         }
       },

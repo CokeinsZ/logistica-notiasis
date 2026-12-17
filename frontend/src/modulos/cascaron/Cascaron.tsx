@@ -7,6 +7,7 @@ import { Avisos } from './Avisos';
 import { useEmpresa } from './empresa';
 import { EstadoApi } from './EstadoApi';
 import { useEventosEnVivo } from './eventos';
+import { AvisoDePausa, PantallaDePausa, usePausaActiva } from './Pausa';
 import { MENU, usePuedeVer } from './secciones';
 
 /** La pantalla de entrada: Mi día para quien gestiona pedidos (el trabajo del día); para quien solo sigue novedades
@@ -26,7 +27,10 @@ export function Cascaron() {
   const { empresa, empresas, cargando, elegir, puede } = useEmpresa();
   const puedeVer = usePuedeVer();
   const { pathname } = useLocation();
-  useEventosEnVivo(empresa?.id ?? null);
+  // EMP-21 · Durante una pausa activa, la empresa no le responde: ni pantallas ni cambios en vivo.
+  const pausa = usePausaActiva(empresa);
+  const enPausa = pausa.tipo === 'en-curso';
+  useEventosEnVivo(enPausa ? null : (empresa?.id ?? null));
 
   const superadministrador = Boolean(sesion.data?.es_superadministrador);
   // Hasta saber con qué empresa se trabaja, las pantallas no piden datos (irían sin X-Notiasis-Empresa).
@@ -76,19 +80,28 @@ export function Cascaron() {
               </button>
             </div>
           </div>
-          <nav className="pestanas" aria-label="Secciones">
-            {MENU.filter((m) => puedeVer(m.seccion)).map((m) => (
-              <NavLink key={m.seccion} to={`/app/${m.seccion}`}>
-                {m.texto}
-              </NavLink>
-            ))}
-            {empresas.length > 1 && <NavLink to="/app/elegir-empresa">Empresas</NavLink>}
-          </nav>
+          {!enPausa && (
+            <nav className="pestanas" aria-label="Secciones">
+              {MENU.filter((m) => puedeVer(m.seccion)).map((m) => (
+                <NavLink key={m.seccion} to={`/app/${m.seccion}`}>
+                  {m.texto}
+                </NavLink>
+              ))}
+              {empresas.length > 1 && <NavLink to="/app/elegir-empresa">Empresas</NavLink>}
+            </nav>
+          )}
         </div>
       </header>
       <main className="principal">
-        {/* Al cambiar de empresa, las pantallas se montan de nuevo y piden todo con la nueva. */}
-        <Outlet key={empresa?.id ?? 'sin-empresa'} context={{ puede }} />
+        {pausa.tipo === 'en-curso' && empresa ? (
+          <PantallaDePausa fin={pausa.fin} ahora={pausa.ahora} empresa={empresa.nombre} otras={disponibles.length > 1} />
+        ) : (
+          <>
+            {pausa.tipo === 'proxima' && <AvisoDePausa inicio={pausa.inicio} fin={pausa.fin} ahora={pausa.ahora} />}
+            {/* Al cambiar de empresa, las pantallas se montan de nuevo y piden todo con la nueva. */}
+            <Outlet key={empresa?.id ?? 'sin-empresa'} context={{ puede }} />
+          </>
+        )}
       </main>
     </>
   );

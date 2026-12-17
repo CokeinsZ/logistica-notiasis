@@ -15,12 +15,32 @@ use crate::aplicacion::puertos::{
 };
 use crate::dominio::alertas::{MarcaDelCliente, PedidoDelCliente, ReglasDeAlertas};
 use crate::dominio::asignacion::Cuenta;
+use crate::dominio::recomendada::{RecomendacionDeLaCiudad, Recomendada, TransportadoraRecomendada};
 use crate::dominio::seguimiento::Proceso;
 use crate::dominio::whatsapp::{Plantilla, Transportadora};
 use crate::dominio::{Linea, Pedido};
 
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct OtrosModulosPg;
+
+fn transportadora_recomendada(t: envios::api::TransportadoraConNombre) -> TransportadoraRecomendada {
+    TransportadoraRecomendada {
+        id: t.id,
+        nombre: t.nombre,
+    }
+}
+
+fn recomendada(
+    transportadora: envios::api::TransportadoraConNombre,
+    alterna: Option<envios::api::TransportadoraConNombre>,
+    nota: Option<String>,
+) -> Recomendada {
+    Recomendada {
+        transportadora: transportadora_recomendada(transportadora),
+        alterna: alterna.map(transportadora_recomendada),
+        nota,
+    }
+}
 
 fn pedido(p: PedidoParaGestion) -> Pedido {
     Pedido {
@@ -259,6 +279,39 @@ impl OtrosModulos<UnidadDeTrabajo> for OtrosModulosPg {
                 nota: o.nota,
             })
             .collect())
+    }
+
+    async fn recomendacion(
+        &self,
+        c: &mut UnidadDeTrabajo,
+        empresa: IdEmpresa,
+        p: &Pedido,
+    ) -> Result<Option<RecomendacionDeLaCiudad>, ErrorPersistencia> {
+        let lugar = envios::api::LugarDelPedido {
+            municipio: p.municipio_id,
+            departamento: &p.departamento,
+            ciudad: &p.ciudad,
+            transportadora: p.transportadora_id,
+        };
+        let mut productos: Vec<i64> = Vec::new();
+        for producto in p.lineas.iter().filter_map(|l| l.producto) {
+            if !productos.contains(&producto) {
+                productos.push(producto);
+            }
+        }
+        Ok(
+            envios::api::recomendacion_del_pedido(c, empresa, lugar, &productos)
+                .await?
+                .map(|r| RecomendacionDeLaCiudad {
+                    ciudad: r.ciudad,
+                    de_la_ciudad: recomendada(r.transportadora, r.alterna, r.nota),
+                    por_producto: r
+                        .por_producto
+                        .into_iter()
+                        .map(|g| (g.productos, recomendada(g.transportadora, g.alterna, g.nota)))
+                        .collect(),
+                }),
+        )
     }
 
     async fn transportadora(

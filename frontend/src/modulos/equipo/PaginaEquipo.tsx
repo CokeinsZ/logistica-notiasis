@@ -4,9 +4,10 @@ import { useEmpresa } from '@modulos/cascaron';
 import { useMiembros, usePerfiles } from './consultas';
 import { Invitaciones } from './Invitaciones';
 import { Miembros } from './Miembros';
+import { PausasActivas } from './PausasActivas';
 import { Perfiles } from './Perfiles';
 
-/** El equipo de la empresa (administradores): miembros, invitaciones y perfiles. Reemplaza la
+/** El equipo de la empresa (administradores): miembros, pausas activas, invitaciones y perfiles. Reemplaza la
  * pestaña «Administrador» de hoy. */
 export function PaginaEquipo() {
   const sesion = useSesion();
@@ -29,6 +30,8 @@ export function PaginaEquipo() {
           soyPropietario={Boolean(empresa?.es_propietario)}
         />
       )}
+      <h2>Pausas activas</h2>
+      <PausasActivas miembros={miembros.data ?? []} />
       <h2>Invitar</h2>
       <Invitaciones perfiles={perfiles.data ?? []} />
       <h2>Perfiles de permisos</h2>

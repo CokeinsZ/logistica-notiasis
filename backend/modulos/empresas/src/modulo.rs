@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use auditoria::api::AuditoriaPg;
 use axum::Router;
-use contratos::acceso::{ActorDeEmpresa, SesionActiva};
+use contratos::acceso::SesionActiva;
 use identidad::api::{Cuentas, EnlaceGenerado};
 use notificaciones::api::{AvisosPg, EventosPg};
 use nucleo::{IdEmpresa, Reloj, RelojSistema};
@@ -13,7 +13,7 @@ use plataforma::base_datos::{TransaccionesPg, UnidadDeTrabajo};
 use sqlx::PgPool;
 
 use crate::aplicacion::puertos::AlCrearEmpresa;
-use crate::aplicacion::{CasosDeUso, DatosEmpresaNueva, ErrorEmpresas, Propietario};
+use crate::aplicacion::{AccesoAEmpresa, CasosDeUso, DatosEmpresaNueva, ErrorEmpresas, Propietario};
 use crate::http;
 use crate::infraestructura::postgres::EmpresasPg;
 
@@ -63,12 +63,13 @@ impl ModuloEmpresas {
         http::enrutador().into_openapi()
     }
 
-    /// El actor de la persona en la empresa (lo usa el *middleware* de acceso de `app`).
+    /// El actor de la persona en la empresa, o si está en una pausa activa (lo usa el *middleware* de acceso de
+    /// `app`).
     pub async fn resolver_actor(
         &self,
         sesion: &SesionActiva,
         empresa: IdEmpresa,
-    ) -> Result<Option<ActorDeEmpresa>, ErrorEmpresas> {
+    ) -> Result<AccesoAEmpresa, ErrorEmpresas> {
         self.casos.resolver_actor(sesion, empresa).await
     }
 

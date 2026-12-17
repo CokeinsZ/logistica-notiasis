@@ -8,9 +8,9 @@ use std::collections::HashMap;
 use nucleo::{ErrorPersistencia, IdEmpresa, IdUsuario};
 use plataforma::base_datos::{UnidadDeTrabajo, a_error_persistencia};
 
-pub use crate::aplicacion::ErrorEmpresas;
 pub use crate::aplicacion::puertos::AlCrearEmpresa;
 use crate::aplicacion::puertos::RepositorioEmpresas;
+pub use crate::aplicacion::{AccesoAEmpresa, ErrorEmpresas};
 use crate::infraestructura::postgres::EmpresasPg;
 
 /// Los administradores activos de la empresa, en la transacción de quien llama.

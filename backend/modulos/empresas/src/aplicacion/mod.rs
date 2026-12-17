@@ -5,6 +5,7 @@ mod empresa;
 mod equipo;
 pub(crate) mod errores;
 mod invitaciones;
+mod pausas;
 mod perfiles;
 mod plataforma;
 #[cfg(test)]
@@ -20,8 +21,10 @@ use identidad::api::Cuentas;
 use notificaciones::api::{Avisos, Evento, Eventos};
 use nucleo::{IdEmpresa, Reloj, Transacciones};
 
+pub use self::acceso::AccesoAEmpresa;
 pub use self::errores::ErrorEmpresas;
 pub(crate) use self::invitaciones::PersonaNueva;
+pub(crate) use self::pausas::PausasDeLaEmpresa;
 pub(crate) use self::plataforma::{CambioDeEstado, DatosEmpresaNueva, Propietario};
 use self::puertos::{AlCrearEmpresa, RepositorioEmpresas};
 

@@ -419,6 +419,10 @@ a.boton {
   padding-top: 4px;
 }
 /* ENV-08 · Las oficinas de la ciudad del cliente, para copiar en Dropi. */
+.recomendadas + .insignia {
+  margin-top: 4px;
+}
+
 details.oficinas-de-la-ciudad {
   margin: 12px 0;
 }

@@ -1,11 +1,12 @@
 //! Transportadoras, recomendaciones y oficinas de la empresa activa (ENV-01 a ENV-04). Las ve
 //! cualquier miembro; las edita quien tiene `editar_envios`. Al editar se envía la `version` que se
 //! leyó: si otra persona la cambió, 409 `registro_cambiado`. Las oficinas propuestas a partir de los
-//! pedidos (ENV-09) son de quien edita.
+//! pedidos (ENV-09) son de quien edita. Todo se descarga en un Excel con `exportar` (ENV-11).
 
 use axum::Json;
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use plataforma::http::{ConEmpresa, Consulta, ContextoDeAcceso, CuerpoJson, ErrorHttp, Ruta};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -400,6 +401,33 @@ pub(crate) struct EdicionOficinaPeticion {
     version: i32,
     #[serde(flatten)]
     oficina: OficinaPeticion,
+}
+
+const TIPO_XLSX: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+/// Descargar en Excel las transportadoras por ciudad y producto y las oficinas de la empresa (ENV-11): una hoja
+/// «Transportadoras» (una fila por ciudad y otra por cada producto que va con otra allí) y una «Oficinas» (las
+/// apagadas, con la columna «Activa», solo para quien tiene `editar_envios`). Pide `exportar`; queda en la auditoría.
+#[utoipa::path(get, path = "/envios/descarga", tag = "envios",
+    responses((status = 200, description = "El libro de Excel", content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+              (status = 403, description = "Sin `exportar` (sin_permiso)", content_type = "application/problem+json")))]
+pub(crate) async fn descargar_envios(
+    State(casos): State<Estado>,
+    ConEmpresa(actor): ConEmpresa,
+    acceso: ContextoDeAcceso,
+) -> Result<Response, ErrorHttp> {
+    let descarga = casos.descargar(&actor, acceso.ip).await?;
+    let disposicion = HeaderValue::from_str(&format!("attachment; filename=\"{}\"", descarga.nombre))
+        .unwrap_or(HeaderValue::from_static("attachment"));
+    Ok((
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_static(TIPO_XLSX)),
+            (header::CONTENT_DISPOSITION, disposicion),
+            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+        ],
+        descarga.contenido,
+    )
+        .into_response())
 }
 
 #[derive(Deserialize, IntoParams)]

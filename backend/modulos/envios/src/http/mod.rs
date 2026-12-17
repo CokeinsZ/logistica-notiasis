@@ -44,6 +44,7 @@ pub(crate) fn enrutador() -> OpenApiRouter<Estado> {
             empresa::editar_recomendacion,
             empresa::borrar_recomendacion
         ))
+        .routes(routes!(empresa::descargar_envios))
         .routes(routes!(empresa::oficinas, empresa::crear_oficina))
         .routes(routes!(empresa::editar_oficina))
         .routes(routes!(empresa::propuestas))

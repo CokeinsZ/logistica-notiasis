@@ -23,6 +23,7 @@ use crate::aplicacion::{CambioDeEstado, CasosDeUso, DatosEmpresaNueva, PersonaNu
 use crate::dominio::{Empresa, TipoInvitacion};
 
 mod equipo;
+mod pausas;
 
 type Estado = Arc<CasosDeUso<UnidadDeTrabajo>>;
 
@@ -45,6 +46,8 @@ pub(crate) fn enrutador() -> OpenApiRouter<Estado> {
         .routes(routes!(equipo::revocar_invitacion))
         .routes(routes!(equipo::perfiles, equipo::crear_perfil))
         .routes(routes!(equipo::editar_perfil, equipo::borrar_perfil))
+        .routes(routes!(pausas::pausas, pausas::programar_pausas))
+        .routes(routes!(pausas::cancelar_pausa))
         .routes(routes!(empresas_de_la_plataforma, crear_empresa))
         .routes(routes!(cambiar_estado_empresa))
 }
@@ -70,6 +73,15 @@ struct MiEmpresaRespuesta {
     disponible: bool,
     /// Por qué la plataforma la inhabilitó. Solo lo ve el propietario (los demás hablan con él).
     motivo_suspension: Option<String>,
+    /// EMP-21 · Tu pausa activa en curso o la próxima en esta empresa (si confirmas): mientras dura, no trabajas aquí.
+    pausa: Option<MiPausaRespuesta>,
+}
+
+/// EMP-21 · Cuándo empieza y termina una pausa activa.
+#[derive(Serialize, ToSchema)]
+struct MiPausaRespuesta {
+    inicio: String,
+    fin: String,
 }
 
 impl From<MiEmpresa> for MiEmpresaRespuesta {
@@ -88,6 +100,10 @@ impl From<MiEmpresa> for MiEmpresaRespuesta {
             rol: e.rol,
             es_propietario: e.es_propietario,
             motivo_suspension: e.motivo_suspension,
+            pausa: e.pausa.map(|(inicio, fin)| MiPausaRespuesta {
+                inicio: inicio.to_string(),
+                fin: fin.to_string(),
+            }),
         }
     }
 }

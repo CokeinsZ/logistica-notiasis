@@ -48,6 +48,10 @@ const DE_EMPRESA: &[(&str, &str)] = &[
     ("PATCH", "/api/v1/miembros/{usuario}"),
     ("PUT", "/api/v1/miembros/{usuario}/permisos"),
     ("POST", "/api/v1/miembros/{usuario}/enlace-acceso"),
+    // EMP-21 · Solo el administrador; otra empresa no ve ni cancela las pausas de esta (`pausas.rs`).
+    ("GET", "/api/v1/pausas"),
+    ("POST", "/api/v1/pausas"),
+    ("DELETE", "/api/v1/pausas/{id}"),
     ("GET", "/api/v1/invitaciones"),
     ("POST", "/api/v1/invitaciones"),
     ("DELETE", "/api/v1/invitaciones/{id}"),
@@ -64,6 +68,8 @@ const DE_EMPRESA: &[(&str, &str)] = &[
     ("POST", "/api/v1/envios/recomendaciones"),
     ("PUT", "/api/v1/envios/recomendaciones/{id}"),
     ("DELETE", "/api/v1/envios/recomendaciones/{id}"),
+    // ENV-11 · Con `exportar`; el libro solo trae lo de su empresa (`envios.rs`).
+    ("GET", "/api/v1/envios/descarga"),
     ("GET", "/api/v1/envios/oficinas"),
     ("POST", "/api/v1/envios/oficinas"),
     ("PUT", "/api/v1/envios/oficinas/{id}"),

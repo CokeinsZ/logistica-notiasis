@@ -3,13 +3,15 @@
 
 use async_trait::async_trait;
 use contratos::acceso::{ActorDeEmpresa, Permiso, Rol};
+use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use jiff_sqlx::ToSqlx;
 use nucleo::{ErrorPersistencia, IdEmpresa, IdUsuario};
 use plataforma::base_datos::{UnidadDeTrabajo, a_error_persistencia};
 
 use crate::aplicacion::puertos::{
-    EmpresaConUso, EmpresaNueva, Invitacion, InvitacionNueva, MiEmpresa, Perfil, RepositorioEmpresas,
+    EmpresaConUso, EmpresaNueva, Entrada, Invitacion, InvitacionNueva, MiEmpresa, Pausa, Perfil,
+    RepositorioEmpresas,
 };
 use crate::dominio::{Empresa, EstadoEmpresa, EstadoMiembro, Miembro, TipoInvitacion};
 
@@ -18,6 +20,34 @@ const INTERVALO_ULTIMO_ACCESO: SignedDuration = SignedDuration::from_mins(15);
 
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct EmpresasPg;
+
+/// EMP-21 · Las pausas (`pa`) con el nombre visible de cada persona (`m`).
+const CONSULTA_PAUSAS: &str = "SELECT pa.id, pa.usuario_id, m.nombre_visible AS nombre, pa.inicio, pa.fin, pa.creada_por \
+                               FROM empresas.pausa pa \
+                               JOIN empresas.miembro m ON m.empresa_id = pa.empresa_id AND m.usuario_id = pa.usuario_id";
+
+#[derive(sqlx::FromRow)]
+struct FilaPausa {
+    id: i64,
+    usuario_id: i64,
+    nombre: String,
+    inicio: jiff_sqlx::Timestamp,
+    fin: jiff_sqlx::Timestamp,
+    creada_por: i64,
+}
+
+impl From<FilaPausa> for Pausa {
+    fn from(f: FilaPausa) -> Self {
+        Self {
+            id: f.id,
+            usuario: IdUsuario::nuevo(f.usuario_id),
+            nombre: f.nombre,
+            inicio: f.inicio.to_jiff(),
+            fin: f.fin.to_jiff(),
+            creada_por: IdUsuario::nuevo(f.creada_por),
+        }
+    }
+}
 
 fn corrupto(que: &str) -> ErrorPersistencia {
     ErrorPersistencia::Otro(format!("valor inesperado en la base: {que}"))
@@ -427,17 +457,22 @@ impl RepositorioEmpresas<UnidadDeTrabajo> for EmpresasPg {
         empresa: IdEmpresa,
         usuario: IdUsuario,
         ahora: Timestamp,
-    ) -> Result<Option<ActorDeEmpresa>, ErrorPersistencia> {
+    ) -> Result<Option<Entrada>, ErrorPersistencia> {
         #[derive(sqlx::FromRow)]
         struct Fila {
             rol: String,
             es_propietario: bool,
             ultimo_acceso_en: Option<jiff_sqlx::Timestamp>,
             permisos: Vec<String>,
+            en_pausa_hasta: Option<jiff_sqlx::Timestamp>,
         }
+        // EMP-21 · La pausa en curso, con el índice de `pausa_sin_cruce_ex`; solo detiene a quien confirma.
         let fila: Option<Fila> = sqlx::query_as(
             "SELECT m.rol::text AS rol, m.es_propietario, m.ultimo_acceso_en, \
-                    coalesce(array_agg(p.permiso::text) FILTER (WHERE p.permiso IS NOT NULL), '{}') AS permisos \
+                    coalesce(array_agg(p.permiso::text) FILTER (WHERE p.permiso IS NOT NULL), '{}') AS permisos, \
+                    (SELECT max(pa.fin) FROM empresas.pausa pa \
+                     WHERE m.rol = 'confirmador' AND pa.empresa_id = m.empresa_id AND pa.usuario_id = m.usuario_id \
+                       AND tstzrange(pa.inicio, pa.fin) @> $3::timestamptz) AS en_pausa_hasta \
              FROM empresas.miembro m \
              JOIN empresas.empresa e ON e.id = m.empresa_id \
              LEFT JOIN empresas.miembro_permiso p ON p.empresa_id = m.empresa_id AND p.usuario_id = m.usuario_id \
@@ -446,6 +481,7 @@ impl RepositorioEmpresas<UnidadDeTrabajo> for EmpresasPg {
         )
         .bind(empresa.valor())
         .bind(usuario.valor())
+        .bind(ahora.to_sqlx())
         .fetch_optional(c.conexion())
         .await
         .map_err(a_error_persistencia)?;
@@ -466,19 +502,23 @@ impl RepositorioEmpresas<UnidadDeTrabajo> for EmpresasPg {
             .await
             .map_err(a_error_persistencia)?;
         }
-        Ok(Some(ActorDeEmpresa::nuevo(
-            empresa,
-            usuario,
-            rol(&fila.rol)?,
-            fila.es_propietario,
-            permisos(fila.permisos),
-        )))
+        Ok(Some(Entrada {
+            actor: ActorDeEmpresa::nuevo(
+                empresa,
+                usuario,
+                rol(&fila.rol)?,
+                fila.es_propietario,
+                permisos(fila.permisos),
+            ),
+            en_pausa_hasta: fila.en_pausa_hasta.map(|t| t.to_jiff()),
+        }))
     }
 
     async fn empresas_de(
         &self,
         c: &mut UnidadDeTrabajo,
         usuario: IdUsuario,
+        ahora: Timestamp,
     ) -> Result<Vec<MiEmpresa>, ErrorPersistencia> {
         #[derive(sqlx::FromRow)]
         struct Fila {
@@ -490,21 +530,30 @@ impl RepositorioEmpresas<UnidadDeTrabajo> for EmpresasPg {
             es_propietario: bool,
             permisos: Vec<String>,
             motivo_suspension: Option<String>,
+            pausa_inicio: Option<jiff_sqlx::Timestamp>,
+            pausa_fin: Option<jiff_sqlx::Timestamp>,
         }
-        // La persona ve sus propias membresías y sus propios permisos (políticas `por_empresa` de
-        // miembro y `propios` de miembro_permiso), en todas sus empresas.
+        // La persona ve sus propias membresías, sus propios permisos y sus propias pausas (políticas `por_empresa`
+        // de miembro, `propios` de miembro_permiso y `propias` de pausa), en todas sus empresas.
         let filas: Vec<Fila> = sqlx::query_as(
             "SELECT e.id, e.nombre, e.estado::text AS estado_empresa, m.estado::text AS estado_miembro, \
                     m.rol::text AS rol, m.es_propietario, \
                     coalesce(array_agg(p.permiso::text ORDER BY p.permiso) FILTER (WHERE p.permiso IS NOT NULL), '{}') AS permisos, \
-                    CASE WHEN e.estado = 'suspendida' THEN e.motivo_suspension END AS motivo_suspension \
+                    CASE WHEN e.estado = 'suspendida' THEN e.motivo_suspension END AS motivo_suspension, \
+                    pa.inicio AS pausa_inicio, pa.fin AS pausa_fin \
              FROM empresas.miembro m JOIN empresas.empresa e ON e.id = m.empresa_id \
              LEFT JOIN empresas.miembro_permiso p ON p.empresa_id = m.empresa_id AND p.usuario_id = m.usuario_id \
+             LEFT JOIN LATERAL ( \
+               SELECT x.inicio, x.fin FROM empresas.pausa x \
+               WHERE m.rol = 'confirmador' AND x.empresa_id = m.empresa_id AND x.usuario_id = m.usuario_id \
+                 AND x.fin > $2 \
+               ORDER BY x.inicio LIMIT 1) pa ON true \
              WHERE m.usuario_id = $1 \
-             GROUP BY e.id, m.empresa_id, m.usuario_id \
+             GROUP BY e.id, m.empresa_id, m.usuario_id, pa.inicio, pa.fin \
              ORDER BY nucleo.normalizar(e.nombre)",
         )
         .bind(usuario.valor())
+        .bind(ahora.to_sqlx())
         .fetch_all(c.conexion())
         .await
         .map_err(a_error_persistencia)?;
@@ -522,9 +571,104 @@ impl RepositorioEmpresas<UnidadDeTrabajo> for EmpresasPg {
                     es_propietario: f.es_propietario,
                     permisos: permisos(f.permisos),
                     motivo_suspension: f.motivo_suspension,
+                    pausa: f
+                        .pausa_inicio
+                        .zip(f.pausa_fin)
+                        .map(|(i, f)| (i.to_jiff(), f.to_jiff())),
                 })
             })
             .collect()
+    }
+
+    async fn zona(&self, c: &mut UnidadDeTrabajo, empresa: IdEmpresa) -> Result<TimeZone, ErrorPersistencia> {
+        configuracion::api::zona_horaria(c, empresa).await
+    }
+
+    async fn pausas(
+        &self,
+        c: &mut UnidadDeTrabajo,
+        empresa: IdEmpresa,
+        ahora: Timestamp,
+    ) -> Result<Vec<Pausa>, ErrorPersistencia> {
+        let filas: Vec<FilaPausa> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "{CONSULTA_PAUSAS} WHERE pa.empresa_id = $1 AND pa.fin > $2 \
+             ORDER BY pa.inicio, nucleo.normalizar(m.nombre_visible), pa.id"
+        )))
+        .bind(empresa.valor())
+        .bind(ahora.to_sqlx())
+        .fetch_all(c.conexion())
+        .await
+        .map_err(a_error_persistencia)?;
+        Ok(filas.into_iter().map(Into::into).collect())
+    }
+
+    async fn pausas_que_se_cruzan(
+        &self,
+        c: &mut UnidadDeTrabajo,
+        empresa: IdEmpresa,
+        usuarios: &[IdUsuario],
+        inicio: Timestamp,
+        fin: Timestamp,
+    ) -> Result<Vec<Pausa>, ErrorPersistencia> {
+        let ids: Vec<i64> = usuarios.iter().map(|u| u.valor()).collect();
+        let filas: Vec<FilaPausa> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "{CONSULTA_PAUSAS} WHERE pa.empresa_id = $1 AND pa.usuario_id = ANY($2) \
+               AND tstzrange(pa.inicio, pa.fin) && tstzrange($3, $4) \
+             ORDER BY nucleo.normalizar(m.nombre_visible), pa.inicio"
+        )))
+        .bind(empresa.valor())
+        .bind(ids)
+        .bind(inicio.to_sqlx())
+        .bind(fin.to_sqlx())
+        .fetch_all(c.conexion())
+        .await
+        .map_err(a_error_persistencia)?;
+        Ok(filas.into_iter().map(Into::into).collect())
+    }
+
+    async fn crear_pausa(
+        &self,
+        c: &mut UnidadDeTrabajo,
+        empresa: IdEmpresa,
+        usuario: IdUsuario,
+        (inicio, fin): (Timestamp, Timestamp),
+        por: IdUsuario,
+    ) -> Result<i64, ErrorPersistencia> {
+        sqlx::query_scalar(
+            "INSERT INTO empresas.pausa (empresa_id, usuario_id, inicio, fin, creada_por) \
+             VALUES ($1, $2, $3, $4, $5) RETURNING id",
+        )
+        .bind(empresa.valor())
+        .bind(usuario.valor())
+        .bind(inicio.to_sqlx())
+        .bind(fin.to_sqlx())
+        .bind(por.valor())
+        .fetch_one(c.conexion())
+        .await
+        .map_err(a_error_persistencia)
+    }
+
+    async fn borrar_pausa(
+        &self,
+        c: &mut UnidadDeTrabajo,
+        empresa: IdEmpresa,
+        pausa: i64,
+        ahora: Timestamp,
+    ) -> Result<Option<Pausa>, ErrorPersistencia> {
+        let fila: Option<FilaPausa> = sqlx::query_as(
+            "WITH borrada AS ( \
+               DELETE FROM empresas.pausa WHERE empresa_id = $1 AND id = $2 AND fin > $3 \
+               RETURNING id, empresa_id, usuario_id, inicio, fin, creada_por) \
+             SELECT pa.id, pa.usuario_id, m.nombre_visible AS nombre, pa.inicio, pa.fin, pa.creada_por \
+             FROM borrada pa JOIN empresas.miembro m ON m.empresa_id = pa.empresa_id AND m.usuario_id = pa.usuario_id",
+        )
+        .bind(empresa.valor())
+        .bind(pausa)
+        .bind(ahora.to_sqlx())
+        .fetch_optional(c.conexion())
+        .await
+        .map_err(a_error_persistencia)?;
+        Ok(fila.map(Into::into))
     }
 
     async fn perfiles(

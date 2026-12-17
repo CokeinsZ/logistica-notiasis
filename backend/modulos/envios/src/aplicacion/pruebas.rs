@@ -2654,3 +2654,169 @@ async fn agregar_propuestas_pide_de_una_a_quinientas() {
     assert_eq!((resultado.agregadas, resultado.ya_no_estaban), (0, 2));
     assert!(e.notificaciones.temas().is_empty());
 }
+
+// ---------------------------------------------------------------------------------------------------
+// Descarga en Excel (ENV-11)
+// ---------------------------------------------------------------------------------------------------
+
+/// Las filas de una hoja del Excel descargado, como texto (el encabezado primero).
+fn hoja(libro: &[(String, Vec<Vec<String>>)], nombre: &str) -> Vec<Vec<String>> {
+    libro.iter().find(|(n, _)| n == nombre).unwrap().1.clone()
+}
+
+fn fila(celdas: &[&str]) -> Vec<String> {
+    celdas.iter().map(|c| (*c).to_owned()).collect()
+}
+
+#[tokio::test]
+async fn las_transportadoras_y_las_oficinas_se_descargan_en_un_excel_de_dos_hojas() {
+    let e = entorno().con_productos();
+    let admin = administrador(1);
+    let medellin = DatosRecomendacion::nuevos(
+        "Medellín",
+        TCC,
+        Some(ENVIA),
+        Some("Bodega en Itagüí"),
+        &[
+            con(&[SHAMPOO, CREMA], COORDINADORA),
+            ProductosEscritos {
+                alterna: Some(TCC),
+                nota: Some("Sale de Bogotá"),
+                ..con(&[RELOJ], ENVIA)
+            },
+        ],
+    )
+    .unwrap();
+    e.casos.crear_recomendacion(&admin, medellin, ip()).await.unwrap();
+    e.casos
+        .crear_recomendacion(&admin, recomendacion("Yarumal", INTERRAPIDISIMO, None), ip())
+        .await
+        .unwrap();
+    e.desactivar_producto(RELOJ);
+    e.casos
+        .crear_oficina(&admin, oficina("Antioquia", "Bello", "Calle 50 # 40-10"), ip())
+        .await
+        .unwrap();
+    let mut apagada = oficina("Antioquia", "Bello", "Carrera 1 # 2-3");
+    apagada.activa = false;
+    e.casos.crear_oficina(&admin, apagada, ip()).await.unwrap();
+
+    let descarga = e.casos.descargar(&admin, ip()).await.unwrap();
+
+    assert_eq!(descarga.nombre, "transportadoras-y-oficinas.xlsx");
+    let libro = crate::dominio::libro::pruebas::leer(descarga.contenido);
+    let nombres: Vec<&str> = libro.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(nombres, ["Transportadoras", "Oficinas"]);
+    assert_eq!(
+        hoja(&libro, "Transportadoras"),
+        [
+            fila(&[
+                "Ciudad",
+                "Departamento",
+                "Producto",
+                "Transportadora",
+                "Alterna",
+                "Nota"
+            ]),
+            fila(&[
+                "Medellín",
+                "Antioquia",
+                "Los demás",
+                "TCC",
+                "Envía",
+                "Bodega en Itagüí"
+            ]),
+            fila(&["Medellín", "Antioquia", "Crema facial", "Coordinadora", "", ""]),
+            fila(&[
+                "Medellín",
+                "Antioquia",
+                "Reloj deportivo (desactivado)",
+                "Envía",
+                "TCC",
+                "Sale de Bogotá"
+            ]),
+            fila(&[
+                "Medellín",
+                "Antioquia",
+                "Shampoo anticaída",
+                "Coordinadora",
+                "",
+                ""
+            ]),
+            fila(&["Yarumal", "", "Todos", "Interrapidísimo", "", ""]),
+        ]
+    );
+    let oficinas = hoja(&libro, "Oficinas");
+    assert_eq!(
+        oficinas[0],
+        fila(&[
+            "Departamento",
+            "Ciudad",
+            "Dirección",
+            "Transportadora",
+            "Nota",
+            "Usos",
+            "Activa"
+        ])
+    );
+    assert!(oficinas.contains(&fila(&[
+        "Antioquia",
+        "Bello",
+        "Calle 50 # 40-10",
+        "Envía",
+        "",
+        "#0",
+        "Sí"
+    ])));
+    assert!(oficinas.contains(&fila(&[
+        "Antioquia",
+        "Bello",
+        "Carrera 1 # 2-3",
+        "Envía",
+        "",
+        "#0",
+        "No"
+    ])));
+    let entrada = e.auditoria.entradas().pop().unwrap();
+    assert_eq!(entrada.accion, "envios.descargados");
+    assert_eq!(
+        entrada.despues.unwrap(),
+        serde_json::json!({ "ciudades": 2, "oficinas": 2, "con_apagadas": true })
+    );
+
+    // Quien descarga listas sin editar envíos: sin las apagadas ni la columna «Activa». Sin `exportar`, nada.
+    let lector = confirmador([Permiso::GestionarPedidos, Permiso::Exportar]);
+    let libro =
+        crate::dominio::libro::pruebas::leer(e.casos.descargar(&lector, ip()).await.unwrap().contenido);
+    assert_eq!(
+        hoja(&libro, "Oficinas"),
+        [
+            fila(&[
+                "Departamento",
+                "Ciudad",
+                "Dirección",
+                "Transportadora",
+                "Nota",
+                "Usos"
+            ]),
+            fila(&["Antioquia", "Bello", "Calle 50 # 40-10", "Envía", "", "#0"]),
+        ]
+    );
+    let sin_permiso = confirmador([Permiso::GestionarPedidos, Permiso::EditarEnvios]);
+    let antes = e.auditoria.entradas().len();
+    assert!(matches!(
+        e.casos.descargar(&sin_permiso, ip()).await,
+        Err(ErrorEnvios::SinPermisoParaDescargar)
+    ));
+    assert_eq!(e.auditoria.entradas().len(), antes, "no queda nada");
+    // Otra empresa descarga lo suyo: sin las ciudades ni oficinas de esta.
+    let libro = crate::dominio::libro::pruebas::leer(
+        e.casos
+            .descargar(&administrador(2), ip())
+            .await
+            .unwrap()
+            .contenido,
+    );
+    assert_eq!(hoja(&libro, "Transportadoras").len(), 1);
+    assert_eq!(hoja(&libro, "Oficinas").len(), 1);
+}

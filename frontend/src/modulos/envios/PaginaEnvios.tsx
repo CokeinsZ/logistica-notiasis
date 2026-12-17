@@ -1,3 +1,4 @@
+import { useMutation } from '@tanstack/react-query';
 import { useId, useMemo, useState } from 'react';
 
 import { mensajeDeError } from '@compartido/api/cliente';
@@ -6,6 +7,7 @@ import { Copiar } from '@compartido/ui';
 import { useEmpresa } from '@modulos/cascaron';
 
 import {
+  descargarExcel,
   paraElProducto,
   useOficinas,
   useRecomendaciones,
@@ -80,7 +82,8 @@ function FueraDeLaLista({ transportadoras }: { transportadoras: (TransportadoraE
  * con qué transportadora enviar (la de la ciudad y la de los productos que van con otra allí; eligiendo un producto,
  * la de ese producto en cada ciudad) y en qué oficinas puede reclamar el cliente (en cada ciudad, primero las más
  * usadas: ENV-09). Quien edita ve además las oficinas propuestas a partir de los pedidos. Abajo, las
- * transportadoras con que trabaja la empresa (las que se eligen en cada ciudad y oficina). */
+ * transportadoras con que trabaja la empresa (las que se eligen en cada ciudad y oficina). Con `exportar`, todo se
+ * descarga en un Excel de dos hojas (ENV-11). */
 export function PaginaEnvios() {
   const { puede } = useEmpresa();
   const editor = puede('editar_envios');
@@ -116,6 +119,7 @@ export function PaginaEnvios() {
   const elegido = conOtra.find((p) => p.id === producto) ?? null;
   const error = recomendaciones.error ?? oficinas.error ?? deLaEmpresa.error;
   const cerrar = () => setEdicion(null);
+  const descarga = useMutation({ mutationFn: descargarExcel });
 
   return (
     <>
@@ -145,6 +149,19 @@ export function PaginaEnvios() {
           </button>
         ))}
       </div>
+      {puede('exportar') && (
+        <div className="acciones descargar-envios">
+          <button type="button" className="boton" disabled={descarga.isPending} onClick={() => descarga.mutate()}>
+            {descarga.isPending ? 'Preparando el Excel…' : 'Descargar Excel'}
+          </button>
+          <span className="pequeno">Dos hojas: transportadoras por ciudad y producto, y oficinas.</span>
+        </div>
+      )}
+      {descarga.error && (
+        <div className="aviso" role="alert">
+          {mensajeDeError(descarga.error)}
+        </div>
+      )}
       {error && (
         <div className="aviso" role="alert">
           {mensajeDeError(error)}

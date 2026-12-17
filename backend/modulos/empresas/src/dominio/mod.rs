@@ -5,6 +5,8 @@ use contratos::acceso::Rol;
 use jiff::{SignedDuration, Timestamp};
 use nucleo::{ErrorDeCampo, IdEmpresa, IdUsuario};
 
+pub(crate) mod pausa;
+
 /// Vigencia de las invitaciones personales (un uso) y del enlace abierto de la empresa.
 pub(crate) const VIGENCIA_PERSONAL: SignedDuration = SignedDuration::from_hours(24 * 7);
 pub(crate) const VIGENCIA_ABIERTA: SignedDuration = SignedDuration::from_hours(24 * 30);

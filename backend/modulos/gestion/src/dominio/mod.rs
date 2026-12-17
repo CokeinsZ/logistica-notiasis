@@ -11,6 +11,7 @@ pub(crate) mod motivo;
 pub(crate) mod nota;
 pub(crate) mod pedido;
 pub(crate) mod precio;
+pub(crate) mod recomendada;
 pub(crate) mod resultado;
 pub(crate) mod seguimiento;
 pub(crate) mod semaforo;

@@ -74,7 +74,7 @@ async fn mis_avisos(
 ) -> Result<Json<Vec<AvisoRespuesta>>, ErrorHttp> {
     let empresa = match acceso.empresa {
         EmpresaPedida::Actor(actor) => Some(actor.empresa),
-        EmpresaPedida::Ninguna | EmpresaPedida::NoEncontrada => None,
+        EmpresaPedida::Ninguna | EmpresaPedida::NoEncontrada | EmpresaPedida::EnPausa => None,
     };
     let avisos = estado.casos.mis_avisos(&sesion, empresa).await?;
     Ok(Json(

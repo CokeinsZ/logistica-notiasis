@@ -7,7 +7,8 @@
 mod comun;
 
 use axum::http::{Method, StatusCode};
-use comun::{Entorno, Persona};
+use comun::{Entorno, Persona, pedido_recibido};
+use pedidos::api::{LineaRecibida, PedidoRecibido};
 use serde_json::{Value, json};
 
 /// Cuántos ejemplos trae la semilla (`modulos/envios/semilla`).
@@ -984,5 +985,294 @@ async fn un_alias_de_ciudad_reconoce_lo_pendiente_de_todas_las_empresas() {
         .find(|x| x["ciudad"] == "GRANADA (M)")
         .unwrap();
     assert_eq!(granada["municipio"]["codigo"], "50313");
+    e.terminar().await;
+}
+
+/// Lo que la ficha de un pedido dice de su transportadora recomendada: por cada línea, sus productos (o «ciudad») y la
+/// transportadora.
+fn recomendada(ficha: &Value) -> Vec<(String, String)> {
+    lista(&ficha["recomendada"]["lineas"])
+        .iter()
+        .map(|l| {
+            let productos = l["productos"].as_array().map_or_else(
+                || "ciudad".to_owned(),
+                |p| {
+                    p.iter()
+                        .map(|x| x.as_str().unwrap())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                },
+            );
+            (productos, l["transportadora"].as_str().unwrap().to_owned())
+        })
+        .collect()
+}
+
+fn linea(producto: i64, nombre: &str) -> LineaRecibida {
+    LineaRecibida {
+        producto_id_externo: Some(producto),
+        nombre: nombre.into(),
+        cantidad: 1,
+    }
+}
+
+/// ENV-12 · La ficha de un pedido trae la transportadora que la empresa recomienda en su ciudad: la de la
+/// ciudad o, si sus productos van con otra allí, la de ellos; y avisa si Dropi lo tiene con otra.
+#[tokio::test]
+async fn la_ficha_del_pedido_trae_la_transportadora_recomendada() {
+    let e = Entorno::nuevo().await;
+    let ana = e.empresa_con_propietario("Tienda Uno", "ana").await;
+    let perfil = e.perfil_confirmador(&ana).await;
+    let dalia = e.invitar(&ana, "dalia", "confirmador", Some(perfil)).await;
+    let fuente = e.fuente(ana.empresa.unwrap(), "Cuenta Uno").await;
+    let crema = crear_producto(&e, &ana, "Crema facial", "CO", 555).await["id"].clone();
+    crear_producto(&e, &ana, "Reloj deportivo", "CO", 556).await;
+    let tcc = id_de_transportadora(&e, &ana, "TCC").await;
+    let coordinadora = id_de_transportadora(&e, &ana, "Coordinadora").await;
+    // En Medellín, TCC (de la semilla); en Dropi van con Coordinadora.
+    e.registrar(
+        &fuente,
+        &[
+            pedido_recibido(9101),
+            PedidoRecibido {
+                lineas: vec![linea(555, "Crema facial"), linea(556, "Reloj deportivo")],
+                ..pedido_recibido(9102)
+            },
+            PedidoRecibido {
+                transportadora: "TCC".into(),
+                ..pedido_recibido(9103)
+            },
+            PedidoRecibido {
+                departamento: "ANTIOQUIA".into(),
+                ciudad: "YARUMAL".into(),
+                ..pedido_recibido(9104)
+            },
+        ],
+    )
+    .await;
+    let ficha = async |id_externo: i64| {
+        let id = e.id_del_pedido(id_externo, &ana).await;
+        let r = e
+            .pedir(
+                Method::GET,
+                &format!("/api/v1/pedidos/{id}/gestion"),
+                None,
+                Some(&dalia),
+            )
+            .await;
+        assert_eq!(r.estado, StatusCode::OK, "{:?}", r.cuerpo);
+        r.cuerpo
+    };
+
+    let f = ficha(9101).await;
+    assert_eq!(f["recomendada"]["ciudad"], "Medellín");
+    assert_eq!(recomendada(&f), [("ciudad".to_owned(), "TCC".to_owned())]);
+    assert_eq!(
+        f["recomendada"]["lineas"][0]["nota"],
+        "Veloces solo si la bodega es de Cali o Bogotá"
+    );
+    assert_eq!(f["recomendada"]["otra_en_dropi"], true);
+    assert_eq!(ficha(9103).await["recomendada"]["otra_en_dropi"], false);
+    assert_eq!(ficha(9104).await["recomendada"], Value::Null, "nada en Yarumal");
+
+    // La crema va con Coordinadora en Medellín: el pedido de cremas ya va bien; el de crema y reloj, con las dos.
+    let recomendaciones = e
+        .pedir(Method::GET, "/api/v1/envios/recomendaciones", None, Some(&ana))
+        .await
+        .cuerpo;
+    let medellin = lista(&recomendaciones)
+        .iter()
+        .find(|r| r["ciudad"] == "Medellín")
+        .unwrap()
+        .clone();
+    let r = e
+        .pedir(
+            Method::PUT,
+            &format!("/api/v1/envios/recomendaciones/{}", medellin["id"]),
+            Some(json!({
+                "ciudad": "Medellín", "transportadora_id": tcc,
+                "nota": medellin["nota"], "version": medellin["version"],
+                "por_producto": [{ "productos": [crema], "transportadora_id": coordinadora, "alterna_id": tcc }]
+            })),
+            Some(&ana),
+        )
+        .await;
+    assert_eq!(r.estado, StatusCode::OK, "{:?}", r.cuerpo);
+    let f = ficha(9101).await;
+    assert_eq!(
+        recomendada(&f),
+        [("Crema facial".to_owned(), "Coordinadora".to_owned())]
+    );
+    assert_eq!(f["recomendada"]["lineas"][0]["alterna"], "TCC");
+    assert_eq!(f["recomendada"]["otra_en_dropi"], false);
+    let f = ficha(9102).await;
+    assert_eq!(
+        recomendada(&f),
+        [
+            ("Crema facial".to_owned(), "Coordinadora".to_owned()),
+            ("ciudad".to_owned(), "TCC".to_owned()),
+        ]
+    );
+    assert_eq!(f["recomendada"]["otra_en_dropi"], false, "van con dos");
+    assert_eq!(
+        ficha(9103).await["recomendada"]["otra_en_dropi"],
+        false,
+        "TCC es la alterna"
+    );
+    e.terminar().await;
+}
+
+/// Cada hoja de un libro de Excel, por su nombre y en su orden, con sus filas como texto (el encabezado primero).
+fn hojas(bytes: Vec<u8>) -> Vec<(String, Vec<Vec<String>>)> {
+    use calamine::{Data, Reader, Xlsx, open_workbook_from_rs};
+    let mut libro: Xlsx<_> = open_workbook_from_rs(std::io::Cursor::new(bytes)).unwrap();
+    libro
+        .sheet_names()
+        .into_iter()
+        .map(|nombre| {
+            let filas = libro
+                .worksheet_range(&nombre)
+                .unwrap()
+                .rows()
+                .map(|f| {
+                    f.iter()
+                        .map(|c| match c {
+                            Data::Empty => String::new(),
+                            Data::String(s) => s.clone(),
+                            Data::Float(n) => n.to_string(),
+                            otro => format!("{otro:?}"),
+                        })
+                        .collect()
+                })
+                .collect();
+            (nombre, filas)
+        })
+        .collect()
+}
+
+/// ENV-11 · Las transportadoras por ciudad y producto y las oficinas se descargan en un Excel de dos hojas, con
+/// `exportar`: solo las de la empresa, y las apagadas solo para quien edita envíos.
+#[tokio::test]
+async fn las_transportadoras_y_las_oficinas_se_descargan_en_excel() {
+    let e = Entorno::nuevo().await;
+    let ana = e.empresa_con_propietario("Tienda Uno", "ana").await;
+    let beto = e.empresa_con_propietario("Tienda Dos", "beto").await;
+    let perfil = e.perfil_confirmador(&ana).await;
+    let dalia = e.invitar(&ana, "dalia", "confirmador", Some(perfil)).await;
+    let coordinadora = id_de_transportadora(&e, &ana, "Coordinadora").await;
+    let tcc = id_de_transportadora(&e, &ana, "TCC").await;
+    let crema = crear_producto(&e, &ana, "Crema facial", "CO", 7101).await["id"].clone();
+    let r = e
+        .pedir(
+            Method::POST,
+            "/api/v1/envios/recomendaciones",
+            Some(
+                json!({ "ciudad": "Itagüí", "transportadora_id": tcc, "nota": "Sale el mismo día",
+                         "por_producto": [{ "productos": [crema], "transportadora_id": coordinadora }] }),
+            ),
+            Some(&ana),
+        )
+        .await;
+    assert_eq!(r.estado, StatusCode::CREATED, "{:?}", r.cuerpo);
+    for (direccion, activa) in [("Calle 50 # 40-10", true), ("Carrera 1 # 2-3", false)] {
+        let r = e
+            .pedir(
+                Method::POST,
+                "/api/v1/envios/oficinas",
+                Some(
+                    json!({ "departamento": "Antioquia", "ciudad": "Itagüí", "direccion": direccion,
+                             "transportadora_id": tcc, "activa": activa }),
+                ),
+                Some(&ana),
+            )
+            .await;
+        assert_eq!(r.estado, StatusCode::CREATED, "{:?}", r.cuerpo);
+    }
+
+    const RUTA: &str = "/api/v1/envios/descarga";
+    let (estado, cabeceras, bytes) = e.descargar(RUTA, &ana).await;
+    assert_eq!(estado, StatusCode::OK);
+    assert_eq!(
+        cabeceras["content-type"],
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+    assert_eq!(
+        cabeceras["content-disposition"],
+        "attachment; filename=\"transportadoras-y-oficinas.xlsx\""
+    );
+    let libro = hojas(bytes);
+    assert_eq!(libro[0].0, "Transportadoras");
+    assert_eq!(libro[1].0, "Oficinas");
+    let transportadoras = &libro[0].1;
+    assert_eq!(
+        transportadoras[0],
+        [
+            "Ciudad",
+            "Departamento",
+            "Producto",
+            "Transportadora",
+            "Alterna",
+            "Nota"
+        ]
+    );
+    // Con las de la semilla (ENV-07): Itagüí, con la crema aparte.
+    let itagui: Vec<&Vec<String>> = transportadoras.iter().filter(|f| f[0] == "Itagüí").collect();
+    assert_eq!(
+        itagui,
+        [
+            &vec!["Itagüí", "Antioquia", "Los demás", "TCC", "", "Sale el mismo día"],
+            &vec!["Itagüí", "Antioquia", "Crema facial", "Coordinadora", "", ""],
+        ]
+        .map(|f| f.iter().map(|c| (*c).to_owned()).collect::<Vec<_>>())
+        .iter()
+        .collect::<Vec<_>>()
+    );
+    assert!(
+        transportadoras
+            .iter()
+            .any(|f| f[0] == "Medellín" && f[2] == "Todos")
+    );
+    let oficinas = &libro[1].1;
+    assert_eq!(oficinas[0].last().map(String::as_str), Some("Activa"));
+    let de_itagui: Vec<(&str, &str)> = oficinas
+        .iter()
+        .filter(|f| f[1] == "Itagüí")
+        .map(|f| (f[2].as_str(), f[6].as_str()))
+        .collect();
+    assert_eq!(de_itagui.len(), 2);
+    assert!(de_itagui.contains(&("Carrera 1 # 2-3", "No")));
+
+    // Quien descarga sin editar envíos no ve las apagadas; sin `exportar`, nada; otra empresa, lo suyo.
+    let r = e.pedir(Method::GET, RUTA, None, Some(&dalia)).await;
+    assert_eq!(
+        (r.estado, r.codigo()),
+        (StatusCode::FORBIDDEN, "sin_permiso"),
+        "el perfil Confirmador edita envíos, pero no descarga listas"
+    );
+    let r = e
+        .pedir(
+            Method::POST,
+            "/api/v1/perfiles",
+            Some(
+                json!({ "nombre": "Descargas", "descripcion": "Ve pedidos y descarga listas",
+                         "permisos": ["ver_pedidos", "exportar"] }),
+            ),
+            Some(&ana),
+        )
+        .await;
+    assert_eq!(r.estado, StatusCode::CREATED, "{:?}", r.cuerpo);
+    let pepe = e
+        .invitar(&ana, "pepe", "confirmador", r.cuerpo["id"].as_i64())
+        .await;
+    let (estado, _, bytes) = e.descargar(RUTA, &pepe).await;
+    assert_eq!(estado, StatusCode::OK);
+    let oficinas = &hojas(bytes)[1].1;
+    assert_eq!(oficinas[0].last().map(String::as_str), Some("Usos"));
+    assert!(oficinas.iter().all(|f| f[2] != "Carrera 1 # 2-3"));
+    let (estado, _, bytes) = e.descargar(RUTA, &beto).await;
+    assert_eq!(estado, StatusCode::OK);
+    let libro = hojas(bytes);
+    assert!(libro[0].1.iter().all(|f| f[0] != "Itagüí"));
+    assert!(libro[1].1.iter().all(|f| f[1] != "Itagüí"));
     e.terminar().await;
 }

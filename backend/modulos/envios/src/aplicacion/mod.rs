@@ -3,9 +3,11 @@
 //! - `catalogo`: lo que consulta cualquier persona con sesión (transportadoras, municipios).
 //! - `transportadoras_de_empresa`, `recomendaciones` y `oficinas`: lo de cada empresa (ENV-01 a ENV-04).
 //! - `propuestas`: los usos de las oficinas y las oficinas propuestas a partir de los pedidos (ENV-09).
+//! - `descarga`: las transportadoras por ciudad y producto y las oficinas en un Excel (ENV-11).
 //! - `plataforma`: la superadministración de los catálogos compartidos (ENV-05, ENV-06).
 
 mod catalogo;
+mod descarga;
 pub(crate) mod errores;
 mod oficinas;
 mod plataforma;

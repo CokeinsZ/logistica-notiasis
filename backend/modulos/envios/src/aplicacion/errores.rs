@@ -5,6 +5,8 @@ use nucleo::{Categoria, ErrorDeAplicacion, ErrorDeCampo, ErrorPersistencia};
 pub(crate) enum ErrorEnvios {
     #[error("No tienes permiso para editar transportadoras y oficinas. Pídeselo al administrador.")]
     SinPermiso,
+    #[error("No tienes permiso para descargar listas. Pídeselo al administrador.")]
+    SinPermisoParaDescargar,
     #[error("Revisa los datos.")]
     Datos(Vec<ErrorDeCampo>),
     #[error("Esa recomendación no existe o ya se borró.")]
@@ -56,7 +58,7 @@ impl ErrorEnvios {
 impl ErrorDeAplicacion for ErrorEnvios {
     fn categoria(&self) -> Categoria {
         match self {
-            Self::SinPermiso => Categoria::Prohibido,
+            Self::SinPermiso | Self::SinPermisoParaDescargar => Categoria::Prohibido,
             Self::Datos(_) => Categoria::Validacion,
             Self::RecomendacionNoEncontrada
             | Self::OficinaNoEncontrada
@@ -74,7 +76,7 @@ impl ErrorDeAplicacion for ErrorEnvios {
 
     fn codigo(&self) -> &'static str {
         match self {
-            Self::SinPermiso => "sin_permiso",
+            Self::SinPermiso | Self::SinPermisoParaDescargar => "sin_permiso",
             Self::Datos(_) => "datos_invalidos",
             Self::RecomendacionNoEncontrada => "recomendacion_no_encontrada",
             Self::OficinaNoEncontrada => "oficina_no_encontrada",

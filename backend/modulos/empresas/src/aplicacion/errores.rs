@@ -32,6 +32,10 @@ pub enum ErrorEmpresas {
     InvitacionInvalida,
     #[error("Ya perteneces a esta empresa.")]
     YaEsMiembro,
+    #[error("Esa pausa ya no está: terminó o se canceló.")]
+    PausaNoEncontrada,
+    #[error("Alguien ya tiene una pausa a esa hora. Recarga y vuelve a intentar.")]
+    PausaCruzada,
     /// El enlace de esa cuenta solo lo genera soporte (`notiasis enlace-acceso`): con él, quien lo pide se
     /// quedaría con una cuenta que vale más que esta empresa.
     #[error("{0}")]
@@ -53,6 +57,9 @@ impl From<ErrorPersistencia> for ErrorEmpresas {
                 "miembro_pkey" => Self::YaEsMiembro,
                 _ => Self::Persistencia(error),
             },
+            ErrorPersistencia::Restriccion { restriccion } if restriccion == "pausa_sin_cruce_ex" => {
+                Self::PausaCruzada
+            }
             _ => Self::Persistencia(error),
         }
     }
@@ -83,11 +90,13 @@ impl ErrorDeAplicacion for ErrorEmpresas {
             | Self::NitRepetido
             | Self::NombreVisibleRepetido
             | Self::PerfilRepetido
-            | Self::YaEsMiembro => Categoria::Conflicto,
+            | Self::YaEsMiembro
+            | Self::PausaCruzada => Categoria::Conflicto,
             Self::EmpresaNoEncontrada
             | Self::MiembroNoEncontrado
             | Self::PerfilNoEncontrado
-            | Self::InvitacionInvalida => Categoria::NoEncontrado,
+            | Self::InvitacionInvalida
+            | Self::PausaNoEncontrada => Categoria::NoEncontrado,
             Self::Identidad(e) => e.categoria(),
             Self::Persistencia(e) => e.categoria(),
         }
@@ -109,6 +118,8 @@ impl ErrorDeAplicacion for ErrorEmpresas {
             Self::PerfilNoEncontrado => "perfil_no_encontrado",
             Self::InvitacionInvalida => "invitacion_invalida",
             Self::YaEsMiembro => "ya_es_miembro",
+            Self::PausaNoEncontrada => "pausa_no_encontrada",
+            Self::PausaCruzada => "pausa_cruzada",
             Self::EnlaceNoPermitido(_) => "enlace_no_permitido",
             Self::Identidad(e) => e.codigo(),
             Self::Persistencia(e) => e.codigo(),

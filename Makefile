@@ -59,7 +59,7 @@ e2e-instalar: ## Instala Playwright y Chromium
 e2e: ## Pruebas de punta a punta contra `make dev`
 	cd e2e && pnpm test
 
-esquema-pruebas: ## Aplica el diseño de la base (docs/diseno) y corre sus 28 pruebas
+esquema-pruebas: ## Aplica el diseño de la base (docs/diseno) y corre sus 30 pruebas
 	./backend/scripts/probar-diseno.sh
 
 verificar-rls: ## Toda tabla con empresa_id tiene seguridad por filas (migraciones reales)

@@ -1,6 +1,7 @@
 //! Reglas puras del módulo: sin SQL, sin HTTP, sin otros módulos. Tipos que solo se construyen
 //! válidos, con sus pruebas al lado.
 
+pub(crate) mod libro;
 mod oficina;
 mod pais;
 mod propuesta;

@@ -7,7 +7,8 @@ NOT-03). En la fase 8, quién trabaja cada pedido: la cartera de cada persona (l
 atiende, a pedido del usuario el 09/12/2026), la toma «lo estoy gestionando» (GES-15), el reparto (GES-16), la
 asignación a mano, los motivos de cancelación (CFG-04, GES-06), las alertas configurables (GES-14) y el
 seguimiento de los pedidos en novedad (GES-18) y en oficina (GES-19), con las oficinas de la ciudad del cliente
-(ENV-08, de `envios`).
+(ENV-08, de `envios`). En la ficha, también la transportadora que la empresa recomienda para el pedido (ENV-12, de
+`envios`).
 
 Sigue la plantilla de [`envios`](../envios/README.md): capas, reglas y cómo agregar un caso de uso.
 
@@ -134,6 +135,10 @@ Quién puede qué:
 25. **Oficinas de la ciudad** (ENV-08): las activas de la empresa en el municipio del pedido (o, si no se
     reconoció, por el nombre de la ciudad y el departamento), primero las de su transportadora y luego las más
     usadas; hasta 20. Salen en la ficha para copiar la dirección en Dropi.
+26. **Transportadora recomendada** (ENV-12): la de la ciudad del pedido (`envios`) y, si sus productos del catálogo
+    van con otra allí, una línea por grupo de productos (con sus nombres) y la de la ciudad para «los demás»
+    (`dominio/recomendada.rs`). Avisa que Dropi lo tiene con otra solo si hay una sola línea y la transportadora del
+    pedido no es ni la recomendada ni la alterna.
 
 ## Pruebas
 

@@ -2,7 +2,8 @@
 
 Transportadoras, municipios, recomendación de transportadora por ciudad y producto y oficinas (ENV-01 a ENV-07), las
 oficinas de la ciudad de un pedido para `gestion` (ENV-08) y los usos de las oficinas con las oficinas propuestas a
-partir de las direcciones de los pedidos (ENV-09).
+partir de las direcciones de los pedidos (ENV-09), la transportadora recomendada para un pedido en la ficha de
+`gestion` (ENV-12) y el Excel con las transportadoras y las oficinas (ENV-11).
 
 Es el **módulo de referencia**: todos los módulos siguen su estructura y sus reglas.
 
@@ -14,9 +15,9 @@ Es el **módulo de referencia**: todos los módulos siguen su estructura y sus r
 | De cada empresa | `recomendacion` (transportadora y alterna por ciudad), `recomendacion_producto` (la transportadora de un producto del catálogo en una ciudad, en vez de la de la ciudad; un producto una vez por ciudad, se borra con la ciudad), `oficina` (dirección para reclamar en oficina, con sus `usos`: en cuántos pedidos guardados se reclama ahí) y `oficina_propuesta` (ENV-09: una dirección de reclamo que se repite en 2 pedidos o más de una ciudad y no es de ninguna oficina; la descartada se guarda descartada mientras algún pedido la tenga). La ciudad se guarda como la escribió la empresa y, si se reconoce, con su municipio |
 | Funciones | `envios.resolver_transportadora`, `resolver_departamento` y `resolver_municipio`: de un nombre escrito a su registro, sin tildes ni mayúsculas y con los alias |
 | Semilla | Cada empresa nueva recibe 53 recomendaciones y 281 oficinas de ejemplo (`semilla/`), en la misma transacción en que se crea |
-| Fachada (`api.rs`) | `sembrar_ejemplos` (la empresa nueva) y `oficinas_de_la_ciudad` (ENV-08): las activas de la empresa en el municipio del pedido o, si no se reconoció, por el nombre de la ciudad (y el departamento, si ambos lo tienen); primero las de la transportadora del pedido y luego las más usadas, hasta 20. La usa `gestion` para la ficha y el WhatsApp de oficina. Y `revisar_oficinas` (ENV-09): cuenta los usos y renueva las propuestas con las direcciones agrupadas que entrega el puerto `DireccionesDePedidos` (lo implementa `crates/app` con la fachada de `pedidos`, que no puede usar este módulo); la llaman el worker cada hora y el borrado mensual de pedidos EMP-19: `exportar` (lo de la empresa en CSV y los catálogos de transportadoras y municipios, para leer sus ids). |
-| Casos de uso | `aplicacion/catalogo.rs` (cualquier sesión), `recomendaciones.rs`, `oficinas.rs` y `propuestas.rs` (la empresa activa), `plataforma.rs` (superadministración). Las reglas de ENV-09 (la frase de reclamo, qué pedido es de qué oficina, qué se propone) están en `dominio/propuesta.rs`; las de la transportadora por producto (un producto una vez por ciudad, hasta 300), en `dominio/recomendacion.rs` |
-| Rutas | `GET /envios/transportadoras` · `GET /envios/municipios` · `GET /envios/productos` · `GET·POST /envios/recomendaciones` · `PUT·DELETE /envios/recomendaciones/{id}` · `GET·POST /envios/oficinas` · `PUT /envios/oficinas/{id}` · `GET /envios/oficinas/propuestas` · `POST /envios/oficinas/propuestas/revisar` · `POST /envios/oficinas/propuestas/agregar` · `DELETE /envios/oficinas/propuestas/{id}` · `/plataforma/transportadoras` · `/plataforma/municipios/alias` · `GET /plataforma/municipios/sin-reconocer` |
+| Fachada (`api.rs`) | `sembrar_ejemplos` (la empresa nueva) y `oficinas_de_la_ciudad` (ENV-08): las activas de la empresa en el municipio del pedido o, si no se reconoció, por el nombre de la ciudad (y el departamento, si ambos lo tienen); primero las de la transportadora del pedido y luego las más usadas, hasta 20. La usa `gestion` para la ficha y el WhatsApp de oficina. `recomendacion_del_pedido` (ENV-12): la recomendación de la ciudad del pedido (por su municipio o, si no se reconoció, por el nombre) y la de los productos del pedido que van con otra allí, agrupados por transportadora. Y `revisar_oficinas` (ENV-09): cuenta los usos y renueva las propuestas con las direcciones agrupadas que entrega el puerto `DireccionesDePedidos` (lo implementa `crates/app` con la fachada de `pedidos`, que no puede usar este módulo); la llaman el worker cada hora y el borrado mensual de pedidos EMP-19: `exportar` (lo de la empresa en CSV y los catálogos de transportadoras y municipios, para leer sus ids). |
+| Casos de uso | `aplicacion/catalogo.rs` (cualquier sesión), `recomendaciones.rs`, `oficinas.rs` y `propuestas.rs` (la empresa activa), `plataforma.rs` (superadministración). Las reglas de ENV-09 (la frase de reclamo, qué pedido es de qué oficina, qué se propone) están en `dominio/propuesta.rs`; las de la transportadora por producto (un producto una vez por ciudad, hasta 300), en `dominio/recomendacion.rs`. El Excel (ENV-11) lo arma `aplicacion/descarga.rs` con `dominio/libro.rs` (`rust_xlsxwriter`) |
+| Rutas | `GET /envios/transportadoras` · `GET /envios/municipios` · `GET /envios/productos` · `GET·POST /envios/recomendaciones` · `PUT·DELETE /envios/recomendaciones/{id}` · `GET·POST /envios/oficinas` · `PUT /envios/oficinas/{id}` · `GET /envios/oficinas/propuestas` · `POST /envios/oficinas/propuestas/revisar` · `POST /envios/oficinas/propuestas/agregar` · `DELETE /envios/oficinas/propuestas/{id}` · `GET /envios/descarga` · `/plataforma/transportadoras` · `/plataforma/municipios/alias` · `GET /plataforma/municipios/sin-reconocer` |
 | Pantalla | `frontend/src/modulos/envios/`, en `/app/envios` y en la superadministración |
 
 Quién puede qué:
@@ -29,6 +30,9 @@ Quién puede qué:
   propuesta se borra.
 - Los productos de una ciudad se eligen del catálogo, que se lee con la fachada `productos::api::catalogo` (regla 2):
   los activos de Colombia, y los que la ciudad ya tenía aunque se hayan desactivado.
+- El Excel (`GET /envios/descarga`, dos hojas: «Transportadoras» y «Oficinas») lo descarga quien tiene `exportar`
+  («Descargar listas»); con `editar_envios` trae también las oficinas desactivadas, con la columna «Activa». Queda en
+  la auditoría (`envios.descargados`).
 
 ## La plantilla
 

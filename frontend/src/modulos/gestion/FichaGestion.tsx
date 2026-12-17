@@ -59,9 +59,47 @@ function OficinasDeLaCiudad({ ficha }: { ficha: Ficha }) {
   );
 }
 
+/** ENV-12 · La transportadora que la empresa recomienda para el pedido: la de su ciudad o la de sus productos
+ * que van con otra allí, cada una con su alterna y su nota. Avisa si Dropi lo tiene con otra. */
+function TransportadoraRecomendada({ ficha }: { ficha: Ficha }) {
+  const { pedido: p, recomendada: r } = ficha;
+  if (!r) {
+    return (
+      <>
+        <dt>Recomendada</dt>
+        <dd className="pequeno">Ninguna en {p.ciudad || 'esta ciudad'}</dd>
+      </>
+    );
+  }
+  const variasLineas = r.lineas.length > 1;
+  return (
+    <>
+      <dt>Recomendada</dt>
+      <dd>
+        <ul className="lista recomendadas" aria-label={`Transportadora recomendada en ${r.ciudad}`}>
+          {r.lineas.map((l) => (
+            <li key={l.productos?.join('|') ?? 'ciudad'}>
+              {l.productos ? (
+                <strong>{l.productos.join(', ')}: </strong>
+              ) : (
+                variasLineas && <strong>Los demás productos: </strong>
+              )}
+              {l.transportadora}
+              {l.alterna && <span className="pequeno"> (o {l.alterna})</span>}
+              {l.nota && <span className="pequeno"> · {l.nota}</span>}
+            </li>
+          ))}
+        </ul>
+        {r.otra_en_dropi && <span className="insignia alerta">Dropi lo tiene con {p.transportadora}</span>}
+      </dd>
+    </>
+  );
+}
+
 /** GES-11 · La ficha de gestión de un pedido: datos, productos con sus precios, alertas (GES-13, GES-14),
  * anticipo (GES-17), notas (GES-10), la línea de tiempo, las marcas del cliente (CLI-04) y su historial (CLI-02).
- * En novedad o en oficina, su seguimiento (GES-18, GES-19); y las oficinas de la ciudad del cliente (ENV-08).
+ * En novedad o en oficina, su seguimiento (GES-18, GES-19); la transportadora recomendada (ENV-12) y las
+ * oficinas de la ciudad del cliente (ENV-08).
  * Si Dropi lo sacó de pendiente sin marca hace poco, todavía se puede marcar («marca tardía»). Dice quién tiene el pedido y el
  * administrador se lo puede dar a alguien (fase 8); al abrir «Gestionado» o el WhatsApp, quien gestiona lo toma
  * (GES-15). Con motivos de cancelación, cancelar pregunta por qué (GES-06). */
@@ -207,6 +245,7 @@ export function FichaGestion({ id, numero, alCerrar }: { id: number; numero: num
                 </>
               )}
             </dd>
+            <TransportadoraRecomendada ficha={f} />
             {p.novedad && (
               <>
                 <dt>Novedad</dt>

@@ -34,6 +34,7 @@ use crate::dominio::asignacion::{Asignacion, Cartera, Carteras, Cuenta, Origen};
 use crate::dominio::motivo::DatosMotivo;
 use crate::dominio::nota::{DatosEtiqueta, DatosNota};
 use crate::dominio::pedido::pruebas::pedido;
+use crate::dominio::recomendada::{RecomendacionDeLaCiudad, Recomendada, TransportadoraRecomendada};
 use crate::dominio::seguimiento::{GestionDeSeguimiento, Proceso};
 use crate::dominio::whatsapp::{Plantilla, Transportadora};
 use crate::dominio::{EstadoDeGestion, Gestion, Pedido, Resultado};
@@ -74,6 +75,8 @@ struct Datos {
     seguimientos: Vec<(GestionDeSeguimiento, bool)>,
     /// ENV-08 · Las de la ciudad de cualquier pedido.
     oficinas: Vec<OficinaSugerida>,
+    /// ENV-12 · La de la ciudad de cualquier pedido.
+    recomendacion: Option<RecomendacionDeLaCiudad>,
     precios: HashMap<(i64, u32), i64>,
     cuentas: Vec<Cuenta>,
     carteras: HashMap<IdUsuario, Cartera>,
@@ -109,6 +112,7 @@ impl Doble {
             plantillas_de: HashMap::new(),
             seguimientos: Vec::new(),
             oficinas: Vec::new(),
+            recomendacion: None,
             precios: HashMap::new(),
             cuentas: vec![
                 Cuenta {
@@ -967,6 +971,15 @@ impl OtrosModulos<()> for Doble {
         _: &Pedido,
     ) -> Result<Vec<OficinaSugerida>, ErrorPersistencia> {
         Ok(self.datos().oficinas.clone())
+    }
+
+    async fn recomendacion(
+        &self,
+        _: &mut (),
+        _: IdEmpresa,
+        _: &Pedido,
+    ) -> Result<Option<RecomendacionDeLaCiudad>, ErrorPersistencia> {
+        Ok(self.datos().recomendacion.clone())
     }
 
     /// La 1 es Coordinadora, con su página de rastreo.
@@ -3107,4 +3120,32 @@ async fn la_ficha_trae_el_seguimiento_y_el_whatsapp_de_oficina_lleva_la_oficina_
             .await,
         Err(ErrorGestion::SinPermiso)
     ));
+}
+
+#[tokio::test]
+async fn la_ficha_trae_la_transportadora_recomendada_y_avisa_si_dropi_tiene_otra() {
+    let e = entorno();
+    // Pendiente en Medellín con 2 cremas (producto 5); en Dropi va con Coordinadora, sin reconocer.
+    e.doble.con_pedido(pedido(1, HOY));
+    let f = e.casos.ficha(&confirmador(DALIA), 1).await.unwrap();
+    assert_eq!(f.recomendada, None, "la empresa no recomienda nada en Medellín");
+
+    let tcc = Recomendada {
+        transportadora: TransportadoraRecomendada {
+            id: 2,
+            nombre: "TCC".into(),
+        },
+        alterna: None,
+        nota: Some("Bodega en Itagüí".into()),
+    };
+    e.doble.datos().recomendacion = Some(RecomendacionDeLaCiudad {
+        ciudad: "Medellín".into(),
+        de_la_ciudad: tcc.clone(),
+        por_producto: Vec::new(),
+    });
+    let f = e.casos.ficha(&confirmador(DALIA), 1).await.unwrap();
+    let r = f.recomendada.unwrap();
+    assert_eq!(r.ciudad, "Medellín");
+    assert_eq!(r.lineas, [(None, tcc)]);
+    assert!(r.otra_en_dropi, "en Dropi va con Coordinadora");
 }

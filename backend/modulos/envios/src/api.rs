@@ -53,7 +53,7 @@ pub struct OficinaDeLaCiudad {
     pub nota: Option<String>,
 }
 
-/// Lo que se sabe del lugar de un pedido para buscarle oficinas.
+/// Lo que se sabe del lugar de un pedido para buscarle oficinas o la transportadora recomendada.
 #[derive(Debug, Clone, Copy)]
 pub struct LugarDelPedido<'a> {
     /// El municipio reconocido (ENV-06), si lo hay.
@@ -61,7 +61,7 @@ pub struct LugarDelPedido<'a> {
     /// Como los escribe Dropi.
     pub departamento: &'a str,
     pub ciudad: &'a str,
-    /// La transportadora reconocida del pedido: sus oficinas van primero.
+    /// La transportadora reconocida del pedido: sus oficinas van primero (no cambia la recomendación).
     pub transportadora: Option<i16>,
 }
 
@@ -74,6 +74,48 @@ pub async fn oficinas_de_la_ciudad(
     lugar: LugarDelPedido<'_>,
 ) -> Result<Vec<OficinaDeLaCiudad>, ErrorPersistencia> {
     crate::infraestructura::envios_pg::oficinas_de_la_ciudad(c, empresa, lugar).await
+}
+
+/// Una transportadora del catálogo, por su id y su nombre.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TransportadoraConNombre {
+    pub id: i16,
+    pub nombre: String,
+}
+
+/// ENV-12 · Lo que la empresa recomienda en la ciudad de un pedido.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecomendacionParaElPedido {
+    /// Como la escribió la empresa.
+    pub ciudad: String,
+    pub transportadora: TransportadoraConNombre,
+    pub alterna: Option<TransportadoraConNombre>,
+    pub nota: Option<String>,
+    /// Los productos del pedido que van con otra transportadora en esa ciudad: juntos los que van igual (misma
+    /// transportadora, alterna y nota), en el orden en que se pidieron.
+    pub por_producto: Vec<ProductosConOtraTransportadora>,
+}
+
+/// Unos productos que en una ciudad van con otra transportadora.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProductosConOtraTransportadora {
+    /// IDs del catálogo de la empresa.
+    pub productos: Vec<i64>,
+    pub transportadora: TransportadoraConNombre,
+    pub alterna: Option<TransportadoraConNombre>,
+    pub nota: Option<String>,
+}
+
+/// ENV-12 · La recomendación de la empresa para la ciudad de un pedido: la de su municipio o, si no, la de la
+/// ciudad escrita igual (sin tildes ni mayúsculas) que no sea de otro municipio. Con ella, la de los `productos` del
+/// pedido (IDs del catálogo) que van con otra allí. `None` si la empresa no recomienda nada en esa ciudad.
+pub async fn recomendacion_del_pedido(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    lugar: LugarDelPedido<'_>,
+    productos: &[i64],
+) -> Result<Option<RecomendacionParaElPedido>, ErrorPersistencia> {
+    crate::infraestructura::envios_pg::recomendacion_del_pedido(c, empresa, lugar, productos).await
 }
 
 /// Una transportadora del catálogo como la necesita un mensaje al cliente.

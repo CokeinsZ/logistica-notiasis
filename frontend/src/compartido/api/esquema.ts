@@ -588,6 +588,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/envios/descarga": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Descargar en Excel las transportadoras por ciudad y producto y las oficinas de la empresa (ENV-11): una hoja
+         *     «Transportadoras» (una fila por ciudad y otra por cada producto que va con otra allí) y una «Oficinas» (las
+         *     apagadas, con la columna «Activa», solo para quien tiene `editar_envios`). Pide `exportar`; queda en la auditoría.
+         */
+        get: operations["descargar_envios"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/envios/mis-transportadoras": {
         parameters: {
             query?: never;
@@ -1123,6 +1144,47 @@ export interface paths {
         post?: never;
         /** Borrar una nota (GES-10): queda en la base y en la auditoría. Pide `borrar_notas`. */
         delete: operations["borrar"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pausas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Las pausas activas en curso y programadas de la empresa, por inicio, y la zona horaria en la que se programan
+         *     (EMP-21). Solo el administrador.
+         */
+        get: operations["pausas"];
+        put?: never;
+        /**
+         * Programar una pausa activa a unas personas que confirman (EMP-21): mientras dura, no trabajan en la empresa (la
+         *     API les responde 403 `pausa_activa`). Ninguna puede tener otra que se cruce. Solo el administrador.
+         */
+        post: operations["programar_pausas"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pausas/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Cancelar una pausa programada, o terminar ya la que está en curso (EMP-21). Solo el administrador. */
+        delete: operations["cancelar_pausa"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3181,6 +3243,7 @@ export interface components {
             oficinas: components["schemas"]["OficinaSugeridaRespuesta"][];
             pedido: components["schemas"]["PedidoGestionRespuesta"];
             productos: components["schemas"]["ProductoGestionRespuesta"][];
+            recomendada?: components["schemas"]["RecomendadaDelPedidoRespuesta"] | null;
             /** @description Se le pueden registrar avisos y marcas. */
             se_puede_gestionar: boolean;
             /** @description Dropi lo sacó de pendiente hace poco sin marca: todavía se puede marcar. */
@@ -3441,6 +3504,15 @@ export interface components {
              */
             producto_id?: number | null;
         };
+        /** @description Una transportadora recomendada para todo el pedido o para algunos de sus productos. */
+        LineaRecomendadaRespuesta: {
+            alterna?: string | null;
+            nota?: string | null;
+            /** @description Los nombres de los productos del pedido que van con ella; `null`: la de la ciudad (los demás). */
+            productos?: string[] | null;
+            /** @example TCC */
+            transportadora: string;
+        };
         LineaRespuesta: {
             /** Format: int32 */
             cantidad: number;
@@ -3556,9 +3628,15 @@ export interface components {
             /** @description Por qué la plataforma la inhabilitó. Solo lo ve el propietario (los demás hablan con él). */
             motivo_suspension?: string | null;
             nombre: string;
+            pausa?: components["schemas"]["MiPausaRespuesta"] | null;
             /** @description Permisos efectivos (el administrador los tiene todos): con ellos se arma el menú. */
             permisos: components["schemas"]["Permiso"][];
             rol: components["schemas"]["Rol"];
+        };
+        /** @description EMP-21 · Cuándo empieza y termina una pausa activa. */
+        MiPausaRespuesta: {
+            fin: string;
+            inicio: string;
         };
         /** @description Un miembro de la empresa. */
         MiembroRespuesta: {
@@ -3798,6 +3876,66 @@ export interface components {
             hechos_hoy: number;
             sin_gestion: number;
             total: number;
+        };
+        /** @description Una pausa para unas personas que confirman. */
+        PausaPeticion: {
+            /**
+             * @description AAAA-MM-DD, en la zona de la empresa.
+             * @example 2026-12-17
+             */
+            fecha: string;
+            /**
+             * @description HH:MM, en la zona de la empresa: desde el minuto en curso y hasta 90 días después.
+             * @example 15:00
+             */
+            hora: string;
+            /**
+             * Format: int64
+             * @description De 1 a 240.
+             * @example 15
+             */
+            minutos: number;
+            /** @description Quienes confirman (activas en la empresa), hasta 50. */
+            usuarios: number[];
+        };
+        /** @description La pausa activa de una persona. */
+        PausaRespuesta: {
+            /** @example 15:00 */
+            desde: string;
+            /**
+             * @description El día y las horas como se programaron (en la zona de la empresa).
+             * @example 2026-12-17
+             */
+            dia: string;
+            /** @description Ya empezó: la persona no está trabajando. */
+            en_curso: boolean;
+            fin: string;
+            /** @example 15:15 */
+            hasta: string;
+            /** Format: int64 */
+            id: number;
+            inicio: string;
+            /**
+             * Format: int64
+             * @example 15
+             */
+            minutos: number;
+            /**
+             * @description Su nombre visible en la empresa.
+             * @example Dalia
+             */
+            nombre: string;
+            /** Format: int64 */
+            usuario_id: number;
+        };
+        /** @description Las pausas activas de la empresa, con su zona horaria. */
+        PausasRespuesta: {
+            pausas: components["schemas"]["PausaRespuesta"][];
+            /**
+             * @description La zona horaria de la empresa (IANA): la fecha y la hora de una pausa se escriben en ella.
+             * @example America/Bogota
+             */
+            zona: string;
         };
         /** @description Un pedido de un cliente con más de uno en el periodo (sin datos personales). */
         PedidoDuplicadoRespuesta: {
@@ -4417,6 +4555,21 @@ export interface components {
             transportadora: components["schemas"]["TransportadoraElegida"];
             /** Format: int32 */
             version: number;
+        };
+        /** @description ENV-12 · Lo que la empresa recomienda para un pedido en su ciudad. */
+        RecomendadaDelPedidoRespuesta: {
+            /**
+             * @description La ciudad como la escribió la empresa.
+             * @example Medellín
+             */
+            ciudad: string;
+            /**
+             * @description Primero las de los productos del pedido que van con otra transportadora en esa ciudad; al final, la de la
+             *     ciudad si algo del pedido va con ella.
+             */
+            lineas: components["schemas"]["LineaRecomendadaRespuesta"][];
+            /** @description Todo el pedido va con una transportadora y la que tiene en Dropi no es esa ni su alterna. */
+            otra_en_dropi: boolean;
         };
         /** @description Un registro de auditoría. */
         RegistroRespuesta: {
@@ -6379,6 +6532,35 @@ export interface operations {
             };
         };
     };
+    descargar_envios: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description El libro de Excel */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": unknown;
+                };
+            };
+            /** @description Sin `exportar` (sin_permiso) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
     transportadoras_de_la_empresa: {
         parameters: {
             query?: never;
@@ -7839,6 +8021,124 @@ export interface operations {
                 };
             };
             /** @description No existe o ya se borró (nota_no_encontrada) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    pausas: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Correcto */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PausasRespuesta"];
+                };
+            };
+            /** @description No es administrador (sin_permiso) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    programar_pausas: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PausaPeticion"];
+            };
+        };
+        responses: {
+            /** @description Programadas, una por persona */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PausaRespuesta"][];
+                };
+            };
+            /** @description No es administrador (sin_permiso) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Otra pausa se cruzó al mismo tiempo (pausa_cruzada) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Datos inválidos, hora pasada, personas que no confirman o con otra pausa a esa hora (datos_invalidos) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    cancelar_pausa: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Hecho */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No es administrador (sin_permiso) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description No existe o ya terminó (pausa_no_encontrada) */
             404: {
                 headers: {
                     [name: string]: unknown;

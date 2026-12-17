@@ -6,6 +6,8 @@ const CONSULTAS_POR_TEMA: Record<string, string[]> = {
   // Quién confirma cambia el reparto y lo que cada persona ve en Mi día y en el seguimiento (fase 8).
   miembros: ['equipo', 'avisos', 'mis-empresas', 'reparto', 'mi-dia', 'seguimiento'],
   invitaciones: ['invitaciones'],
+  // EMP-21 · Una pausa activa programada o cancelada: la lista del equipo y la pausa de quien confirma.
+  pausas: ['pausas', 'mis-empresas'],
   perfiles: ['perfiles'],
   // Los ajustes cambian la espera de las marcas y el monto del anticipo.
   configuracion: ['configuracion', 'mi-dia', 'por-pasar', 'gestion'],

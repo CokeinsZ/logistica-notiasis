@@ -8,6 +8,8 @@ export type Perfil = components['schemas']['PerfilRespuesta'];
 export type Invitacion = components['schemas']['InvitacionRespuesta'];
 export type CambiosMiembro = components['schemas']['CambiosMiembroPeticion'];
 export type Permiso = components['schemas']['Permiso'];
+export type Pausa = components['schemas']['PausaRespuesta'];
+export type PausaPeticion = components['schemas']['PausaPeticion'];
 
 export function useMiembros(activo = true) {
   return useQuery({
@@ -30,6 +32,19 @@ export function useInvitaciones() {
     queryFn: async () => datos(await api.GET('/api/v1/invitaciones')),
   });
 }
+
+/** EMP-21 · Las pausas activas en curso y programadas de la empresa. */
+export function usePausas() {
+  return useQuery({
+    queryKey: ['pausas', empresaElegida()],
+    queryFn: async () => datos(await api.GET('/api/v1/pausas')),
+  });
+}
+
+export const programarPausas = async (pausa: PausaPeticion) => datos(await api.POST('/api/v1/pausas', { body: pausa }));
+
+export const cancelarPausa = async (id: number) =>
+  datos(await api.DELETE('/api/v1/pausas/{id}', { params: { path: { id } } }));
 
 export const actualizarMiembro = async ({ usuario, cambios }: { usuario: number; cambios: CambiosMiembro }) =>
   datos(await api.PATCH('/api/v1/miembros/{usuario}', { params: { path: { usuario } }, body: cambios }));

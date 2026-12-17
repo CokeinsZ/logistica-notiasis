@@ -14,6 +14,7 @@ use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use empresas::ModuloEmpresas;
+use empresas::api::AccesoAEmpresa;
 use identidad::ModuloIdentidad;
 use nucleo::IdEmpresa;
 use plataforma::configuracion::Secreto;
@@ -119,8 +120,9 @@ pub async fn resolver_acceso(
         (EmpresaEnPeticion::Ausente, _) => EmpresaPedida::Ninguna,
         (EmpresaEnPeticion::Valida(empresa), Some(sesion)) => {
             match estado.empresas.resolver_actor(sesion, empresa).await {
-                Ok(Some(actor)) => EmpresaPedida::Actor(actor),
-                Ok(None) => EmpresaPedida::NoEncontrada,
+                Ok(AccesoAEmpresa::Actor(actor)) => EmpresaPedida::Actor(actor),
+                Ok(AccesoAEmpresa::EnPausa { .. }) => EmpresaPedida::EnPausa,
+                Ok(AccesoAEmpresa::NoEncontrada) => EmpresaPedida::NoEncontrada,
                 Err(error) => return ErrorHttp::from(error).into_response(),
             }
         }

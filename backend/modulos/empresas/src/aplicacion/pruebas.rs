@@ -13,7 +13,9 @@ use nucleo::{ErrorPersistencia, IdEmpresa, IdUsuario, RelojFijo, SinTransaccion}
 
 use super::equipo::{AccionMiembro, CambiosMiembro, NuevosPermisos};
 use super::puertos::*;
-use super::{CambioDeEstado, CasosDeUso, DatosEmpresaNueva, ErrorEmpresas, PersonaNueva, Propietario};
+use super::{
+    AccesoAEmpresa, CambioDeEstado, CasosDeUso, DatosEmpresaNueva, ErrorEmpresas, PersonaNueva, Propietario,
+};
 use crate::dominio::{Empresa, ErrorDominio, EstadoEmpresa, EstadoMiembro, Miembro, TipoInvitacion};
 
 #[derive(Debug, Default)]
@@ -23,6 +25,8 @@ struct Memoria {
     permisos: Mutex<Vec<(IdEmpresa, IdUsuario, Permiso)>>,
     perfiles: Mutex<Vec<(IdEmpresa, Perfil)>>,
     invitaciones: Mutex<Vec<(Invitacion, [u8; 32], bool)>>,
+    /// EMP-21 · Con su empresa.
+    pausas: Mutex<Vec<(IdEmpresa, Pausa)>>,
 }
 
 fn ahora() -> Timestamp {
@@ -202,8 +206,8 @@ impl RepositorioEmpresas<()> for Memoria {
         _: &mut (),
         e: IdEmpresa,
         u: IdUsuario,
-        _: Timestamp,
-    ) -> Result<Option<ActorDeEmpresa>, ErrorPersistencia> {
+        ahora: Timestamp,
+    ) -> Result<Option<Entrada>, ErrorPersistencia> {
         let activa = self
             .empresas
             .lock()
@@ -211,24 +215,160 @@ impl RepositorioEmpresas<()> for Memoria {
             .iter()
             .any(|x| x.id == e && x.estado == EstadoEmpresa::Activa);
         let permisos = self.permisos.lock().unwrap();
+        let pausas = self.pausas.lock().unwrap();
         Ok(self
             .miembros
             .lock()
             .unwrap()
             .iter()
             .find(|m| m.empresa == e && m.usuario == u && m.estado == EstadoMiembro::Activo && activa)
-            .map(|m| {
-                ActorDeEmpresa::nuevo(
+            .map(|m| Entrada {
+                actor: ActorDeEmpresa::nuevo(
                     e,
                     u,
                     m.rol,
                     m.es_propietario,
                     permisos.iter().filter(|p| p.0 == e && p.1 == u).map(|p| p.2),
-                )
+                ),
+                en_pausa_hasta: pausas
+                    .iter()
+                    .filter(|(empresa, p)| {
+                        m.rol == Rol::Confirmador
+                            && *empresa == e
+                            && p.usuario == u
+                            && p.inicio <= ahora
+                            && ahora < p.fin
+                    })
+                    .map(|(_, p)| p.fin)
+                    .max(),
             }))
     }
-    async fn empresas_de(&self, _: &mut (), _: IdUsuario) -> Result<Vec<MiEmpresa>, ErrorPersistencia> {
-        Ok(Vec::new())
+    async fn empresas_de(
+        &self,
+        _: &mut (),
+        u: IdUsuario,
+        ahora: Timestamp,
+    ) -> Result<Vec<MiEmpresa>, ErrorPersistencia> {
+        let empresas = self.empresas.lock().unwrap();
+        let pausas = self.pausas.lock().unwrap();
+        Ok(self
+            .miembros
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|m| m.usuario == u)
+            .filter_map(|m| {
+                let empresa = empresas.iter().find(|e| e.id == m.empresa)?;
+                Some(MiEmpresa {
+                    id: empresa.id,
+                    nombre: empresa.nombre.clone(),
+                    estado_empresa: empresa.estado,
+                    estado_miembro: m.estado,
+                    rol: m.rol,
+                    es_propietario: m.es_propietario,
+                    permisos: Vec::new(),
+                    motivo_suspension: empresa.motivo_suspension.clone(),
+                    pausa: pausas
+                        .iter()
+                        .filter(|(e, p)| {
+                            m.rol == Rol::Confirmador && *e == m.empresa && p.usuario == u && p.fin > ahora
+                        })
+                        .map(|(_, p)| (p.inicio, p.fin))
+                        .min(),
+                })
+            })
+            .collect())
+    }
+    async fn zona(&self, _: &mut (), _: IdEmpresa) -> Result<jiff::tz::TimeZone, ErrorPersistencia> {
+        Ok(jiff::tz::TimeZone::get("America/Bogota").unwrap())
+    }
+    async fn pausas(
+        &self,
+        _: &mut (),
+        e: IdEmpresa,
+        ahora: Timestamp,
+    ) -> Result<Vec<Pausa>, ErrorPersistencia> {
+        let mut lista: Vec<Pausa> = self
+            .pausas
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(empresa, p)| *empresa == e && p.fin > ahora)
+            .map(|(_, p)| p.clone())
+            .collect();
+        lista.sort_by(|a, b| (a.inicio, &a.nombre).cmp(&(b.inicio, &b.nombre)));
+        Ok(lista)
+    }
+    async fn pausas_que_se_cruzan(
+        &self,
+        _: &mut (),
+        e: IdEmpresa,
+        usuarios: &[IdUsuario],
+        inicio: Timestamp,
+        fin: Timestamp,
+    ) -> Result<Vec<Pausa>, ErrorPersistencia> {
+        Ok(self
+            .pausas
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(empresa, p)| {
+                *empresa == e && usuarios.contains(&p.usuario) && p.inicio < fin && inicio < p.fin
+            })
+            .map(|(_, p)| p.clone())
+            .collect())
+    }
+    async fn crear_pausa(
+        &self,
+        _: &mut (),
+        e: IdEmpresa,
+        u: IdUsuario,
+        (inicio, fin): (Timestamp, Timestamp),
+        por: IdUsuario,
+    ) -> Result<i64, ErrorPersistencia> {
+        let nombre = self
+            .miembros
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|m| m.empresa == e && m.usuario == u)
+            .map(|m| m.nombre_visible.clone())
+            .unwrap_or_default();
+        let mut pausas = self.pausas.lock().unwrap();
+        if pausas
+            .iter()
+            .any(|(empresa, p)| *empresa == e && p.usuario == u && p.inicio < fin && inicio < p.fin)
+        {
+            return Err(ErrorPersistencia::Restriccion {
+                restriccion: "pausa_sin_cruce_ex".into(),
+            });
+        }
+        let id = i64::try_from(pausas.len()).unwrap() + 1;
+        pausas.push((
+            e,
+            Pausa {
+                id,
+                usuario: u,
+                nombre,
+                inicio,
+                fin,
+                creada_por: por,
+            },
+        ));
+        Ok(id)
+    }
+    async fn borrar_pausa(
+        &self,
+        _: &mut (),
+        e: IdEmpresa,
+        pausa: i64,
+        ahora: Timestamp,
+    ) -> Result<Option<Pausa>, ErrorPersistencia> {
+        let mut pausas = self.pausas.lock().unwrap();
+        let lugar = pausas
+            .iter()
+            .position(|(empresa, p)| *empresa == e && p.id == pausa && p.fin > ahora);
+        Ok(lugar.map(|i| pausas.remove(i).1))
     }
     async fn perfiles(&self, _: &mut (), e: IdEmpresa) -> Result<Vec<Perfil>, ErrorPersistencia> {
         Ok(self
@@ -446,6 +586,7 @@ async fn escenario() -> Escenario {
         .resolver_actor(&sesion(2, "Dueña"), empresa)
         .await
         .unwrap()
+        .actor()
         .unwrap();
     Escenario {
         casos,
@@ -556,6 +697,7 @@ async fn inhabilitar_pide_motivo_y_habilitar_devuelve_el_acceso() {
             .resolver_actor(&sesion(2, "Dueña"), e.empresa)
             .await
             .unwrap()
+            .actor()
             .is_none()
     );
     e.casos
@@ -567,6 +709,7 @@ async fn inhabilitar_pide_motivo_y_habilitar_devuelve_el_acceso() {
             .resolver_actor(&sesion(2, "Dueña"), e.empresa)
             .await
             .unwrap()
+            .actor()
             .is_some()
     );
     let acciones = e.auditoria.acciones();
@@ -598,6 +741,7 @@ async fn la_invitacion_personal_deja_a_la_persona_activa_con_su_perfil_y_sirve_u
         .resolver_actor(&sesion(luisa.id.valor(), "Luisa Gómez"), e.empresa)
         .await
         .unwrap()
+        .actor()
         .unwrap();
     assert!(actor.puede(Permiso::GestionarPedidos) && !actor.puede(Permiso::VerValores));
 
@@ -624,6 +768,7 @@ async fn con_el_enlace_abierto_la_persona_queda_pendiente_y_se_avisa_a_los_admin
             .resolver_actor(&sesion(3, "Otra Persona"), e.empresa)
             .await
             .unwrap()
+            .actor()
             .is_none(),
         "pendiente no entra"
     );
@@ -661,6 +806,7 @@ async fn un_confirmador_no_administra_y_nadie_se_cambia_a_si_mismo() {
         .resolver_actor(&sesion(3, "Otra Persona"), e.empresa)
         .await
         .unwrap()
+        .actor()
         .unwrap();
     assert!(matches!(
         e.casos.miembros(&confirmador).await,
@@ -708,6 +854,7 @@ async fn un_confirmador_no_administra_y_nadie_se_cambia_a_si_mismo() {
         .resolver_actor(&sesion(3, "Otra Persona"), e.empresa)
         .await
         .unwrap()
+        .actor()
         .unwrap();
     let bloquear = CambiosMiembro {
         accion: Some(AccionMiembro::Bloquear),
@@ -782,6 +929,7 @@ async fn transferir_la_propiedad_exige_ser_propietario_y_un_destino_activo() {
         .resolver_actor(&sesion(3, "Otra Persona"), e.empresa)
         .await
         .unwrap()
+        .actor()
         .unwrap();
     assert!(matches!(
         e.casos
@@ -891,6 +1039,7 @@ async fn nadie_genera_el_enlace_del_propietario_ni_el_de_un_superadministrador()
         .resolver_actor(&sesion(3, "Otra Persona"), e.empresa)
         .await
         .unwrap()
+        .actor()
         .unwrap();
 
     // Con el enlace, la administradora se quedaría con la cuenta de la dueña o la de soporte.
@@ -934,4 +1083,190 @@ async fn sin_ser_superadministrador_no_se_usa_la_plataforma() {
         e.casos.crear_empresa(Some(&duena), datos, Some(ip())).await,
         Err(ErrorEmpresas::SinPermiso)
     ));
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Pausas activas (EMP-21)
+// ---------------------------------------------------------------------------------------------------
+
+/// La cuenta 3 («Otra Persona») entra a la empresa como confirmadora y devuelve su actor.
+async fn con_confirmadora(e: &Escenario) -> ActorDeEmpresa {
+    let codigo = e.invitar(TipoInvitacion::Personal, None).await;
+    e.casos
+        .aceptar_invitacion(&codigo, Some(&sesion(3, "Otra Persona")), None, None, ip())
+        .await
+        .unwrap();
+    e.casos
+        .resolver_actor(&sesion(3, "Otra Persona"), e.empresa)
+        .await
+        .unwrap()
+        .actor()
+        .unwrap()
+}
+
+fn pausa(hora: &str, minutos: i64, usuarios: &[i64]) -> crate::dominio::pausa::DatosPausa {
+    // El reloj de las pruebas marca el 1 de diciembre de 2026 a las 10:00 de Bogotá.
+    crate::dominio::pausa::DatosPausa::nuevos("2026-12-01", hora, minutos, usuarios).unwrap()
+}
+
+#[tokio::test]
+async fn una_pausa_activa_detiene_a_la_confirmadora_mientras_dura() {
+    let e = escenario().await;
+    let confirmadora = con_confirmadora(&e).await;
+
+    // Más tarde: sigue trabajando, y sabe cuándo será.
+    let programadas = e
+        .casos
+        .programar_pausas(&e.propietario, pausa("10:30", 15, &[3]), ip())
+        .await
+        .unwrap();
+    assert_eq!(programadas.pausas.len(), 1);
+    let programada = &programadas.pausas[0];
+    assert_eq!(programada.nombre, "Otra Persona");
+    assert_eq!(
+        (programada.inicio.to_string(), programada.fin.to_string()),
+        (
+            "2026-12-01T15:30:00Z".to_owned(),
+            "2026-12-01T15:45:00Z".to_owned()
+        )
+    );
+    assert_eq!(e.auditoria.acciones().last(), Some(&"pausa.programada"));
+    assert_eq!(e.notificaciones.temas().last(), Some(&"pausas"));
+    let entrada = e.auditoria.entradas().pop().unwrap();
+    assert_eq!(entrada.despues.unwrap()["cuando"], "2026-12-01 de 10:30 a 10:45");
+    let otra = sesion(3, "Otra Persona");
+    let resolver = || e.casos.resolver_actor(&otra, e.empresa);
+    assert!(matches!(resolver().await.unwrap(), AccesoAEmpresa::Actor(_)));
+    let mias = e.casos.mis_empresas(&sesion(3, "Otra Persona")).await.unwrap();
+    assert_eq!(mias[0].pausa, Some((programada.inicio, programada.fin)));
+
+    // Desde ya (el minuto en curso): queda en pausa hasta que termine; la dueña no.
+    e.casos
+        .programar_pausas(&e.propietario, pausa("10:00", 10, &[3]), ip())
+        .await
+        .unwrap();
+    let fin: Timestamp = "2026-12-01T15:10:00Z".parse().unwrap();
+    assert_eq!(resolver().await.unwrap(), AccesoAEmpresa::EnPausa { hasta: fin });
+    let mias = e.casos.mis_empresas(&sesion(3, "Otra Persona")).await.unwrap();
+    assert_eq!(
+        mias[0].pausa.map(|(_, f)| f),
+        Some(fin),
+        "primero la que está en curso"
+    );
+    assert!(matches!(
+        e.casos
+            .resolver_actor(&sesion(2, "Dueña"), e.empresa)
+            .await
+            .unwrap(),
+        AccesoAEmpresa::Actor(_)
+    ));
+    let lista = e.casos.pausas(&e.propietario).await.unwrap();
+    let horas: Vec<String> = lista.pausas.iter().map(|p| p.inicio.to_string()).collect();
+    assert_eq!(horas, ["2026-12-01T15:00:00Z", "2026-12-01T15:30:00Z"]);
+
+    // Terminarla ya le devuelve el trabajo.
+    let en_curso = lista.pausas[0].id;
+    e.casos
+        .cancelar_pausa(&e.propietario, en_curso, ip())
+        .await
+        .unwrap();
+    assert_eq!(e.auditoria.acciones().last(), Some(&"pausa.terminada"));
+    assert!(matches!(resolver().await.unwrap(), AccesoAEmpresa::Actor(_)));
+    assert!(matches!(
+        e.casos.cancelar_pausa(&e.propietario, en_curso, ip()).await,
+        Err(ErrorEmpresas::PausaNoEncontrada)
+    ));
+    // Solo el administrador las ve y las programa.
+    assert!(matches!(
+        e.casos.pausas(&confirmadora).await,
+        Err(ErrorEmpresas::SinPermiso)
+    ));
+    assert!(matches!(
+        e.casos
+            .programar_pausas(&confirmadora, pausa("11:00", 5, &[3]), ip())
+            .await,
+        Err(ErrorEmpresas::SinPermiso)
+    ));
+    assert!(matches!(
+        e.casos.cancelar_pausa(&confirmadora, programada.id, ip()).await,
+        Err(ErrorEmpresas::SinPermiso)
+    ));
+    e.casos
+        .cancelar_pausa(&e.propietario, programada.id, ip())
+        .await
+        .unwrap();
+    assert_eq!(e.auditoria.acciones().last(), Some(&"pausa.cancelada"));
+}
+
+#[tokio::test]
+async fn una_pausa_es_para_quien_confirma_activo_y_no_se_cruza_con_otra() {
+    let e = escenario().await;
+    con_confirmadora(&e).await;
+    let errores = |r: Result<_, ErrorEmpresas>| match r {
+        Err(ErrorEmpresas::Datos(errores)) => errores
+            .into_iter()
+            .map(|x| (x.campo, x.mensaje))
+            .collect::<Vec<_>>(),
+        otro => panic!("se esperaban errores de datos: {otro:?}"),
+    };
+
+    let r = e
+        .casos
+        .programar_pausas(&e.propietario, pausa("10:30", 15, &[2, 99]), ip())
+        .await;
+    assert_eq!(
+        errores(r),
+        [
+            (
+                "usuarios".to_owned(),
+                "Dueña es administrador: las pausas activas son para quienes confirman.".to_owned()
+            ),
+            (
+                "usuarios".to_owned(),
+                "Una de las personas ya no está en el equipo: recarga y vuelve a elegir.".to_owned()
+            ),
+        ]
+    );
+    let r = e
+        .casos
+        .programar_pausas(&e.propietario, pausa("09:59", 15, &[3]), ip())
+        .await;
+    assert_eq!(errores(r)[0].0, "hora", "ya pasó");
+
+    e.casos
+        .programar_pausas(&e.propietario, pausa("10:30", 15, &[3]), ip())
+        .await
+        .unwrap();
+    let r = e
+        .casos
+        .programar_pausas(&e.propietario, pausa("10:40", 30, &[3]), ip())
+        .await;
+    assert_eq!(
+        errores(r),
+        [(
+            "usuarios".to_owned(),
+            "Otra Persona ya tiene una pausa que se cruza con esta: el 2026-12-01 de 10:30 a 10:45."
+                .to_owned()
+        )]
+    );
+    // Justo después de la otra, sí.
+    e.casos
+        .programar_pausas(&e.propietario, pausa("10:45", 15, &[3]), ip())
+        .await
+        .unwrap();
+
+    // Bloqueada, ya no se le programan.
+    let bloquear = CambiosMiembro {
+        accion: Some(AccionMiembro::Bloquear),
+        ..Default::default()
+    };
+    e.casos
+        .actualizar_miembro(&e.propietario, IdUsuario::nuevo(3), bloquear, ip())
+        .await
+        .unwrap();
+    let r = e
+        .casos
+        .programar_pausas(&e.propietario, pausa("12:00", 15, &[3]), ip())
+        .await;
+    assert_eq!(errores(r)[0].1, "Otra Persona no está activo en la empresa.");
 }

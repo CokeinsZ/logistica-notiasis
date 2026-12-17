@@ -23,6 +23,8 @@ pub enum EmpresaPedida {
     Ninguna,
     /// No existe, no está activa o la persona no es miembro activo: siempre 404.
     NoEncontrada,
+    /// Confirma y está en una pausa activa que le programó un administrador (EMP-21): 403 hasta que termine.
+    EnPausa,
     Actor(ActorDeEmpresa),
 }
 
@@ -114,6 +116,11 @@ impl<S: Send + Sync> FromRequestParts<S> for ConEmpresa {
                 StatusCode::NOT_FOUND,
                 "empresa_no_encontrada",
                 "No tienes acceso a esa empresa.",
+            )),
+            EmpresaPedida::EnPausa => Err(ErrorHttp::nuevo(
+                StatusCode::FORBIDDEN,
+                "pausa_activa",
+                "Estás en una pausa activa. Cuando termine, sigues trabajando.",
             )),
         }
     }

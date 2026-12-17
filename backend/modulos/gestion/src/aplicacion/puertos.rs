@@ -17,6 +17,7 @@ use crate::dominio::anticipo::DatosAnticipo;
 use crate::dominio::asignacion::{Asignacion, Cartera, Carteras, Cuenta, Origen};
 use crate::dominio::motivo::DatosMotivo;
 use crate::dominio::nota::{DatosEtiqueta, DatosNota};
+use crate::dominio::recomendada::RecomendacionDeLaCiudad;
 use crate::dominio::seguimiento::{DatosSeguimiento, GestionDeSeguimiento, Proceso};
 use crate::dominio::whatsapp::{Plantilla, Transportadora};
 use crate::dominio::{DatosGestion, Gestion, Pedido, Resultado};
@@ -160,6 +161,15 @@ pub(crate) trait OtrosModulos<C: Send>: Send + Sync + fmt::Debug {
         empresa: IdEmpresa,
         pedido: &Pedido,
     ) -> Result<Vec<OficinaSugerida>, ErrorPersistencia>;
+
+    /// ENV-12 · Lo que la empresa recomienda en la ciudad de un pedido (`envios`): la transportadora de la
+    /// ciudad y la de los productos del pedido que van con otra allí. `None` si no recomienda nada en esa ciudad.
+    async fn recomendacion(
+        &self,
+        c: &mut C,
+        empresa: IdEmpresa,
+        pedido: &Pedido,
+    ) -> Result<Option<RecomendacionDeLaCiudad>, ErrorPersistencia>;
 
     /// Una transportadora del catálogo compartido (la que se reconoció en un pedido): su nombre y su página de
     /// rastreo.

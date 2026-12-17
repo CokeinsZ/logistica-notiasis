@@ -9,7 +9,10 @@ use nucleo::{ErrorPersistencia, IdEmpresa, IdUsuario};
 use plataforma::base_datos::{UnidadDeTrabajo, a_error_persistencia};
 
 use super::corrupto;
-use crate::api::{LugarDelPedido, OficinaDeLaCiudad};
+use crate::api::{
+    LugarDelPedido, OficinaDeLaCiudad, ProductosConOtraTransportadora, RecomendacionParaElPedido,
+    TransportadoraConNombre,
+};
 use crate::aplicacion::puertos::{
     CatalogoDeProductos, EnviosDeEmpresa, Guardado, MunicipioResumen, Oficina, ProductoResumen,
     PropuestaDeOficina, Recomendacion, RecomendacionDeProductos, TransportadoraDeEmpresa,
@@ -377,6 +380,121 @@ pub(crate) async fn oficinas_de_la_ciudad(
             nota: f.nota,
         })
         .collect())
+}
+
+#[derive(sqlx::FromRow)]
+struct FilaParaElPedido {
+    /// La de la ciudad, o `None` para la de la ciudad.
+    producto_id: Option<i64>,
+    ciudad: String,
+    nota: Option<String>,
+    transportadora_id: i16,
+    transportadora_nombre: String,
+    alterna_id: Option<i16>,
+    alterna_nombre: Option<String>,
+}
+
+impl FilaParaElPedido {
+    fn transportadoras(&self) -> (TransportadoraConNombre, Option<TransportadoraConNombre>) {
+        let alterna = self
+            .alterna_id
+            .zip(self.alterna_nombre.clone())
+            .map(|(id, nombre)| TransportadoraConNombre { id, nombre });
+        let transportadora = TransportadoraConNombre {
+            id: self.transportadora_id,
+            nombre: self.transportadora_nombre.clone(),
+        };
+        (transportadora, alterna)
+    }
+}
+
+/// ENV-12 · Ver [`crate::api::recomendacion_del_pedido`]. Una ciudad tiene a lo sumo una recomendación por
+/// municipio y una por nombre (`recomendacion_municipio_uk`, `recomendacion_ciudad_uk`): gana la del municipio. Una
+/// recomendación de otro municipio con el mismo nombre (o de otro departamento, si el pedido no tiene municipio) no
+/// cuenta.
+pub(crate) async fn recomendacion_del_pedido(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    lugar: LugarDelPedido<'_>,
+    productos: &[i64],
+) -> Result<Option<RecomendacionParaElPedido>, ErrorPersistencia> {
+    if lugar.municipio.is_none() && lugar.ciudad.trim().is_empty() {
+        return Ok(None);
+    }
+    let filas: Vec<FilaParaElPedido> = sqlx::query_as(
+        "WITH r AS ( \
+           SELECT r.id, r.ciudad, r.nota, r.transportadora_id, r.alterna_id \
+           FROM envios.recomendacion r \
+           LEFT JOIN envios.municipio m ON m.id = r.municipio_id \
+           LEFT JOIN envios.departamento d ON d.id = m.departamento_id \
+           WHERE r.empresa_id = $1 \
+             AND (($2::integer IS NOT NULL AND r.municipio_id = $2) \
+                  OR (nucleo.normalizar(r.ciudad) = nucleo.normalizar($4) \
+                      AND (r.municipio_id IS NULL \
+                           OR ($2::integer IS NULL \
+                               AND (btrim($3) = '' OR nucleo.normalizar(d.nombre) = nucleo.normalizar($3)))))) \
+           ORDER BY ($2::integer IS NOT NULL AND r.municipio_id = $2) DESC \
+           LIMIT 1) \
+         SELECT NULL::bigint AS producto_id, r.ciudad, r.nota, \
+                t.id AS transportadora_id, t.nombre AS transportadora_nombre, \
+                a.id AS alterna_id, a.nombre AS alterna_nombre \
+         FROM r \
+         JOIN envios.transportadora t ON t.id = r.transportadora_id \
+         LEFT JOIN envios.transportadora a ON a.id = r.alterna_id \
+         UNION ALL \
+         SELECT p.producto_id, r.ciudad, p.nota, \
+                t.id, t.nombre, a.id, a.nombre \
+         FROM r \
+         JOIN envios.recomendacion_producto p \
+           ON p.empresa_id = $1 AND p.recomendacion_id = r.id AND p.producto_id = ANY($5) \
+         JOIN envios.transportadora t ON t.id = p.transportadora_id \
+         LEFT JOIN envios.transportadora a ON a.id = p.alterna_id",
+    )
+    .bind(empresa.valor())
+    .bind(lugar.municipio)
+    .bind(lugar.departamento)
+    .bind(lugar.ciudad)
+    .bind(productos)
+    .fetch_all(c.conexion())
+    .await
+    .map_err(a_error_persistencia)?;
+    let Some(de_la_ciudad) = filas.iter().find(|f| f.producto_id.is_none()) else {
+        return Ok(None);
+    };
+    let (transportadora, alterna) = de_la_ciudad.transportadoras();
+    let mut recomendacion = RecomendacionParaElPedido {
+        ciudad: de_la_ciudad.ciudad.clone(),
+        transportadora,
+        alterna,
+        nota: de_la_ciudad.nota.clone(),
+        por_producto: Vec::new(),
+    };
+    let por_id: HashMap<i64, &FilaParaElPedido> = filas
+        .iter()
+        .filter_map(|f| f.producto_id.map(|id| (id, f)))
+        .collect();
+    // En el orden de los productos del pedido, juntos los que van igual.
+    for producto in productos {
+        let Some(f) = por_id.get(producto) else {
+            continue;
+        };
+        let (transportadora, alterna) = f.transportadoras();
+        let igual = recomendacion
+            .por_producto
+            .iter_mut()
+            .find(|g| g.transportadora == transportadora && g.alterna == alterna && g.nota == f.nota);
+        match igual {
+            Some(g) if !g.productos.contains(producto) => g.productos.push(*producto),
+            Some(_) => {}
+            None => recomendacion.por_producto.push(ProductosConOtraTransportadora {
+                productos: vec![*producto],
+                transportadora,
+                alterna,
+                nota: f.nota.clone(),
+            }),
+        }
+    }
+    Ok(Some(recomendacion))
 }
 
 #[async_trait]

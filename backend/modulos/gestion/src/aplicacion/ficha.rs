@@ -23,6 +23,7 @@ use super::{CasosDeUso, ErrorGestion, Vista};
 use crate::dominio::alertas::Alertas;
 use crate::dominio::asignacion::Asignacion;
 use crate::dominio::precio::AlertaDePrecio;
+use crate::dominio::recomendada::RecomendacionDelPedido;
 use crate::dominio::seguimiento::{EstadoDeSeguimiento, GestionDeSeguimiento, Proceso, Turno};
 use crate::dominio::whatsapp::{
     ContextoDelMensaje, numero_con_prefijo, para_el_pedido, sugerida, unica, variables,
@@ -95,6 +96,9 @@ pub(crate) struct FichaDeGestion {
     pub(crate) se_puede_seguir: bool,
     /// ENV-08 · Las oficinas de la empresa en la ciudad del cliente.
     pub(crate) oficinas: Vec<OficinaSugerida>,
+    /// ENV-12 · La transportadora que la empresa recomienda para el pedido, si recomienda alguna en su
+    /// ciudad.
+    pub(crate) recomendada: Option<RecomendacionDelPedido>,
 }
 
 /// Para qué se arma el WhatsApp de un pedido.
@@ -261,6 +265,13 @@ impl<C: Send> CasosDeUso<C> {
                 }
             });
         let oficinas = self.otros.oficinas(&mut c, empresa, &el_pedido).await?;
+        let nombres_de_productos: HashMap<i64, String> =
+            productos.iter().map(|p| (p.id, p.nombre.clone())).collect();
+        let recomendada = self
+            .otros
+            .recomendacion(&mut c, empresa, &el_pedido)
+            .await?
+            .map(|r| RecomendacionDelPedido::de(r, &el_pedido, &nombres_de_productos));
         let mut atribuciones: HashMap<i64, Atribucion> = self
             .repositorio
             .atribuciones_del_pedido(&mut c, empresa, pedido)
@@ -336,6 +347,7 @@ impl<C: Send> CasosDeUso<C> {
             se_puede_seguir: sigue && seguimiento.is_some(),
             seguimiento,
             oficinas,
+            recomendada,
             se_puede_marcar_tarde,
             pedido: el_pedido,
             vista,

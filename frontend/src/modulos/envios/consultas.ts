@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
 import { api, datos, empresaElegida } from '@compartido/api/cliente';
+import { guardarDescarga } from '@compartido/api/descarga';
 import type { components } from '@compartido/api/esquema';
 import { normalizar } from '@compartido/formato/texto';
 
@@ -152,4 +153,11 @@ export function useMunicipios(texto: string) {
     enabled: limpio.length >= 2,
     staleTime: Infinity,
   });
+}
+
+/** ENV-11 · Descarga las transportadoras por ciudad y producto y las oficinas en un Excel de dos hojas, con el nombre
+ * que pone el servidor. */
+export async function descargarExcel() {
+  const resultado = await api.GET('/api/v1/envios/descarga', { parseAs: 'blob' });
+  guardarDescarga(datos(resultado) as Blob, resultado.response, 'transportadoras-y-oficinas.xlsx');
 }

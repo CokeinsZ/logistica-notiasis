@@ -616,3 +616,60 @@ details.propuestas-de-oficinas > summary {
 details.propuestas-de-oficinas .propuesta {
   border-left: 4px solid var(--alerta);
 }
+
+.descargar-envios {
+  align-items: center;
+}
+
+/* Pausas activas (EMP-21): la sección del equipo, el aviso de que viene una y la pantalla mientras dura. */
+.fila-campos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 12px;
+}
+.chips.duraciones {
+  margin: 4px 0 8px;
+}
+.personas-de-la-pausa {
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.tarjeta.pausa.en-curso {
+  border-left: 4px solid var(--alerta);
+}
+.personas-en-pausa > li {
+  align-items: center;
+  padding: 6px 0;
+  border-top: 1px solid var(--linea);
+  font-size: 15px;
+}
+.personas-en-pausa > li:first-child {
+  border-top: 0;
+}
+.aviso-pausa {
+  margin-top: 0;
+}
+.pantalla-pausa {
+  max-width: 440px;
+  margin: 8vh auto 0;
+  padding: 28px 24px;
+  text-align: center;
+  background: var(--tarjeta);
+  border: 1px solid var(--linea);
+  border-radius: 16px;
+}
+.pantalla-pausa h2 {
+  margin: 4px 0 8px;
+  font-size: 14px;
+}
+.pausa-icono {
+  font-size: 44px;
+  line-height: 1;
+}
+.pausa-cuenta {
+  margin: 6px 0 10px;
+  font-size: 56px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}

@@ -17,6 +17,7 @@ use super::{
 use crate::aplicacion::ErrorGestion;
 use crate::aplicacion::ficha::{ConsultaWhatsApp as Para, Suceso};
 use crate::aplicacion::puertos::{Atribucion, CambioDeEstado, OficinaSugerida};
+use crate::dominio::recomendada::RecomendacionDelPedido;
 use crate::dominio::seguimiento::Proceso;
 
 #[derive(Serialize, ToSchema)]
@@ -72,6 +73,49 @@ pub(crate) struct OficinaSugeridaRespuesta {
     /// Es de la transportadora del pedido (salen primero).
     del_pedido: bool,
     nota: Option<String>,
+}
+
+/// ENV-12 · Lo que la empresa recomienda para un pedido en su ciudad.
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct RecomendadaDelPedidoRespuesta {
+    /// La ciudad como la escribió la empresa.
+    #[schema(example = "Medellín")]
+    ciudad: String,
+    /// Primero las de los productos del pedido que van con otra transportadora en esa ciudad; al final, la de la
+    /// ciudad si algo del pedido va con ella.
+    lineas: Vec<LineaRecomendadaRespuesta>,
+    /// Todo el pedido va con una transportadora y la que tiene en Dropi no es esa ni su alterna.
+    otra_en_dropi: bool,
+}
+
+/// Una transportadora recomendada para todo el pedido o para algunos de sus productos.
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct LineaRecomendadaRespuesta {
+    /// Los nombres de los productos del pedido que van con ella; `null`: la de la ciudad (los demás).
+    productos: Option<Vec<String>>,
+    #[schema(example = "TCC")]
+    transportadora: String,
+    alterna: Option<String>,
+    nota: Option<String>,
+}
+
+impl From<RecomendacionDelPedido> for RecomendadaDelPedidoRespuesta {
+    fn from(r: RecomendacionDelPedido) -> Self {
+        Self {
+            ciudad: r.ciudad,
+            lineas: r
+                .lineas
+                .into_iter()
+                .map(|(productos, recomendada)| LineaRecomendadaRespuesta {
+                    productos,
+                    transportadora: recomendada.transportadora.nombre,
+                    alterna: recomendada.alterna.map(|a| a.nombre),
+                    nota: recomendada.nota,
+                })
+                .collect(),
+            otra_en_dropi: r.otra_en_dropi,
+        }
+    }
 }
 
 impl From<OficinaSugerida> for OficinaSugeridaRespuesta {
@@ -137,6 +181,9 @@ pub(crate) struct FichaGestionRespuesta {
     se_puede_seguir: bool,
     /// ENV-08 · Las oficinas de la empresa en la ciudad del cliente: primero las de su transportadora.
     oficinas: Vec<OficinaSugeridaRespuesta>,
+    /// ENV-12 · La transportadora que la empresa recomienda para el pedido; `null` si no recomienda ninguna
+    /// en su ciudad.
+    recomendada: Option<RecomendadaDelPedidoRespuesta>,
 }
 
 /// Lo de la gestión de un pedido (GES-11): su estado, el semáforo, la alerta de precio, los productos del
@@ -245,6 +292,7 @@ pub(crate) async fn ficha(
         }),
         se_puede_seguir: f.se_puede_seguir,
         oficinas: f.oficinas.into_iter().map(Into::into).collect(),
+        recomendada: f.recomendada.map(Into::into),
         pedido: PedidoGestionRespuesta::de(f.pedido, vista),
     }))
 }

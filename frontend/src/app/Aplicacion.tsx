@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createBrowserRouter, Navigate, Outlet } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 
@@ -18,9 +18,17 @@ import { PaginaPlataforma } from '@modulos/plataforma';
 import { PaginaProductos } from '@modulos/productos';
 import { PaginaDesempeno, PaginaTablero } from '@modulos/reportes';
 
+/** EMP-21 · Empezó una pausa activa (la API responde 403 `pausa_activa`): el selector trae hasta cuándo y la app
+ * muestra la pantalla de pausa. */
+function alFallar(error: unknown) {
+  if (error instanceof ErrorApi && error.codigo === 'pausa_activa') void consultas.invalidateQueries({ queryKey: ['mis-empresas'] });
+}
+
 // Datos al día como hoy (ADR 0007): cada 3 minutos con la pestaña visible, además de los cambios en
 // vivo. Un error 4xx no se reintenta (no va a cambiar).
-const consultas = new QueryClient({
+const consultas: QueryClient = new QueryClient({
+  queryCache: new QueryCache({ onError: alFallar }),
+  mutationCache: new MutationCache({ onError: alFallar }),
   defaultOptions: {
     queries: {
       staleTime: 60_000,
