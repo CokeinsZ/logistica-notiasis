@@ -12,8 +12,9 @@ const CONSULTAS_POR_TEMA: Record<string, string[]> = {
   empresa: ['empresa', 'mis-empresas'],
   // Las oficinas salen en la ficha y en el WhatsApp de oficina (en las consultas de `gestion`).
   envios: ['envios', 'plataforma', 'gestion'],
-  // Los precios del catálogo cambian la alerta de precio de Mi día y de la ficha.
-  productos: ['productos', 'proveedores', 'productos-sin-catalogo', 'mi-dia', 'gestion'],
+  // Los precios del catálogo cambian la alerta de precio de Mi día y de la ficha; el nombre de un producto sale en
+  // las ciudades donde va con otra transportadora.
+  productos: ['productos', 'proveedores', 'productos-sin-catalogo', 'mi-dia', 'gestion', 'envios'],
   // La sincronización registró pedidos o alguien cambió el grupo de un estado.
   // Un pedido que sale de pendiente deja Mi día y «Por pasar a Dropi», entra en la línea de tiempo y cambia el
   // tablero y lo «sin marcar» del desempeño; uno que entra o sale de novedad u oficina cambia el seguimiento.

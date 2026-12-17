@@ -735,6 +735,7 @@ dependencies = [
  "notificaciones",
  "nucleo",
  "plataforma",
+ "productos",
  "serde",
  "serde_json",
  "sqlx",

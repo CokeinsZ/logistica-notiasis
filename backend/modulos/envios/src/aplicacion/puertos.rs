@@ -43,15 +43,65 @@ pub(crate) struct TransportadoraDeEmpresa {
     pub(crate) nota: Option<String>,
 }
 
+/// Un producto del catálogo de la empresa, para elegirlo y nombrarlo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ProductoResumen {
+    pub(crate) id: i64,
+    pub(crate) pais: String,
+    pub(crate) nombre: String,
+    /// Uno desactivado se conserva donde ya estaba, pero no se elige.
+    pub(crate) activo: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Recomendacion {
     pub(crate) id: i64,
     pub(crate) ciudad: String,
     pub(crate) municipio: Option<MunicipioResumen>,
+    /// La de todos los productos, menos los de `por_producto`.
     pub(crate) transportadora: TransportadoraResumen,
     pub(crate) alterna: Option<TransportadoraResumen>,
     pub(crate) nota: Option<String>,
+    /// Los productos que van con otra en esta ciudad, juntos los que van igual. Por el nombre del primero.
+    pub(crate) por_producto: Vec<RecomendacionDeProductos>,
     pub(crate) version: i32,
+}
+
+/// La transportadora de unos productos en una ciudad.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RecomendacionDeProductos {
+    /// Por nombre.
+    pub(crate) productos: Vec<ProductoResumen>,
+    pub(crate) transportadora: TransportadoraResumen,
+    pub(crate) alterna: Option<TransportadoraResumen>,
+    pub(crate) nota: Option<String>,
+}
+
+impl RecomendacionDeProductos {
+    /// Agrega un producto de la ciudad a `lista`, junto a los que van igual (la misma transportadora, alterna y
+    /// nota): se guarda uno por uno, y así se muestran y se editan juntos.
+    pub(crate) fn juntar(
+        lista: &mut Vec<Self>,
+        producto: ProductoResumen,
+        transportadora: TransportadoraResumen,
+        alterna: Option<TransportadoraResumen>,
+        nota: Option<String>,
+    ) {
+        let igual = lista.iter_mut().find(|r| {
+            r.transportadora.id == transportadora.id
+                && r.alterna.as_ref().map(|a| a.id) == alterna.as_ref().map(|a| a.id)
+                && r.nota == nota
+        });
+        match igual {
+            Some(r) => r.productos.push(producto),
+            None => lista.push(Self {
+                productos: vec![producto],
+                transportadora,
+                alterna,
+                nota,
+            }),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -243,6 +293,7 @@ pub(crate) trait EnviosDeEmpresa<C: Send>: Send + Sync + fmt::Debug {
         id: i64,
     ) -> Result<Option<Recomendacion>, ErrorPersistencia>;
 
+    /// Con las transportadoras de sus productos.
     async fn crear_recomendacion(
         &self,
         c: &mut C,
@@ -250,7 +301,8 @@ pub(crate) trait EnviosDeEmpresa<C: Send>: Send + Sync + fmt::Debug {
         guardado: Guardado<'_, DatosRecomendacion>,
     ) -> Result<i64, ErrorPersistencia>;
 
-    /// `false` si la versión ya no es `version` (otra persona la cambió).
+    /// Reemplaza también las transportadoras de sus productos. `false` si la versión ya no es `version` (otra
+    /// persona la cambió).
     async fn editar_recomendacion(
         &self,
         c: &mut C,
@@ -299,6 +351,17 @@ pub(crate) trait EnviosDeEmpresa<C: Send>: Send + Sync + fmt::Debug {
         version: i32,
         guardado: Guardado<'_, DatosOficina>,
     ) -> Result<bool, ErrorPersistencia>;
+}
+
+/// ENV-02 · El catálogo de productos de la empresa: de ahí se eligen los que van con otra transportadora en una ciudad.
+#[async_trait]
+pub(crate) trait CatalogoDeProductos<C: Send>: Send + Sync + fmt::Debug {
+    /// Todos, por nombre: también los desactivados y los de otros países.
+    async fn productos(
+        &self,
+        c: &mut C,
+        empresa: IdEmpresa,
+    ) -> Result<Vec<ProductoResumen>, ErrorPersistencia>;
 }
 
 /// ENV-09 · Lo que el módulo necesita de los pedidos para contar los usos de las oficinas y proponer otras. Lo

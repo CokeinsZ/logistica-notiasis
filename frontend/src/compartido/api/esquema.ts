@@ -670,6 +670,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/envios/oficinas/propuestas/agregar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Agregar de una vez varias propuestas como oficinas (ENV-09, `editar_envios`): cada una con su dirección, su
+         *     ciudad y la transportadora que más la llevó, si está activa y en la lista de la empresa. Se queda con los pedidos
+         *     de su dirección.
+         */
+        post: operations["agregar_propuestas"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/envios/oficinas/propuestas/revisar": {
         parameters: {
             query?: never;
@@ -727,6 +748,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/envios/productos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Los productos que se pueden elegir en una ciudad (los activos del catálogo en Colombia), por nombre (ENV-02,
+         *     `editar_envios`).
+         */
+        get: operations["productos_para_elegir"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/envios/recomendaciones": {
         parameters: {
             query?: never;
@@ -734,10 +775,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Las recomendaciones de la empresa, por ciudad (ENV-01, cualquier miembro). */
+        /**
+         * Las recomendaciones de la empresa, por ciudad, con los productos que van con otra transportadora en cada una
+         *     (ENV-01, cualquier miembro).
+         */
         get: operations["recomendaciones"];
         put?: never;
-        /** Agregar la recomendación de una ciudad (ENV-02, `editar_envios`). */
+        /** Agregar la recomendación de una ciudad, con los productos que van con otra allí (ENV-02, `editar_envios`). */
         post: operations["crear_recomendacion"];
         delete?: never;
         options?: never;
@@ -753,7 +797,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Editar una recomendación (ENV-02, `editar_envios`). */
+        /**
+         * Editar una recomendación, con sus productos: los que no vienen vuelven a ir con la de la ciudad (ENV-02,
+         *     `editar_envios`).
+         */
         put: operations["editar_recomendacion"];
         post?: never;
         /** Borrar una recomendación (ENV-02, `editar_envios`). */
@@ -1984,6 +2031,11 @@ export interface components {
             /** @description Cómo te verá el equipo (por omisión, tu nombre). */
             nombre_visible?: string | null;
             persona?: components["schemas"]["PersonaPeticion"] | null;
+        };
+        /** @description Las propuestas que se agregan (las que la persona vio en la lista). */
+        AgregarPropuestasPeticion: {
+            /** @description Los IDs, de 1 a 500. */
+            propuestas: number[];
         };
         /** @description Ajustes de la empresa. Al guardar se envía la `version` que se leyó. */
         AjustesCuerpo: {
@@ -4076,6 +4128,15 @@ export interface components {
              */
             producto_id_externo?: number | null;
         };
+        /** @description Un producto del catálogo de la empresa, elegido (o para elegir) en una ciudad. */
+        ProductoDeCiudadRespuesta: {
+            /** @description `false` si se desactivó después de elegirlo: se conserva en la ciudad, pero no se elige en otras. */
+            activo: boolean;
+            /** Format: int64 */
+            id: number;
+            /** @example Crema facial nocturna */
+            nombre: string;
+        };
         /** @description El producto del catálogo que le corresponde a una línea. */
         ProductoDeLaLinea: {
             /** Format: int64 */
@@ -4204,6 +4265,14 @@ export interface components {
          * @enum {string}
          */
         Proposito: "activacion" | "recuperacion";
+        /** @description Una propuesta que no se agregó. */
+        PropuestaOmitidaRespuesta: {
+            /** @example YARUMAL */
+            ciudad: string;
+            direccion: string;
+            /** @description Por qué, para mostrarlo tal cual. */
+            motivo: string;
+        };
         /**
          * @description ENV-09 · Una dirección de reclamo en oficina que se repite en los pedidos guardados y no es de ninguna oficina de
          *     la lista.
@@ -4232,6 +4301,19 @@ export interface components {
             transportadora?: components["schemas"]["TransportadoraElegida"] | null;
             /** @description Cuándo se creó el más reciente (RFC 3339). */
             ultimo_pedido_en: string;
+        };
+        /** @description ENV-09 · Lo que pasó al agregar varias propuestas. Entre todas suman las que se pidieron. */
+        PropuestasAgregadasRespuesta: {
+            /** @description Las oficinas nuevas. */
+            agregadas: number;
+            omitidas: components["schemas"]["PropuestaOmitidaRespuesta"][];
+            /**
+             * @description Las que eran la dirección de otra de esas oficinas (con algo más al final, o en la misma ciudad escrita
+             *     distinto): quedaron en ella, con sus pedidos.
+             */
+            unidas: number;
+            /** @description Las que ya no estaban: alguien las agregó o las descartó mientras tanto. */
+            ya_no_estaban: number;
         };
         /** @description El proveedor de un producto, con lo que sirve al confirmar (de dónde despacha). */
         ProveedorDelProducto: {
@@ -4282,16 +4364,42 @@ export interface components {
             en: string;
             ok: boolean;
         };
+        /** @description La transportadora de unos productos en la ciudad, en vez de la de los demás. */
+        RecomendacionDeProductosPeticion: {
+            /** Format: int32 */
+            alterna_id?: number | null;
+            nota?: string | null;
+            /** @description Los IDs de los productos del catálogo (al menos uno; un producto, una sola vez en la ciudad). */
+            productos: number[];
+            /** Format: int32 */
+            transportadora_id: number;
+        };
+        /** @description La transportadora de unos productos en una ciudad, en vez de la de los demás. */
+        RecomendacionDeProductosRespuesta: {
+            alterna?: components["schemas"]["TransportadoraElegida"] | null;
+            nota?: string | null;
+            /** @description Por nombre. */
+            productos: components["schemas"]["ProductoDeCiudadRespuesta"][];
+            transportadora: components["schemas"]["TransportadoraElegida"];
+        };
         RecomendacionPeticion: {
             /** Format: int32 */
             alterna_id?: number | null;
             /** @example Bello */
             ciudad: string;
             nota?: string | null;
-            /** Format: int32 */
+            /**
+             * @description Los productos que van con otra transportadora en esta ciudad (hasta 300). Si no viene, todos van con la de
+             *     la ciudad. Los errores de una llegan en `por_producto.{lugar}.{campo}`, contando desde 0.
+             */
+            por_producto?: components["schemas"]["RecomendacionDeProductosPeticion"][];
+            /**
+             * Format: int32
+             * @description La de todos los productos, menos los de `por_producto`.
+             */
             transportadora_id: number;
         };
-        /** @description La transportadora recomendada para una ciudad. */
+        /** @description La transportadora recomendada para una ciudad, y la de los productos que van con otra. */
         RecomendacionRespuesta: {
             alterna?: components["schemas"]["TransportadoraElegida"] | null;
             /**
@@ -4303,6 +4411,9 @@ export interface components {
             id: number;
             municipio?: components["schemas"]["MunicipioRespuesta"] | null;
             nota?: string | null;
+            /** @description Los productos que van con otra en esta ciudad, juntos los que van igual. Un producto está una sola vez. */
+            por_producto: components["schemas"]["RecomendacionDeProductosRespuesta"][];
+            /** @description La de todos los productos, menos los de `por_producto`. */
             transportadora: components["schemas"]["TransportadoraElegida"];
             /** Format: int32 */
             version: number;
@@ -6474,6 +6585,57 @@ export interface operations {
             };
         };
     };
+    agregar_propuestas: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgregarPropuestasPeticion"];
+            };
+        };
+        responses: {
+            /** @description Las que se pudieron agregar, y las que no con su motivo */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PropuestasAgregadasRespuesta"];
+                };
+            };
+            /** @description Sin `editar_envios` (sin_permiso) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Otra persona agregó una a la vez (oficina_repetida): no se guardó nada */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Ninguna o más de 500 (datos_invalidos) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
     revisar_propuestas: {
         parameters: {
             query?: never;
@@ -6594,6 +6756,35 @@ export interface operations {
             };
             /** @description Datos inválidos (datos_invalidos) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    productos_para_elegir: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Correcto */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductoDeCiudadRespuesta"][];
+                };
+            };
+            /** @description Sin `editar_envios` (sin_permiso) */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

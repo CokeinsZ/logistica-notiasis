@@ -1,26 +1,52 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import { normalizar } from '@compartido/formato/texto';
-import type { Producto } from '@modulos/productos';
 
-/** El nombre de un producto en la lista: con su país si la empresa vende en más de uno, y si está desactivado. */
-export function nombreDeProducto(p: Producto, variosPaises: boolean): string {
-  return `${p.nombre}${variosPaises ? ` (${p.pais})` : ''}${p.activo ? '' : ' · desactivado'}`;
+/** Lo que hace falta de un producto del catálogo para elegirlo. */
+export interface ProductoParaElegir {
+  id: number;
+  nombre: string;
+  activo: boolean;
+  /** Si viene y la lista tiene de varios países, sale junto al nombre. */
+  pais?: string;
 }
 
-/** NOT-01 · Los productos del catálogo para cuyos pedidos sale una plantilla: los elegidos como fichas que se quitan con ✕
- * y una lista desplegable con buscador para marcar varios. Sin ninguno, la plantilla sale en todos los pedidos. */
+/** Lo que dice el selector según para qué se eligen los productos. */
+export interface TextosDeElegirProductos {
+  leyenda: string;
+  ayuda: string;
+  /** El botón de la lista, sin ninguno elegido. */
+  ninguno: string;
+  /** El enlace para quitar todos los elegidos. */
+  quitarTodos: string;
+  /** Si no hay ninguno para elegir. Por omisión, que se agreguen en «Productos». */
+  sinProductos?: ReactNode;
+}
+
+/** El nombre de un producto en la lista: con su país si la empresa vende en más de uno, y si está desactivado. */
+export function nombreDeProducto(p: ProductoParaElegir, variosPaises: boolean): string {
+  return `${p.nombre}${variosPaises && p.pais ? ` (${p.pais})` : ''}${p.activo ? '' : ' · desactivado'}`;
+}
+
+/** Productos del catálogo de la empresa: los elegidos como fichas que se quitan con ✕ y una lista desplegable con
+ * buscador para marcar varios. Lo usan las plantillas de WhatsApp (NOT-01) y la transportadora por producto de cada
+ * ciudad (ENV-02). Los desactivados no se ofrecen, pero se conservan si ya estaban elegidos. */
 export function ElegirProductos({
   catalogo,
   elegidos,
   alCambiar,
+  textos,
+  ocupados,
   error,
 }: {
-  /** El catálogo de la empresa; `undefined` mientras carga. */
-  catalogo: Producto[] | undefined;
+  /** El catálogo; `undefined` mientras carga. */
+  catalogo: ProductoParaElegir[] | undefined;
   elegidos: number[];
   alCambiar: (ids: number[]) => void;
+  textos: TextosDeElegirProductos;
+  /** Los que no se pueden marcar aquí, con el porqué (ej: ya van con otra transportadora). */
+  ocupados?: ReadonlyMap<number, string>;
   error?: string;
 }) {
   const id = useId();
@@ -53,14 +79,14 @@ export function ElegirProductos({
   const marcar = (producto: number, si: boolean) =>
     alCambiar(si ? [...elegidos.filter((x) => x !== producto), producto] : elegidos.filter((x) => x !== producto));
   const resumen =
-    elegidos.length === 0 ? 'Todos los productos' : elegidos.length === 1 ? '1 producto elegido' : `${elegidos.length} productos elegidos`;
+    elegidos.length === 0 ? textos.ninguno : elegidos.length === 1 ? '1 producto elegido' : `${elegidos.length} productos elegidos`;
 
   return (
     <fieldset
       className="campo elegir-productos"
       aria-describedby={`${id}-ayuda${error ? ` ${id}-error` : ''}`}
       onKeyDown={(evento) => {
-        // Escape cierra la lista, no la ventana de la plantilla.
+        // Escape cierra la lista, no la ventana del formulario.
         if (evento.key === 'Escape' && abierta) {
           evento.preventDefault();
           evento.stopPropagation();
@@ -68,9 +94,9 @@ export function ElegirProductos({
         }
       }}
     >
-      <legend>Solo para los productos (opcional)</legend>
+      <legend>{textos.leyenda}</legend>
       <div className="ayuda" id={`${id}-ayuda`}>
-        Sale solo en los pedidos que llevan alguno de estos productos. Sin ninguno, sale en todos.
+        {textos.ayuda}
       </div>
       {elegidos.length > 0 && (
         <ul className="chips elegidos" aria-label="Productos elegidos">
@@ -99,7 +125,11 @@ export function ElegirProductos({
               <p className="cargando">Cargando los productos…</p>
             ) : lista.length === 0 ? (
               <p className="pequeno">
-                Todavía no hay productos en el catálogo: agrégalos en <Link to="/app/productos">Productos</Link>.
+                {textos.sinProductos ?? (
+                  <>
+                    Todavía no hay productos en el catálogo: agrégalos en <Link to="/app/productos">Productos</Link>.
+                  </>
+                )}
               </p>
             ) : (
               <>
@@ -115,16 +145,25 @@ export function ElegirProductos({
                 />
                 <div className="combo-opciones" role="group" aria-label="Productos del catálogo">
                   {visibles.length === 0 && <p className="pequeno">Ningún producto coincide.</p>}
-                  {visibles.map((p) => (
-                    <label key={p.id} className="casilla">
-                      <input type="checkbox" checked={elegidos.includes(p.id)} onChange={(e) => marcar(p.id, e.target.checked)} />
-                      {nombreDeProducto(p, variosPaises)}
-                    </label>
-                  ))}
+                  {visibles.map((p) => {
+                    const motivo = elegidos.includes(p.id) ? undefined : ocupados?.get(p.id);
+                    return (
+                      <label key={p.id} className={motivo ? 'casilla ocupado' : 'casilla'}>
+                        <input
+                          type="checkbox"
+                          checked={elegidos.includes(p.id)}
+                          disabled={motivo !== undefined}
+                          onChange={(e) => marcar(p.id, e.target.checked)}
+                        />
+                        {nombreDeProducto(p, variosPaises)}
+                        {motivo && <span className="pequeno"> · {motivo}</span>}
+                      </label>
+                    );
+                  })}
                 </div>
                 {elegidos.length > 0 && (
                   <button type="button" className="boton-enlace" onClick={() => alCambiar([])}>
-                    Quitar todos (sale en todos los productos)
+                    {textos.quitarTodos}
                   </button>
                 )}
               </>

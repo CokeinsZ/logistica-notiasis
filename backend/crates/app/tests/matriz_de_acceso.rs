@@ -59,6 +59,7 @@ const DE_EMPRESA: &[(&str, &str)] = &[
     ("PUT", "/api/v1/configuracion"),
     ("GET", "/api/v1/auditoria"),
     ("GET", "/api/v1/eventos"),
+    ("GET", "/api/v1/envios/productos"),
     ("GET", "/api/v1/envios/recomendaciones"),
     ("POST", "/api/v1/envios/recomendaciones"),
     ("PUT", "/api/v1/envios/recomendaciones/{id}"),
@@ -68,6 +69,7 @@ const DE_EMPRESA: &[(&str, &str)] = &[
     ("PUT", "/api/v1/envios/oficinas/{id}"),
     ("GET", "/api/v1/envios/oficinas/propuestas"),
     ("POST", "/api/v1/envios/oficinas/propuestas/revisar"),
+    ("POST", "/api/v1/envios/oficinas/propuestas/agregar"),
     ("DELETE", "/api/v1/envios/oficinas/propuestas/{id}"),
     ("GET", "/api/v1/envios/mis-transportadoras"),
     ("PUT", "/api/v1/envios/mis-transportadoras"),
@@ -740,6 +742,36 @@ async fn ninguna_empresa_ve_ni_toca_lo_de_otra() {
             "{m} {ruta} con recursos de otra empresa"
         );
     }
+
+    // A no elige un producto de B para una ciudad, ni lo ve entre los que puede elegir.
+    let r = e
+        .pedir(
+            Method::POST,
+            "/api/v1/envios/recomendaciones",
+            Some(json!({
+                "ciudad": "Robada", "transportadora_id": 1,
+                "por_producto": [{ "productos": [producto_b], "transportadora_id": 2 }]
+            })),
+            Some(&a),
+        )
+        .await;
+    assert_eq!(
+        (r.estado, r.codigo()),
+        (StatusCode::UNPROCESSABLE_ENTITY, "datos_invalidos")
+    );
+    assert_eq!(r.cuerpo["errores"][0]["campo"], "por_producto.0.productos");
+    let para_elegir_a = e
+        .pedir(Method::GET, "/api/v1/envios/productos", None, Some(&a))
+        .await;
+    assert_eq!(para_elegir_a.estado, StatusCode::OK);
+    assert!(
+        para_elegir_a
+            .cuerpo
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p["id"] != producto_b)
+    );
 
     // Soltar la toma de un pedido de B no hace nada; una persona de B no puede tener cartera en A.
     let r = e

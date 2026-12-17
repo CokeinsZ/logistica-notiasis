@@ -489,6 +489,29 @@ pub(crate) async fn nombres(
     Ok(filas.into_iter().collect())
 }
 
+pub(crate) async fn catalogo(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+) -> Result<Vec<crate::api::ProductoDelCatalogo>, ErrorPersistencia> {
+    let filas: Vec<(i64, String, String, bool)> = sqlx::query_as(
+        "SELECT id, pais, nombre, activo FROM productos.producto WHERE empresa_id = $1 \
+         ORDER BY nucleo.normalizar(nombre), id",
+    )
+    .bind(empresa.valor())
+    .fetch_all(c.conexion())
+    .await
+    .map_err(a_error_persistencia)?;
+    Ok(filas
+        .into_iter()
+        .map(|(id, pais, nombre, activo)| crate::api::ProductoDelCatalogo {
+            id,
+            pais,
+            nombre,
+            activo,
+        })
+        .collect())
+}
+
 pub(crate) async fn precios_en(
     c: &mut UnidadDeTrabajo,
     empresa: IdEmpresa,

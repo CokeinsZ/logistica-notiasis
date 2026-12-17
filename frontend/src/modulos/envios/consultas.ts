@@ -9,10 +9,13 @@ export type Transportadora = components['schemas']['TransportadoraRespuesta'];
 export type TransportadoraDeEmpresa = components['schemas']['TransportadoraDeEmpresaRespuesta'];
 export type TransportadoraElegida = components['schemas']['TransportadoraElegida'];
 export type Recomendacion = components['schemas']['RecomendacionRespuesta'];
+export type RecomendacionDeProductos = components['schemas']['RecomendacionDeProductosRespuesta'];
+export type ProductoDeCiudad = components['schemas']['ProductoDeCiudadRespuesta'];
 export type Oficina = components['schemas']['OficinaRespuesta'];
 export type Municipio = components['schemas']['MunicipioRespuesta'];
 export type Propuesta = components['schemas']['PropuestaRespuesta'];
 export type Revision = components['schemas']['RevisionRespuesta'];
+export type PropuestasAgregadas = components['schemas']['PropuestasAgregadasRespuesta'];
 type RecomendacionPeticion = components['schemas']['RecomendacionPeticion'];
 type OficinaPeticion = components['schemas']['OficinaPeticion'];
 type TransportadorasDeEmpresaPeticion = components['schemas']['TransportadorasDeEmpresaPeticion'];
@@ -46,7 +49,7 @@ export function useTransportadorasDeLaEmpresa() {
 export const guardarTransportadorasDeLaEmpresa = async (cuerpo: TransportadorasDeEmpresaPeticion) =>
   datos(await api.PUT('/api/v1/envios/mis-transportadoras', { body: cuerpo }));
 
-/** ENV-01 · La transportadora recomendada para cada ciudad. */
+/** ENV-01 · La transportadora recomendada para cada ciudad, con los productos que van con otra en cada una. */
 export function useRecomendaciones() {
   return useQuery({
     queryKey: ['envios', empresaElegida(), 'recomendaciones'],
@@ -54,8 +57,26 @@ export function useRecomendaciones() {
   });
 }
 
+/** ENV-02 · Los productos que se pueden elegir en una ciudad (los activos de Colombia): solo los pide quien edita. */
+export function useProductosParaElegir() {
+  return useQuery({
+    queryKey: ['envios', empresaElegida(), 'productos'],
+    queryFn: async () => datos(await api.GET('/api/v1/envios/productos')),
+  });
+}
+
+/** La transportadora de un producto en una ciudad: la suya, si va con otra allí, o la de la ciudad. */
+export function paraElProducto(
+  r: Recomendacion,
+  producto: number | null,
+): { transportadora: TransportadoraElegida; alterna?: TransportadoraElegida | null; nota?: string | null; propia: boolean } {
+  const suya = producto === null ? undefined : r.por_producto.find((p) => p.productos.some((x) => x.id === producto));
+  return suya ? { ...suya, propia: true } : { ...r, propia: false };
+}
+
 /** La transportadora de la lista de la empresa para una ciudad: por su municipio o, si no se reconoció, por el
- * nombre sin tildes (como el sistema anterior). Para la columna «En tu lista» del tablero. */
+ * nombre sin tildes (como el sistema anterior). Para la columna «En tu lista» del tablero, que va por ciudad: la de
+ * los productos que van con otra no cuenta. */
 export function useTransportadoraDeLaLista(): (ciudad: string, municipio?: number | null) => string | null {
   const recomendaciones = useRecomendaciones();
   return useMemo(() => {
@@ -90,6 +111,13 @@ export function usePropuestas(activo: boolean) {
 
 /** Revisa ahora los pedidos guardados: los usos de las oficinas y las propuestas (el worker lo hace cada hora). */
 export const revisarPropuestas = async () => datos(await api.POST('/api/v1/envios/oficinas/propuestas/revisar'));
+
+/** Cuántas propuestas se agregan de una vez. */
+export const PROPUESTAS_POR_VEZ = 500;
+
+/** Agrega varias propuestas a la vez, tal como están: cada una queda como oficina, con sus pedidos. */
+export const agregarPropuestas = async (propuestas: number[]) =>
+  datos(await api.POST('/api/v1/envios/oficinas/propuestas/agregar', { body: { propuestas } }));
 
 /** Descarta una propuesta: no vuelve mientras algún pedido tenga esa dirección. */
 export const descartarPropuesta = async (id: number) =>

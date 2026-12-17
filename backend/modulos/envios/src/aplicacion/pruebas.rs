@@ -12,10 +12,13 @@ use notificaciones::api::NotificacionesEnMemoria;
 use nucleo::{ErrorPersistencia, IdEmpresa, IdUsuario, SinTransaccion};
 
 use super::puertos::*;
-use super::{CasosDeUso, CiudadEscrita, ErrorEnvios, RevisionDeOficinas, TransportadorasConVersion};
+use super::{
+    CasosDeUso, CiudadEscrita, ErrorEnvios, PropuestaOmitida, PropuestasAgregadas, RevisionDeOficinas,
+    TransportadorasConVersion,
+};
 use crate::dominio::{
     DatosOficina, DatosRecomendacion, DatosTransportadora, DatosTransportadorasDeEmpresa, IdTransportadora,
-    OficinaParaContar, Pais, PropuestaContada, Transportadora,
+    OficinaParaContar, Pais, ProductosEscritos, PropuestaContada, Transportadora,
 };
 use crate::pruebas::normalizar;
 
@@ -32,6 +35,8 @@ struct Memoria {
     oficinas: Mutex<Vec<(IdEmpresa, Oficina)>>,
     /// La lista de cada empresa, con la nota.
     de_empresa: Mutex<Vec<(IdEmpresa, IdTransportadora, Option<String>)>>,
+    /// El catálogo de productos de cada empresa.
+    productos: Mutex<Vec<(IdEmpresa, ProductoResumen)>>,
     /// ENV-09 · Las direcciones de los pedidos de cada empresa y las propuestas guardadas.
     direcciones: Mutex<Vec<(IdEmpresa, DireccionDePedidos)>>,
     propuestas: Mutex<Vec<(IdEmpresa, PropuestaDeOficina)>>,
@@ -120,7 +125,29 @@ impl Memoria {
     fn recomendacion_al_dia(&self, empresa: IdEmpresa, mut r: Recomendacion) -> Recomendacion {
         r.transportadora = self.al_dia(empresa, r.transportadora);
         r.alterna = r.alterna.map(|a| self.al_dia(empresa, a));
+        let catalogo = self.catalogo_de(empresa);
+        for p in &mut r.por_producto {
+            p.transportadora = self.al_dia(empresa, p.transportadora.clone());
+            p.alterna = p.alterna.take().map(|a| self.al_dia(empresa, a));
+            for producto in &mut p.productos {
+                *producto = catalogo.iter().find(|x| x.id == producto.id).unwrap().clone();
+            }
+        }
         r
+    }
+
+    /// Los productos de la empresa, por nombre.
+    fn catalogo_de(&self, empresa: IdEmpresa) -> Vec<ProductoResumen> {
+        let mut lista: Vec<ProductoResumen> = self
+            .productos
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(e, _)| *e == empresa)
+            .map(|(_, p)| p.clone())
+            .collect();
+        lista.sort_by_key(|p| normalizar(&p.nombre));
+        lista
     }
 
     fn oficina_al_dia(&self, empresa: IdEmpresa, mut o: Oficina) -> Oficina {
@@ -175,6 +202,23 @@ impl Memoria {
         version: i32,
         g: &Guardado<'_, DatosRecomendacion>,
     ) -> Result<(), ErrorPersistencia> {
+        let mut por_producto = Vec::new();
+        for producto in self.catalogo_de(empresa) {
+            let suya = g
+                .datos
+                .por_producto
+                .iter()
+                .find(|d| d.productos.contains(&producto.id));
+            if let Some(d) = suya {
+                RecomendacionDeProductos::juntar(
+                    &mut por_producto,
+                    producto,
+                    self.resumen(d.transportadora),
+                    d.alterna.map(|a| self.resumen(a)),
+                    d.nota.clone(),
+                );
+            }
+        }
         let nueva = Recomendacion {
             id,
             ciudad: g.datos.ciudad.clone(),
@@ -182,6 +226,7 @@ impl Memoria {
             transportadora: self.resumen(g.datos.transportadora),
             alterna: g.datos.alterna.map(|a| self.resumen(a)),
             nota: g.datos.nota.clone(),
+            por_producto,
             version,
         };
         let mut lista = self.recomendaciones.lock().unwrap();
@@ -483,6 +528,17 @@ impl CatalogoCompartido<()> for Memoria {
 
     async fn ciudades_sin_reconocer(&self, _: &mut ()) -> Result<Vec<CiudadSinReconocer>, ErrorPersistencia> {
         Ok(Vec::new())
+    }
+}
+
+#[async_trait]
+impl CatalogoDeProductos<()> for Memoria {
+    async fn productos(
+        &self,
+        _: &mut (),
+        empresa: IdEmpresa,
+    ) -> Result<Vec<ProductoResumen>, ErrorPersistencia> {
+        Ok(self.catalogo_de(empresa))
     }
 }
 
@@ -889,6 +945,7 @@ fn entorno() -> Entorno {
         transacciones: Arc::new(SinTransaccion),
         catalogo: memoria.clone(),
         empresas: memoria.clone(),
+        productos: memoria.clone(),
         usos: memoria.clone(),
         direcciones: memoria.clone(),
         auditoria: auditoria.clone(),
@@ -920,6 +977,37 @@ impl Entorno {
         let t = lista.iter_mut().find(|t| t.id.valor() == transportadora).unwrap();
         t.activa = false;
     }
+
+    /// La empresa 1 vende estos productos en Colombia, y uno en Guatemala; la 2 vende otro.
+    fn con_productos(self) -> Self {
+        *self.memoria.productos.lock().unwrap() = [
+            (1, SHAMPOO, "CO", "Shampoo anticaída"),
+            (1, CREMA, "CO", "Crema facial"),
+            (1, RELOJ, "CO", "Reloj deportivo"),
+            (1, DE_GUATEMALA, "GT", "Crema facial"),
+            (2, DE_LA_OTRA, "CO", "Crema facial"),
+        ]
+        .into_iter()
+        .map(|(empresa, id, pais, nombre)| {
+            (
+                IdEmpresa::nuevo(empresa),
+                ProductoResumen {
+                    id,
+                    pais: pais.into(),
+                    nombre: nombre.into(),
+                    activo: true,
+                },
+            )
+        })
+        .collect();
+        self
+    }
+
+    fn desactivar_producto(&self, id: i64) {
+        let mut lista = self.memoria.productos.lock().unwrap();
+        let (_, p) = lista.iter_mut().find(|(_, p)| p.id == id).unwrap();
+        p.activo = false;
+    }
 }
 
 fn ip() -> IpAddr {
@@ -931,6 +1019,11 @@ const ENVIA: i16 = 2;
 const COORDINADORA: i16 = 3;
 const INTERRAPIDISIMO: i16 = 4;
 const VELOCES: i16 = 5;
+const SHAMPOO: i64 = 101;
+const CREMA: i64 = 102;
+const RELOJ: i64 = 103;
+const DE_GUATEMALA: i64 = 104;
+const DE_LA_OTRA: i64 = 201;
 const GRANADA_META: i32 = 4;
 
 fn administrador(empresa: i64) -> ActorDeEmpresa {
@@ -963,7 +1056,35 @@ fn sesion(es_superadministrador: bool) -> SesionActiva {
 }
 
 fn recomendacion(ciudad: &str, transportadora: i16, alterna: Option<i16>) -> DatosRecomendacion {
-    DatosRecomendacion::nuevos(ciudad, transportadora, alterna, None).unwrap()
+    DatosRecomendacion::nuevos(ciudad, transportadora, alterna, None, &[]).unwrap()
+}
+
+/// Unos productos que van con `transportadora` en una ciudad.
+fn con(productos: &[i64], transportadora: i16) -> ProductosEscritos<'_> {
+    ProductosEscritos {
+        productos,
+        transportadora,
+        alterna: None,
+        nota: None,
+    }
+}
+
+/// Bello: TCC para todos los productos, menos los que van con otra.
+fn bello_con(por_producto: &[ProductosEscritos<'_>]) -> DatosRecomendacion {
+    DatosRecomendacion::nuevos("Bello", TCC, None, None, por_producto).unwrap()
+}
+
+/// Las transportadoras por producto de una ciudad: los nombres de los productos y el de su transportadora.
+fn resumen_por_producto(r: &Recomendacion) -> Vec<(Vec<&str>, &str)> {
+    r.por_producto
+        .iter()
+        .map(|p| {
+            (
+                p.productos.iter().map(|x| x.nombre.as_str()).collect(),
+                p.transportadora.nombre.as_str(),
+            )
+        })
+        .collect()
 }
 
 fn oficina(departamento: &str, ciudad: &str, direccion: &str) -> DatosOficina {
@@ -1145,7 +1266,7 @@ async fn al_editar_se_conserva_la_transportadora_desactivada_que_ya_tenia() {
     e.desactivar(VELOCES);
 
     // Cambiar solo la nota no obliga a cambiar de transportadora…
-    let datos = DatosRecomendacion::nuevos("Bello", VELOCES, None, Some("Solo contraentrega")).unwrap();
+    let datos = DatosRecomendacion::nuevos("Bello", VELOCES, None, Some("Solo contraentrega"), &[]).unwrap();
     let editada = e
         .casos
         .editar_recomendacion(&admin, creada.id, creada.version, datos, ip())
@@ -1319,6 +1440,211 @@ async fn borrar_una_recomendacion_guarda_lo_que_tenia() {
     assert_eq!(borrada.despues, None);
     let otra_vez = e.casos.borrar_recomendacion(&admin, creada.id, ip()).await;
     assert!(matches!(otra_vez, Err(ErrorEnvios::RecomendacionNoEncontrada)));
+}
+
+#[tokio::test]
+async fn en_una_ciudad_unos_productos_van_con_otra_transportadora() {
+    let e = entorno().con_productos();
+    let admin = administrador(1);
+    let datos = DatosRecomendacion::nuevos(
+        "Medellín",
+        TCC,
+        Some(ENVIA),
+        None,
+        &[
+            con(&[SHAMPOO], COORDINADORA),
+            ProductosEscritos {
+                alterna: Some(TCC),
+                nota: Some("Sale de Bogotá"),
+                ..con(&[RELOJ], ENVIA)
+            },
+            con(&[CREMA], COORDINADORA),
+        ],
+    )
+    .unwrap();
+
+    let creada = e.casos.crear_recomendacion(&admin, datos, ip()).await.unwrap();
+
+    assert_eq!(creada.transportadora.nombre, "TCC", "la de los demás productos");
+    assert_eq!(
+        resumen_por_producto(&creada),
+        [
+            (vec!["Crema facial", "Shampoo anticaída"], "Coordinadora"),
+            (vec!["Reloj deportivo"], "Envía"),
+        ],
+        "juntos los que van igual, por nombre"
+    );
+    let reloj = &creada.por_producto[1];
+    assert_eq!(reloj.alterna.as_ref().map(|a| a.nombre.as_str()), Some("TCC"));
+    assert_eq!(reloj.nota.as_deref(), Some("Sale de Bogotá"));
+    let entrada = e.auditoria.entradas().pop().unwrap();
+    assert_eq!(
+        entrada.despues.unwrap()["por_producto"],
+        serde_json::json!([
+            { "productos": ["Crema facial", "Shampoo anticaída"], "transportadora": "Coordinadora",
+              "alterna": null, "nota": null },
+            { "productos": ["Reloj deportivo"], "transportadora": "Envía", "alterna": "TCC",
+              "nota": "Sale de Bogotá" },
+        ])
+    );
+    assert_eq!(e.notificaciones.temas(), ["envios"]);
+
+    // Los ve cualquiera de la empresa. Al editar, el que no viene vuelve a ir con la de la ciudad.
+    let lector = confirmador([Permiso::GestionarPedidos]);
+    assert_eq!(
+        e.casos.recomendaciones(&lector).await.unwrap(),
+        std::slice::from_ref(&creada)
+    );
+    let datos = DatosRecomendacion::nuevos("Medellín", TCC, None, None, &[con(&[CREMA], VELOCES)]).unwrap();
+    let editada = e
+        .casos
+        .editar_recomendacion(&admin, creada.id, creada.version, datos, ip())
+        .await
+        .unwrap();
+    assert_eq!(editada.version, 2);
+    assert_eq!(
+        resumen_por_producto(&editada),
+        [(vec!["Crema facial"], "Veloces")]
+    );
+}
+
+#[tokio::test]
+async fn los_productos_de_una_ciudad_son_activos_y_del_catalogo_de_colombia() {
+    let e = entorno().con_productos();
+    let admin = administrador(1);
+    e.desactivar_producto(RELOJ);
+
+    let error = e
+        .casos
+        .crear_recomendacion(
+            &admin,
+            bello_con(&[
+                con(&[CREMA], ENVIA),
+                con(&[RELOJ], COORDINADORA),
+                con(&[DE_GUATEMALA], COORDINADORA),
+                con(&[DE_LA_OTRA], COORDINADORA),
+            ]),
+            ip(),
+        )
+        .await
+        .unwrap_err();
+
+    assert_eq!(
+        campos(&error),
+        [
+            (
+                "por_producto.1.productos".into(),
+                "«Reloj deportivo» está desactivado: elige otro.".into()
+            ),
+            (
+                "por_producto.2.productos".into(),
+                "«Crema facial» es de otro país: elige productos de Colombia.".into()
+            ),
+            (
+                "por_producto.3.productos".into(),
+                "Uno de los productos ya no está en el catálogo: recarga y vuelve a elegir.".into()
+            ),
+        ]
+    );
+    assert!(e.memoria.recomendaciones.lock().unwrap().is_empty());
+
+    // Uno que la ciudad ya tenía se conserva aunque se desactive; en otra ciudad no se elige.
+    let creada = e
+        .casos
+        .crear_recomendacion(&admin, bello_con(&[con(&[CREMA], ENVIA)]), ip())
+        .await
+        .unwrap();
+    e.desactivar_producto(CREMA);
+    let editada = e
+        .casos
+        .editar_recomendacion(
+            &admin,
+            creada.id,
+            creada.version,
+            bello_con(&[con(&[CREMA, SHAMPOO], ENVIA)]),
+            ip(),
+        )
+        .await
+        .unwrap();
+    let activos: Vec<bool> = editada.por_producto[0]
+        .productos
+        .iter()
+        .map(|p| p.activo)
+        .collect();
+    assert_eq!(activos, [false, true]);
+    let en_otra = DatosRecomendacion::nuevos("Cali", TCC, None, None, &[con(&[CREMA], ENVIA)]).unwrap();
+    let error = e
+        .casos
+        .crear_recomendacion(&admin, en_otra, ip())
+        .await
+        .unwrap_err();
+    assert_eq!(campos(&error)[0].0, "por_producto.0.productos");
+}
+
+#[tokio::test]
+async fn la_transportadora_de_un_producto_tambien_es_de_la_lista_de_la_empresa() {
+    let e = entorno().con_productos();
+    let admin = administrador(1);
+    e.elegir(&[TCC, ENVIA]).await;
+    e.desactivar(VELOCES);
+
+    let error = e
+        .casos
+        .crear_recomendacion(
+            &admin,
+            bello_con(&[
+                con(&[CREMA], ENVIA),
+                ProductosEscritos {
+                    alterna: Some(VELOCES),
+                    ..con(&[RELOJ], COORDINADORA)
+                },
+            ]),
+            ip(),
+        )
+        .await
+        .unwrap_err();
+    let con_error: Vec<String> = campos(&error).into_iter().map(|(campo, _)| campo).collect();
+    assert_eq!(
+        con_error,
+        ["por_producto.1.transportadora_id", "por_producto.1.alterna_id"]
+    );
+
+    // Al editar, las que la ciudad ya tenía se aceptan aunque la empresa las haya quitado de su lista.
+    let creada = e
+        .casos
+        .crear_recomendacion(&admin, bello_con(&[con(&[CREMA], ENVIA)]), ip())
+        .await
+        .unwrap();
+    e.elegir(&[TCC]).await;
+    let editada = e
+        .casos
+        .editar_recomendacion(
+            &admin,
+            creada.id,
+            creada.version,
+            bello_con(&[con(&[CREMA, RELOJ], ENVIA)]),
+            ip(),
+        )
+        .await
+        .unwrap();
+    assert!(!editada.por_producto[0].transportadora.de_la_empresa);
+}
+
+#[tokio::test]
+async fn quien_edita_envios_elige_entre_los_productos_activos_de_colombia() {
+    let e = entorno().con_productos();
+    e.desactivar_producto(RELOJ);
+    let sin_permiso = confirmador([Permiso::GestionarPedidos, Permiso::GestionarProductos]);
+    assert!(matches!(
+        e.casos.productos_para_elegir(&sin_permiso).await,
+        Err(ErrorEnvios::SinPermiso)
+    ));
+
+    let editor = confirmador([Permiso::EditarEnvios]);
+    let lista = e.casos.productos_para_elegir(&editor).await.unwrap();
+
+    let ids: Vec<i64> = lista.iter().map(|p| p.id).collect();
+    assert_eq!(ids, [CREMA, SHAMPOO], "por nombre, sin el de Guatemala");
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -1601,7 +1927,8 @@ async fn los_formularios_solo_eligen_transportadoras_de_la_lista() {
     assert!(leida.alterna.as_ref().unwrap().de_la_empresa);
     let oficina_leida = e.casos.oficinas(&admin, false).await.unwrap().remove(0);
     assert!(!oficina_leida.transportadora.as_ref().unwrap().de_la_empresa);
-    let datos = DatosRecomendacion::nuevos("Bello", VELOCES, Some(TCC), Some("Solo contraentrega")).unwrap();
+    let datos =
+        DatosRecomendacion::nuevos("Bello", VELOCES, Some(TCC), Some("Solo contraentrega"), &[]).unwrap();
     let editada = e
         .casos
         .editar_recomendacion(&admin, creada.id, creada.version, datos, ip())
@@ -1973,21 +2300,44 @@ fn la_ciudad_escrita_de_un_alias_se_valida() {
 // Usos de las oficinas y propuestas (ENV-09)
 // ---------------------------------------------------------------------------------------------------
 
+/// Pedidos con esa dirección en Medellín (municipio 1), llevados por Interrapidísimo.
+fn en_medellin(direccion: &str, pedidos: u32) -> DireccionDePedidos {
+    DireccionDePedidos {
+        direccion: direccion.into(),
+        departamento: "ANTIOQUIA".into(),
+        ciudad: "MEDELLIN".into(),
+        municipio: Some(1),
+        transportadora: Some(INTERRAPIDISIMO),
+        pedidos,
+        ultimo: "2026-12-10T15:00:00Z".parse().unwrap(),
+    }
+}
+
 impl Entorno {
-    /// Pedidos de la empresa con esa dirección en Medellín (municipio 1), llevados por Interrapidísimo.
+    /// Pedidos de la empresa con esa dirección en Medellín, llevados por Interrapidísimo.
     fn pedidos_con(&self, empresa: i64, direccion: &str, pedidos: u32) {
-        self.memoria.direcciones.lock().unwrap().push((
-            IdEmpresa::nuevo(empresa),
-            DireccionDePedidos {
-                direccion: direccion.into(),
-                departamento: "ANTIOQUIA".into(),
-                ciudad: "MEDELLIN".into(),
-                municipio: Some(1),
-                transportadora: Some(INTERRAPIDISIMO),
-                pedidos,
-                ultimo: "2026-12-10T15:00:00Z".parse().unwrap(),
-            },
-        ));
+        self.pedidos_de(empresa, en_medellin(direccion, pedidos));
+    }
+
+    fn pedidos_de(&self, empresa: i64, direccion: DireccionDePedidos) {
+        self.memoria
+            .direcciones
+            .lock()
+            .unwrap()
+            .push((IdEmpresa::nuevo(empresa), direccion));
+    }
+
+    /// Los IDs de las propuestas a la vista con esas direcciones, en ese orden.
+    async fn propuestas_con(&self, direcciones: &[&str]) -> Vec<i64> {
+        let lista = self
+            .casos
+            .propuestas_de_oficinas(&administrador(1))
+            .await
+            .unwrap();
+        direcciones
+            .iter()
+            .map(|d| lista.iter().find(|p| p.direccion == *d).unwrap().id)
+            .collect()
     }
 
     async fn revisar(&self) -> RevisionDeOficinas {
@@ -2078,6 +2428,10 @@ async fn las_propuestas_son_de_quien_edita_envios() {
         e.casos.descartar_propuesta(&sin_permiso, 1, ip()).await,
         Err(ErrorEnvios::SinPermiso)
     ));
+    assert!(matches!(
+        e.casos.agregar_propuestas(&sin_permiso, &[1], ip()).await,
+        Err(ErrorEnvios::SinPermiso)
+    ));
     let editor = confirmador([Permiso::EditarEnvios]);
     e.pedidos_con(1, NUEVA, 2);
     assert_eq!(e.casos.revisar_oficinas(&editor).await.unwrap().propuestas, 1);
@@ -2146,4 +2500,157 @@ async fn la_oficina_agregada_con_la_direccion_de_una_propuesta_se_queda_con_sus_
         .await
         .unwrap();
     assert_eq!(editada.usos, 3);
+}
+
+#[tokio::test]
+async fn agregar_todas_las_propuestas_crea_sus_oficinas_con_sus_pedidos() {
+    let e = entorno();
+    let admin = administrador(1);
+    const DE_BELLO: &str = "RECLAMA EN OFICINA - AGE/BELLO/ANT/COL/CL 50 40 10";
+    const CON_BARRIO: &str = "RECLAMA EN OFICINA - AGE/MEDELLIN/ANT/COL/KR 43A 1 50 El Poblado";
+    const DESCARTADA: &str = "RECLAMA EN OFICINA - Calle 99 # 9-99, la casa de Ana";
+    const SIN_VER: &str = "RECLAMA EN OFICINA - Carrera 70 # 1-1";
+    // La misma dirección con el barrio llega en más pedidos que sola: igual queda en la oficina de la corta.
+    e.pedidos_con(1, NUEVA, 2);
+    e.pedidos_con(1, CON_BARRIO, 5);
+    // La lleva una que la empresa quitó de su lista: la oficina queda sin transportadora.
+    e.pedidos_de(
+        1,
+        DireccionDePedidos {
+            ciudad: "BELLO".into(),
+            municipio: Some(2),
+            transportadora: Some(VELOCES),
+            ..en_medellin(DE_BELLO, 4)
+        },
+    );
+    e.pedidos_con(1, DESCARTADA, 3);
+    e.pedidos_con(1, SIN_VER, 2);
+    e.pedidos_con(2, NUEVA, 2);
+    e.elegir(&[TCC, INTERRAPIDISIMO]).await;
+    e.revisar().await;
+    e.casos.revisar_oficinas(&administrador(2)).await.unwrap();
+    let todas = e.propuestas_con(&[NUEVA, CON_BARRIO, DE_BELLO, DESCARTADA]).await;
+    e.casos.descartar_propuesta(&admin, todas[3], ip()).await.unwrap();
+    let (avisos, auditadas) = (e.notificaciones.temas().len(), e.auditoria.acciones().len());
+
+    let resultado = e.casos.agregar_propuestas(&admin, &todas, ip()).await.unwrap();
+
+    assert_eq!(
+        resultado,
+        PropuestasAgregadas {
+            agregadas: 2,
+            unidas: 1,
+            ya_no_estaban: 1,
+            omitidas: Vec::new(),
+        }
+    );
+    let mut oficinas = e.casos.oficinas(&admin, true).await.unwrap();
+    oficinas.sort_by_key(|o| o.direccion.clone());
+    let resumen: Vec<(&str, &str, &str, Option<&str>, u32)> = oficinas
+        .iter()
+        .map(|o| {
+            (
+                o.departamento.as_str(),
+                o.ciudad.as_str(),
+                o.direccion.as_str(),
+                o.transportadora.as_ref().map(|t| t.nombre.as_str()),
+                o.usos,
+            )
+        })
+        .collect();
+    assert_eq!(
+        resumen,
+        [
+            ("Antioquia", "Bello", DE_BELLO, None, 4),
+            ("Antioquia", "Medellín", NUEVA, Some("Interrapidísimo"), 7),
+        ],
+        "con el municipio reconocido, no como lo escribe Dropi"
+    );
+    assert!(oficinas.iter().all(|o| o.activa && o.municipio.is_some()));
+    // Cada oficina queda en la auditoría y las pantallas recargan una sola vez.
+    assert_eq!(
+        &e.auditoria.acciones()[auditadas..],
+        ["oficina.creada", "oficina.creada"]
+    );
+    assert_eq!(e.notificaciones.temas().len(), avisos + 1);
+    // La que no estaba entre las pedidas sigue propuesta, y las de otra empresa no cambian.
+    let quedan = e.casos.propuestas_de_oficinas(&admin).await.unwrap();
+    assert_eq!(quedan.len(), 1);
+    assert_eq!(quedan[0].direccion, SIN_VER);
+    assert_eq!(
+        e.casos
+            .propuestas_de_oficinas(&administrador(2))
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    // Al revisar otra vez, los pedidos siguen en sus oficinas.
+    let revision = e.revisar().await;
+    assert_eq!((revision.en_la_lista, revision.propuestas), (11, 1));
+}
+
+#[tokio::test]
+async fn una_propuesta_que_no_cabe_en_una_oficina_se_omite_con_el_motivo() {
+    let e = entorno();
+    let admin = administrador(1);
+    let larga = format!("RECLAMA EN OFICINA - Calle 5 # 4-10 {}", "x".repeat(250));
+    // Una ciudad que no es un municipio: queda como la escribe Dropi.
+    e.pedidos_de(
+        1,
+        DireccionDePedidos {
+            departamento: "BOLIVAR".into(),
+            ciudad: "BAYUNCA".into(),
+            municipio: None,
+            transportadora: None,
+            ..en_medellin(NUEVA, 2)
+        },
+    );
+    e.pedidos_con(1, &larga, 3);
+    e.revisar().await;
+    let ids = e.propuestas_con(&[NUEVA, &larga]).await;
+
+    let resultado = e.casos.agregar_propuestas(&admin, &ids, ip()).await.unwrap();
+
+    assert_eq!(resultado.agregadas, 1);
+    assert_eq!(
+        resultado.omitidas,
+        [PropuestaOmitida {
+            ciudad: "MEDELLIN".into(),
+            direccion: larga,
+            motivo: "Escribe la dirección de la oficina (de 5 a 250 caracteres).".into(),
+        }]
+    );
+    let oficinas = e.casos.oficinas(&admin, true).await.unwrap();
+    assert_eq!(
+        (oficinas[0].departamento.as_str(), oficinas[0].ciudad.as_str()),
+        ("BOLIVAR", "BAYUNCA")
+    );
+    assert_eq!(oficinas[0].municipio, None);
+    assert_eq!(e.casos.propuestas_de_oficinas(&admin).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn agregar_propuestas_pide_de_una_a_quinientas() {
+    let e = entorno();
+    let admin = administrador(1);
+    let muchas: Vec<i64> = (1..=501).collect();
+    for ids in [&[][..], &muchas] {
+        let error = e.casos.agregar_propuestas(&admin, ids, ip()).await.unwrap_err();
+        assert_eq!(
+            campos(&error),
+            [(
+                "propuestas".into(),
+                "Agrega de 1 a 500 propuestas a la vez.".into()
+            )]
+        );
+    }
+    // Las que ya no están no son un error: no hay nada que guardar ni que avisar.
+    let resultado = e
+        .casos
+        .agregar_propuestas(&admin, &[7, 7, 8], ip())
+        .await
+        .unwrap();
+    assert_eq!((resultado.agregadas, resultado.ya_no_estaban), (0, 2));
+    assert!(e.notificaciones.temas().is_empty());
 }

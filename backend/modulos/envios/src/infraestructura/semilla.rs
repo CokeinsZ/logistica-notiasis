@@ -173,7 +173,7 @@ mod pruebas {
         assert!(!lista.is_empty());
         for r in &lista {
             let alterna = r.alterna.as_ref().map(|_| 2);
-            let datos = DatosRecomendacion::nuevos(&r.ciudad, 1, alterna, r.nota.as_deref());
+            let datos = DatosRecomendacion::nuevos(&r.ciudad, 1, alterna, r.nota.as_deref(), &[]);
             assert!(datos.is_ok(), "{r:?}: {datos:?}");
             assert_ne!(r.alterna.as_ref(), Some(&r.transportadora), "{r:?}");
         }

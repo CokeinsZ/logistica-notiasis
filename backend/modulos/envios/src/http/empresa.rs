@@ -11,9 +11,14 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 use super::{Estado, MunicipioRespuesta, TransportadoraElegida, datos_invalidos};
-use crate::aplicacion::puertos::{Oficina, PropuestaDeOficina, Recomendacion, TransportadoraDeEmpresa};
-use crate::aplicacion::{RevisionDeOficinas, TransportadorasConVersion};
-use crate::dominio::{DatosOficina, DatosRecomendacion, DatosTransportadorasDeEmpresa};
+use crate::aplicacion::puertos::{
+    Oficina, ProductoResumen, PropuestaDeOficina, Recomendacion, RecomendacionDeProductos,
+    TransportadoraDeEmpresa,
+};
+use crate::aplicacion::{
+    PropuestaOmitida, PropuestasAgregadas, RevisionDeOficinas, TransportadorasConVersion,
+};
+use crate::dominio::{DatosOficina, DatosRecomendacion, DatosTransportadorasDeEmpresa, ProductosEscritos};
 
 /// Una transportadora con que trabaja la empresa.
 #[derive(Serialize, ToSchema)]
@@ -111,7 +116,48 @@ pub(crate) async fn guardar_transportadoras_de_la_empresa(
     Ok(Json(guardada.into()))
 }
 
-/// La transportadora recomendada para una ciudad.
+/// Un producto del catálogo de la empresa, elegido (o para elegir) en una ciudad.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ProductoDeCiudadRespuesta {
+    id: i64,
+    #[schema(example = "Crema facial nocturna")]
+    nombre: String,
+    /// `false` si se desactivó después de elegirlo: se conserva en la ciudad, pero no se elige en otras.
+    activo: bool,
+}
+
+impl From<ProductoResumen> for ProductoDeCiudadRespuesta {
+    fn from(p: ProductoResumen) -> Self {
+        Self {
+            id: p.id,
+            nombre: p.nombre,
+            activo: p.activo,
+        }
+    }
+}
+
+/// La transportadora de unos productos en una ciudad, en vez de la de los demás.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct RecomendacionDeProductosRespuesta {
+    /// Por nombre.
+    productos: Vec<ProductoDeCiudadRespuesta>,
+    transportadora: TransportadoraElegida,
+    alterna: Option<TransportadoraElegida>,
+    nota: Option<String>,
+}
+
+impl From<RecomendacionDeProductos> for RecomendacionDeProductosRespuesta {
+    fn from(r: RecomendacionDeProductos) -> Self {
+        Self {
+            productos: r.productos.into_iter().map(Into::into).collect(),
+            transportadora: r.transportadora.into(),
+            alterna: r.alterna.map(Into::into),
+            nota: r.nota,
+        }
+    }
+}
+
+/// La transportadora recomendada para una ciudad, y la de los productos que van con otra.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct RecomendacionRespuesta {
     id: i64,
@@ -120,9 +166,12 @@ pub(crate) struct RecomendacionRespuesta {
     ciudad: String,
     /// El municipio que se reconoció (`null` si no se reconoció: un corregimiento, una errata…).
     municipio: Option<MunicipioRespuesta>,
+    /// La de todos los productos, menos los de `por_producto`.
     transportadora: TransportadoraElegida,
     alterna: Option<TransportadoraElegida>,
     nota: Option<String>,
+    /// Los productos que van con otra en esta ciudad, juntos los que van igual. Un producto está una sola vez.
+    por_producto: Vec<RecomendacionDeProductosRespuesta>,
     version: i32,
 }
 
@@ -135,27 +184,54 @@ impl From<Recomendacion> for RecomendacionRespuesta {
             transportadora: r.transportadora.into(),
             alterna: r.alterna.map(Into::into),
             nota: r.nota,
+            por_producto: r.por_producto.into_iter().map(Into::into).collect(),
             version: r.version,
         }
     }
+}
+
+/// La transportadora de unos productos en la ciudad, en vez de la de los demás.
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct RecomendacionDeProductosPeticion {
+    /// Los IDs de los productos del catálogo (al menos uno; un producto, una sola vez en la ciudad).
+    productos: Vec<i64>,
+    transportadora_id: i16,
+    alterna_id: Option<i16>,
+    nota: Option<String>,
 }
 
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct RecomendacionPeticion {
     #[schema(example = "Bello")]
     ciudad: String,
+    /// La de todos los productos, menos los de `por_producto`.
     transportadora_id: i16,
     alterna_id: Option<i16>,
     nota: Option<String>,
+    /// Los productos que van con otra transportadora en esta ciudad (hasta 300). Si no viene, todos van con la de
+    /// la ciudad. Los errores de una llegan en `por_producto.{lugar}.{campo}`, contando desde 0.
+    #[serde(default)]
+    por_producto: Vec<RecomendacionDeProductosPeticion>,
 }
 
 impl RecomendacionPeticion {
     fn datos(&self) -> Result<DatosRecomendacion, ErrorHttp> {
+        let por_producto: Vec<ProductosEscritos<'_>> = self
+            .por_producto
+            .iter()
+            .map(|p| ProductosEscritos {
+                productos: &p.productos,
+                transportadora: p.transportadora_id,
+                alterna: p.alterna_id,
+                nota: p.nota.as_deref(),
+            })
+            .collect();
         DatosRecomendacion::nuevos(
             &self.ciudad,
             self.transportadora_id,
             self.alterna_id,
             self.nota.as_deref(),
+            &por_producto,
         )
         .map_err(datos_invalidos)
     }
@@ -169,7 +245,21 @@ pub(crate) struct EdicionRecomendacionPeticion {
     recomendacion: RecomendacionPeticion,
 }
 
-/// Las recomendaciones de la empresa, por ciudad (ENV-01, cualquier miembro).
+/// Los productos que se pueden elegir en una ciudad (los activos del catálogo en Colombia), por nombre (ENV-02,
+/// `editar_envios`).
+#[utoipa::path(get, path = "/envios/productos", tag = "envios",
+    responses((status = 200, description = "Correcto", body = [ProductoDeCiudadRespuesta]),
+              (status = 403, description = "Sin `editar_envios` (sin_permiso)", content_type = "application/problem+json")))]
+pub(crate) async fn productos_para_elegir(
+    State(casos): State<Estado>,
+    ConEmpresa(actor): ConEmpresa,
+) -> Result<Json<Vec<ProductoDeCiudadRespuesta>>, ErrorHttp> {
+    let lista = casos.productos_para_elegir(&actor).await?;
+    Ok(Json(lista.into_iter().map(Into::into).collect()))
+}
+
+/// Las recomendaciones de la empresa, por ciudad, con los productos que van con otra transportadora en cada una
+/// (ENV-01, cualquier miembro).
 #[utoipa::path(get, path = "/envios/recomendaciones", tag = "envios",
     responses((status = 200, description = "Correcto", body = [RecomendacionRespuesta])))]
 pub(crate) async fn recomendaciones(
@@ -180,7 +270,7 @@ pub(crate) async fn recomendaciones(
     Ok(Json(lista.into_iter().map(Into::into).collect()))
 }
 
-/// Agregar la recomendación de una ciudad (ENV-02, `editar_envios`).
+/// Agregar la recomendación de una ciudad, con los productos que van con otra allí (ENV-02, `editar_envios`).
 #[utoipa::path(post, path = "/envios/recomendaciones", tag = "envios", request_body = RecomendacionPeticion,
     responses((status = 201, description = "Creada", body = RecomendacionRespuesta),
               (status = 403, description = "Sin `editar_envios` (sin_permiso)", content_type = "application/problem+json"),
@@ -196,7 +286,8 @@ pub(crate) async fn crear_recomendacion(
     Ok((StatusCode::CREATED, Json(creada.into())))
 }
 
-/// Editar una recomendación (ENV-02, `editar_envios`).
+/// Editar una recomendación, con sus productos: los que no vienen vuelven a ir con la de la ciudad (ENV-02,
+/// `editar_envios`).
 #[utoipa::path(put, path = "/envios/recomendaciones/{id}", tag = "envios", params(("id" = i64, Path)),
     request_body = EdicionRecomendacionPeticion,
     responses((status = 200, description = "Correcto", body = RecomendacionRespuesta),
@@ -452,6 +543,76 @@ pub(crate) async fn revisar_propuestas(
 ) -> Result<Json<RevisionRespuesta>, ErrorHttp> {
     let revision = casos.revisar_oficinas(&actor).await?;
     Ok(Json(revision.into()))
+}
+
+/// Las propuestas que se agregan (las que la persona vio en la lista).
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct AgregarPropuestasPeticion {
+    /// Los IDs, de 1 a 500.
+    propuestas: Vec<i64>,
+}
+
+/// Una propuesta que no se agregó.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct PropuestaOmitidaRespuesta {
+    #[schema(example = "YARUMAL")]
+    ciudad: String,
+    direccion: String,
+    /// Por qué, para mostrarlo tal cual.
+    motivo: String,
+}
+
+impl From<PropuestaOmitida> for PropuestaOmitidaRespuesta {
+    fn from(p: PropuestaOmitida) -> Self {
+        Self {
+            ciudad: p.ciudad,
+            direccion: p.direccion,
+            motivo: p.motivo,
+        }
+    }
+}
+
+/// ENV-09 · Lo que pasó al agregar varias propuestas. Entre todas suman las que se pidieron.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct PropuestasAgregadasRespuesta {
+    /// Las oficinas nuevas.
+    agregadas: usize,
+    /// Las que eran la dirección de otra de esas oficinas (con algo más al final, o en la misma ciudad escrita
+    /// distinto): quedaron en ella, con sus pedidos.
+    unidas: usize,
+    /// Las que ya no estaban: alguien las agregó o las descartó mientras tanto.
+    ya_no_estaban: usize,
+    omitidas: Vec<PropuestaOmitidaRespuesta>,
+}
+
+impl From<PropuestasAgregadas> for PropuestasAgregadasRespuesta {
+    fn from(a: PropuestasAgregadas) -> Self {
+        Self {
+            agregadas: a.agregadas,
+            unidas: a.unidas,
+            ya_no_estaban: a.ya_no_estaban,
+            omitidas: a.omitidas.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+/// Agregar de una vez varias propuestas como oficinas (ENV-09, `editar_envios`): cada una con su dirección, su
+/// ciudad y la transportadora que más la llevó, si está activa y en la lista de la empresa. Se queda con los pedidos
+/// de su dirección.
+#[utoipa::path(post, path = "/envios/oficinas/propuestas/agregar", tag = "envios",
+    request_body = AgregarPropuestasPeticion,
+    responses((status = 200, description = "Las que se pudieron agregar, y las que no con su motivo", body = PropuestasAgregadasRespuesta),
+              (status = 403, description = "Sin `editar_envios` (sin_permiso)", content_type = "application/problem+json"),
+              (status = 409, description = "Otra persona agregó una a la vez (oficina_repetida): no se guardó nada", content_type = "application/problem+json"),
+              (status = 422, description = "Ninguna o más de 500 (datos_invalidos)", content_type = "application/problem+json")))]
+pub(crate) async fn agregar_propuestas(
+    State(casos): State<Estado>,
+    ConEmpresa(actor): ConEmpresa,
+    acceso: ContextoDeAcceso,
+    CuerpoJson(p): CuerpoJson<AgregarPropuestasPeticion>,
+) -> Result<Json<PropuestasAgregadasRespuesta>, ErrorHttp> {
+    let agregadas = casos.agregar_propuestas(&actor, &p.propuestas, acceso.ip).await?;
+    Ok(Json(agregadas.into()))
 }
 
 /// Descartar una propuesta: no se vuelve a proponer mientras algún pedido guardado tenga esa dirección (ENV-09,

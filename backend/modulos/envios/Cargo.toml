@@ -1,6 +1,6 @@
 [package]
 name = "envios"
-description = "Transportadoras y municipios compartidos por país; recomendación por ciudad y oficinas de cada empresa."
+description = "Transportadoras y municipios compartidos por país; recomendación por ciudad y producto y oficinas de cada empresa."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -16,6 +16,7 @@ jiff-sqlx.workspace = true
 notificaciones.workspace = true
 nucleo.workspace = true
 plataforma.workspace = true
+productos.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true

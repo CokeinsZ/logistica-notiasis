@@ -1,6 +1,7 @@
 //! Fachada del módulo para otros módulos y la raíz de composición: lo único que pueden usar de
 //! `productos`. `pedidos` reconoce aquí los productos de cada línea (PED-08); `gestion` lee los precios del
-//! día de cada pedido (alerta de precio, GES-13) y la ficha de los productos de un pedido.
+//! día de cada pedido (alerta de precio, GES-13) y la ficha de los productos de un pedido; `envios` elige y nombra
+//! los que van con otra transportadora en una ciudad (ENV-02).
 
 use std::collections::HashMap;
 
@@ -30,6 +31,25 @@ pub async fn nombres(
     ids: &[i64],
 ) -> Result<HashMap<i64, String>, ErrorPersistencia> {
     crate::infraestructura::postgres::nombres(c, empresa, ids).await
+}
+
+/// Un producto del catálogo, para elegirlo o nombrarlo en otro módulo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProductoDelCatalogo {
+    pub id: i64,
+    /// Código del país (`CO`, `GT`…).
+    pub pais: String,
+    pub nombre: String,
+    /// `false` si está desactivado: se nombra, pero no se elige en registros nuevos.
+    pub activo: bool,
+}
+
+/// Todos los productos de la empresa (también los desactivados), por nombre.
+pub async fn catalogo(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+) -> Result<Vec<ProductoDelCatalogo>, ErrorPersistencia> {
+    crate::infraestructura::postgres::catalogo(c, empresa).await
 }
 
 /// GES-13 · El precio de cada (producto, cantidad) vigente un día, en el mismo orden. `None` si no tiene.

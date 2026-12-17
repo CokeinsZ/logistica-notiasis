@@ -7,18 +7,27 @@
 //!   mientras algún pedido guardado tenga esa dirección.
 //! - Una oficina que se agrega (o se edita) con la dirección de una propuesta se queda con ella: la propuesta se
 //!   borra y sus pedidos pasan a ser usos de la oficina.
+//! - Se agregan de una en una, con el formulario de la oficina, o varias a la vez tal como están propuestas
+//!   ([`CasosDeUso::agregar_propuestas`]).
 
+use std::collections::HashSet;
 use std::net::IpAddr;
 
 use auditoria::api::EntradaAuditoria;
 use contratos::acceso::ActorDeEmpresa;
 use notificaciones::api::{Evento, Eventos};
-use nucleo::{ErrorPersistencia, IdEmpresa};
+use nucleo::{ErrorDeCampo, ErrorPersistencia, IdEmpresa};
 use serde_json::{Value, json};
 
-use super::puertos::{DireccionesDePedidos, Oficina, PropuestaDeOficina, UsosDeOficinas};
+use super::puertos::{DireccionesDePedidos, PropuestaDeOficina, UsosDeOficinas};
 use super::{CasosDeUso, ErrorEnvios, MODULO, TEMA};
-use crate::dominio::{Guardada, Lugar, OficinaParaContar, absorbe, contar, frases_de_reclamo, renovar};
+use crate::dominio::{
+    DatosOficina, Guardada, Lugar, OficinaParaContar, Pais, absorbe, contar, cuerpo, frases_de_reclamo,
+    renovar,
+};
+
+/// Cuántas propuestas se agregan de una vez.
+pub(crate) const MAXIMO_POR_LOTE: usize = 500;
 
 /// Lo que dejó una revisión de las oficinas de una empresa.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -31,6 +40,26 @@ pub struct RevisionDeOficinas {
     pub propuestas: u32,
     /// Si cambió algún uso o alguna propuesta (entonces las pantallas abiertas de la empresa recargan).
     pub hubo_cambios: bool,
+}
+
+/// Una propuesta que no se agregó, y por qué.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PropuestaOmitida {
+    pub(crate) ciudad: String,
+    pub(crate) direccion: String,
+    pub(crate) motivo: String,
+}
+
+/// Lo que pasó al agregar varias propuestas. Entre las cuatro suman las que se pidieron.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct PropuestasAgregadas {
+    /// Las oficinas nuevas.
+    pub(crate) agregadas: usize,
+    /// Las que eran la dirección de otra de esas oficinas: quedaron en ella, con sus pedidos.
+    pub(crate) unidas: usize,
+    /// Las que ya no estaban: alguien las agregó o las descartó mientras tanto.
+    pub(crate) ya_no_estaban: usize,
+    pub(crate) omitidas: Vec<PropuestaOmitida>,
 }
 
 /// ENV-09 · Cuenta los usos de las oficinas de la empresa y renueva sus propuestas, en la transacción del llamador.
@@ -77,6 +106,30 @@ pub(crate) async fn revisar<C: Send>(
         en_la_lista: conteo.en_la_lista,
         propuestas: renovacion.a_la_vista,
         hubo_cambios: cambios > 0,
+    })
+}
+
+/// La oficina de una propuesta, como la llena el formulario: con su dirección tal como llega en los pedidos, en el
+/// municipio reconocido o, si no, donde dice Dropi. Si no cabe en una oficina, por qué.
+fn oficina_propuesta(p: &PropuestaDeOficina, transportadora: Option<i16>) -> Result<DatosOficina, String> {
+    let (departamento, ciudad) = p.municipio.as_ref().map_or_else(
+        || (p.departamento.as_str(), p.ciudad.as_str()),
+        |m| (m.departamento.as_str(), m.nombre.as_str()),
+    );
+    DatosOficina::nuevos(
+        Some(departamento),
+        ciudad,
+        &p.direccion,
+        transportadora,
+        None,
+        true,
+    )
+    .map_err(|errores| {
+        errores
+            .into_iter()
+            .map(|e| e.mensaje)
+            .collect::<Vec<_>>()
+            .join(" ")
     })
 }
 
@@ -132,6 +185,90 @@ impl<C: Send> CasosDeUso<C> {
         Ok(revision)
     }
 
+    /// ENV-09 · Agrega de una vez las propuestas `ids` (las que la persona vio) como oficinas, cada una con su
+    /// dirección, su ciudad y la transportadora que más la llevó, si se puede elegir (activa y de la lista de la
+    /// empresa). Cada oficina se queda con los pedidos de su dirección. La que no cabe en una oficina se omite con el
+    /// motivo; las demás se crean en una sola transacción, cada una con su auditoría, y las pantallas recargan una
+    /// sola vez.
+    pub(crate) async fn agregar_propuestas(
+        &self,
+        actor: &ActorDeEmpresa,
+        ids: &[i64],
+        ip: IpAddr,
+    ) -> Result<PropuestasAgregadas, ErrorEnvios> {
+        Self::exigir_edicion(actor)?;
+        let pedidas: HashSet<i64> = ids.iter().copied().collect();
+        if pedidas.is_empty() || pedidas.len() > MAXIMO_POR_LOTE {
+            return Err(ErrorEnvios::de_campo(ErrorDeCampo::nuevo(
+                "propuestas",
+                format!("Agrega de 1 a {MAXIMO_POR_LOTE} propuestas a la vez."),
+            )));
+        }
+        let pais = Pais::inicial();
+        let mut c = self.transacciones.iniciar(actor.alcance()).await?;
+        let mut quedan = self.usos.propuestas(&mut c, actor.empresa).await?;
+        let mut elegidas: Vec<PropuestaDeOficina> = quedan
+            .iter()
+            .filter(|p| !p.descartada && pedidas.contains(&p.id))
+            .cloned()
+            .collect();
+        // Primero las direcciones más cortas: la misma con algo más al final (el barrio que Dropi agrega) queda en
+        // su oficina en vez de ser otra. Entre iguales, la de más pedidos (como vienen).
+        elegidas.sort_by_key(|p| cuerpo(&p.direccion).chars().count());
+        let se_eligen: HashSet<i16> = self
+            .empresas
+            .transportadoras_de_la_empresa(&mut c, actor.empresa)
+            .await?
+            .into_iter()
+            .filter(|t| t.activa && t.pais == pais.codigo())
+            .map(|t| t.id)
+            .collect();
+        let mut resultado = PropuestasAgregadas {
+            ya_no_estaban: pedidas.len() - elegidas.len(),
+            ..PropuestasAgregadas::default()
+        };
+        for p in elegidas {
+            if !quedan.iter().any(|q| q.id == p.id) {
+                resultado.unidas += 1;
+                continue;
+            }
+            let transportadora = p
+                .transportadora
+                .as_ref()
+                .map(|t| t.id)
+                .filter(|id| se_eligen.contains(id));
+            let datos = match oficina_propuesta(&p, transportadora) {
+                Ok(datos) => datos,
+                Err(motivo) => {
+                    resultado.omitidas.push(PropuestaOmitida {
+                        ciudad: p.ciudad,
+                        direccion: p.direccion,
+                        motivo,
+                    });
+                    continue;
+                }
+            };
+            let municipio = match &p.municipio {
+                Some(m) => Some(m.id),
+                None => {
+                    self.catalogo
+                        .resolver_municipio(&mut c, &pais, &datos.departamento, &datos.ciudad)
+                        .await?
+                }
+            };
+            let (_, suyas) = self
+                .registrar_oficina(&mut c, actor, &datos, municipio, &quedan, ip)
+                .await?;
+            quedan.retain(|q| !suyas.contains(&q.id));
+            resultado.agregadas += 1;
+        }
+        if resultado.agregadas > 0 {
+            self.avisar_cambio(&mut c, Some(actor.empresa)).await?;
+        }
+        self.transacciones.confirmar(c).await?;
+        Ok(resultado)
+    }
+
     /// ENV-09 · Descarta una propuesta: no se vuelve a proponer mientras algún pedido tenga esa dirección.
     pub(crate) async fn descartar_propuesta(
         &self,
@@ -166,35 +303,26 @@ impl<C: Send> CasosDeUso<C> {
         Ok(())
     }
 
-    /// Una oficina recién agregada o editada se queda con las propuestas de su dirección (también las
-    /// descartadas): se borran y sus pedidos pasan a ser usos suyos. Devuelve cuántas eran.
+    /// Una oficina recién agregada o editada se queda con las `propuestas` de su dirección (también las
+    /// descartadas): se borran y sus pedidos pasan a ser usos suyos. Devuelve cuáles eran.
     pub(super) async fn absorber_propuestas(
         &self,
         c: &mut C,
         empresa: IdEmpresa,
-        oficina: &Oficina,
-    ) -> Result<usize, ErrorEnvios> {
-        let la_oficina = OficinaParaContar {
-            id: oficina.id,
-            municipio: oficina.municipio.as_ref().map(|m| m.id),
-            departamento: oficina.departamento.clone(),
-            ciudad: oficina.ciudad.clone(),
-            direccion: oficina.direccion.clone(),
-        };
-        let suyas: Vec<PropuestaDeOficina> = self
-            .usos
-            .propuestas(c, empresa)
-            .await?
-            .into_iter()
-            .filter(|p| absorbe(&la_oficina, &lugar_de(p), &p.direccion))
+        oficina: &OficinaParaContar,
+        propuestas: &[PropuestaDeOficina],
+    ) -> Result<Vec<i64>, ErrorEnvios> {
+        let suyas: Vec<&PropuestaDeOficina> = propuestas
+            .iter()
+            .filter(|p| absorbe(oficina, &lugar_de(p), &p.direccion))
             .collect();
         if suyas.is_empty() {
-            return Ok(0);
+            return Ok(Vec::new());
         }
         let ids: Vec<i64> = suyas.iter().map(|p| p.id).collect();
         self.usos.borrar_propuestas(c, empresa, &ids).await?;
         let pedidos = suyas.iter().map(|p| p.pedidos).sum();
         self.usos.sumar_usos(c, empresa, oficina.id, pedidos).await?;
-        Ok(suyas.len())
+        Ok(ids)
     }
 }

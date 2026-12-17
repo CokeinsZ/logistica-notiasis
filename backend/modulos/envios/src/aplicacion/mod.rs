@@ -27,8 +27,10 @@ use nucleo::{ErrorDeCampo, IdEmpresa, Transacciones};
 pub(crate) use self::errores::ErrorEnvios;
 pub(crate) use self::plataforma::CiudadEscrita;
 pub use self::propuestas::RevisionDeOficinas;
-pub(crate) use self::propuestas::revisar;
-use self::puertos::{CatalogoCompartido, DireccionesDePedidos, EnviosDeEmpresa, UsosDeOficinas};
+pub(crate) use self::propuestas::{PropuestaOmitida, PropuestasAgregadas, revisar};
+use self::puertos::{
+    CatalogoCompartido, CatalogoDeProductos, DireccionesDePedidos, EnviosDeEmpresa, UsosDeOficinas,
+};
 pub(crate) use self::transportadoras_de_empresa::TransportadorasConVersion;
 use crate::dominio::{IdTransportadora, Pais};
 
@@ -43,6 +45,7 @@ pub(crate) struct CasosDeUso<C: Send> {
     pub(crate) transacciones: Arc<dyn Transacciones<C>>,
     pub(crate) catalogo: Arc<dyn CatalogoCompartido<C>>,
     pub(crate) empresas: Arc<dyn EnviosDeEmpresa<C>>,
+    pub(crate) productos: Arc<dyn CatalogoDeProductos<C>>,
     pub(crate) usos: Arc<dyn UsosDeOficinas<C>>,
     pub(crate) direcciones: Arc<dyn DireccionesDePedidos<C>>,
     pub(crate) auditoria: Arc<dyn Auditar<C>>,
@@ -57,8 +60,17 @@ impl<C: Send> fmt::Debug for CasosDeUso<C> {
 
 /// Una transportadora elegida en un formulario, con el campo donde se eligió.
 struct Elegida {
-    campo: &'static str,
+    campo: String,
     id: IdTransportadora,
+}
+
+impl Elegida {
+    fn nueva(campo: impl Into<String>, id: IdTransportadora) -> Self {
+        Self {
+            campo: campo.into(),
+            id,
+        }
+    }
 }
 
 /// El país pedido o, si no se pidió, el de las empresas mientras no se elige por cuenta de Dropi
@@ -110,16 +122,16 @@ impl<C: Send> CasosDeUso<C> {
             .iter()
             .filter_map(|elegida| match catalogo.iter().find(|t| t.id == elegida.id) {
                 None => Some(ErrorDeCampo::nuevo(
-                    elegida.campo,
+                    &elegida.campo,
                     "Esa transportadora no existe.",
                 )),
                 Some(t) if ya_tenia.contains(&t.id) => None,
                 Some(t) if !t.activa => Some(ErrorDeCampo::nuevo(
-                    elegida.campo,
+                    &elegida.campo,
                     "Esa transportadora está desactivada. Elige otra.",
                 )),
                 Some(t) if !de_la_empresa.iter().any(|d| d.id == t.id.valor()) => Some(ErrorDeCampo::nuevo(
-                    elegida.campo,
+                    &elegida.campo,
                     "Esa transportadora no está en la lista de la empresa. Agrégala primero en «Transportadoras de la empresa».",
                 )),
                 Some(_) => None,

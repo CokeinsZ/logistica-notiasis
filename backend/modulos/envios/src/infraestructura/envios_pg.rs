@@ -1,18 +1,23 @@
 //! Transportadoras, recomendaciones y oficinas de cada empresa con PostgreSQL. La RLS limita cada consulta a la empresa
-//! del alcance; además, toda consulta filtra por empresa (defensa en profundidad).
+//! del alcance; además, toda consulta filtra por empresa (defensa en profundidad). Los productos que van con otra
+//! transportadora en una ciudad se nombran con la fachada de `productos`.
+
+use std::collections::HashMap;
 
 use async_trait::async_trait;
 use nucleo::{ErrorPersistencia, IdEmpresa, IdUsuario};
 use plataforma::base_datos::{UnidadDeTrabajo, a_error_persistencia};
 
+use super::corrupto;
 use crate::api::{LugarDelPedido, OficinaDeLaCiudad};
 use crate::aplicacion::puertos::{
-    EnviosDeEmpresa, Guardado, MunicipioResumen, Oficina, PropuestaDeOficina, Recomendacion,
-    TransportadoraDeEmpresa, TransportadoraResumen, UsosDeOficinas,
+    CatalogoDeProductos, EnviosDeEmpresa, Guardado, MunicipioResumen, Oficina, ProductoResumen,
+    PropuestaDeOficina, Recomendacion, RecomendacionDeProductos, TransportadoraDeEmpresa,
+    TransportadoraResumen, UsosDeOficinas,
 };
 use crate::dominio::{
-    DatosOficina, DatosRecomendacion, DatosTransportadorasDeEmpresa, IdTransportadora, OficinaParaContar,
-    PropuestaContada,
+    DatosOficina, DatosRecomendacion, DatosTransportadorasDeEmpresa, DeProductos, IdTransportadora,
+    OficinaParaContar, PropuestaContada,
 };
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -59,14 +64,9 @@ struct FilaTransportadoraDeEmpresa {
     nota: Option<String>,
 }
 
+/// La transportadora y la alterna de una recomendación: `t` y `a` en la consulta.
 #[derive(sqlx::FromRow)]
-struct FilaRecomendacion {
-    id: i64,
-    ciudad: String,
-    nota: Option<String>,
-    version: i32,
-    #[sqlx(flatten)]
-    municipio: ColumnasMunicipio,
+struct ColumnasTransportadoras {
     transportadora_id: i16,
     transportadora_nombre: String,
     transportadora_de_la_empresa: bool,
@@ -75,41 +75,70 @@ struct FilaRecomendacion {
     alterna_de_la_empresa: bool,
 }
 
-impl From<FilaRecomendacion> for Recomendacion {
-    fn from(f: FilaRecomendacion) -> Self {
-        Self {
-            id: f.id,
-            ciudad: f.ciudad,
-            municipio: f.municipio.resumen(),
-            transportadora: TransportadoraResumen {
-                id: f.transportadora_id,
-                nombre: f.transportadora_nombre,
-                de_la_empresa: f.transportadora_de_la_empresa,
-            },
-            alterna: f
-                .alterna_id
-                .zip(f.alterna_nombre)
-                .map(|(id, nombre)| TransportadoraResumen {
-                    id,
-                    nombre,
-                    de_la_empresa: f.alterna_de_la_empresa,
-                }),
-            nota: f.nota,
-            version: f.version,
+impl ColumnasTransportadoras {
+    fn resumenes(self) -> (TransportadoraResumen, Option<TransportadoraResumen>) {
+        let alterna = self
+            .alterna_id
+            .zip(self.alterna_nombre)
+            .map(|(id, nombre)| TransportadoraResumen {
+                id,
+                nombre,
+                de_la_empresa: self.alterna_de_la_empresa,
+            });
+        let transportadora = TransportadoraResumen {
+            id: self.transportadora_id,
+            nombre: self.transportadora_nombre,
+            de_la_empresa: self.transportadora_de_la_empresa,
+        };
+        (transportadora, alterna)
+    }
+}
+
+/// Las columnas de [`ColumnasTransportadoras`] para una tabla con `transportadora_id`, `alterna_id` y `empresa_id`.
+fn columnas_transportadoras(tabla: &str) -> String {
+    let transportadora_en_la_lista = en_la_lista(tabla, "transportadora_id");
+    let alterna_en_la_lista = en_la_lista(tabla, "alterna_id");
+    format!(
+        "t.id AS transportadora_id, t.nombre AS transportadora_nombre, \
+         {transportadora_en_la_lista} AS transportadora_de_la_empresa, \
+         a.id AS alterna_id, a.nombre AS alterna_nombre, \
+         {alterna_en_la_lista} AS alterna_de_la_empresa"
+    )
+}
+
+#[derive(sqlx::FromRow)]
+struct FilaRecomendacion {
+    id: i64,
+    ciudad: String,
+    nota: Option<String>,
+    version: i32,
+    #[sqlx(flatten)]
+    municipio: ColumnasMunicipio,
+    #[sqlx(flatten)]
+    transportadoras: ColumnasTransportadoras,
+}
+
+impl FilaRecomendacion {
+    fn con_productos(self, por_producto: Vec<RecomendacionDeProductos>) -> Recomendacion {
+        let (transportadora, alterna) = self.transportadoras.resumenes();
+        Recomendacion {
+            id: self.id,
+            ciudad: self.ciudad,
+            municipio: self.municipio.resumen(),
+            transportadora,
+            alterna,
+            nota: self.nota,
+            por_producto,
+            version: self.version,
         }
     }
 }
 
 /// Recomendaciones de la empresa `$1`.
 fn consulta_recomendaciones(resto: &str) -> sqlx::AssertSqlSafe<String> {
-    let transportadora_en_la_lista = en_la_lista("r", "transportadora_id");
-    let alterna_en_la_lista = en_la_lista("r", "alterna_id");
+    let transportadoras = columnas_transportadoras("r");
     sqlx::AssertSqlSafe(format!(
-        "SELECT r.id, r.ciudad, r.nota, r.version, {COLUMNAS_MUNICIPIO}, \
-                t.id AS transportadora_id, t.nombre AS transportadora_nombre, \
-                {transportadora_en_la_lista} AS transportadora_de_la_empresa, \
-                a.id AS alterna_id, a.nombre AS alterna_nombre, \
-                {alterna_en_la_lista} AS alterna_de_la_empresa \
+        "SELECT r.id, r.ciudad, r.nota, r.version, {COLUMNAS_MUNICIPIO}, {transportadoras} \
          FROM envios.recomendacion r \
          JOIN envios.transportadora t ON t.id = r.transportadora_id \
          LEFT JOIN envios.transportadora a ON a.id = r.alterna_id \
@@ -117,6 +146,115 @@ fn consulta_recomendaciones(resto: &str) -> sqlx::AssertSqlSafe<String> {
          LEFT JOIN envios.departamento d ON d.id = m.departamento_id \
          WHERE r.empresa_id = $1 {resto}"
     ))
+}
+
+#[derive(sqlx::FromRow)]
+struct FilaDeProducto {
+    recomendacion_id: i64,
+    producto_id: i64,
+    nota: Option<String>,
+    #[sqlx(flatten)]
+    transportadoras: ColumnasTransportadoras,
+}
+
+/// Los productos que van con otra transportadora en cada ciudad de la empresa (o solo en la de una recomendación),
+/// por recomendación.
+async fn por_producto(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    recomendacion: Option<i64>,
+) -> Result<HashMap<i64, Vec<RecomendacionDeProductos>>, ErrorPersistencia> {
+    let transportadoras = columnas_transportadoras("p");
+    let mut filas: Vec<FilaDeProducto> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT p.recomendacion_id, p.producto_id, p.nota, {transportadoras} \
+         FROM envios.recomendacion_producto p \
+         JOIN envios.transportadora t ON t.id = p.transportadora_id \
+         LEFT JOIN envios.transportadora a ON a.id = p.alterna_id \
+         WHERE p.empresa_id = $1 AND ($2::bigint IS NULL OR p.recomendacion_id = $2)"
+    )))
+    .bind(empresa.valor())
+    .bind(recomendacion)
+    .fetch_all(c.conexion())
+    .await
+    .map_err(a_error_persistencia)?;
+    if filas.is_empty() {
+        return Ok(HashMap::new());
+    }
+    // El catálogo viene por nombre: ese es el orden de los productos en cada ciudad.
+    let catalogo: HashMap<i64, (usize, ProductoResumen)> = EnviosPg
+        .productos(c, empresa)
+        .await?
+        .into_iter()
+        .enumerate()
+        .map(|(orden, p)| (p.id, (orden, p)))
+        .collect();
+    filas.sort_by_key(|f| catalogo.get(&f.producto_id).map(|(orden, _)| *orden));
+    let mut listas: HashMap<i64, Vec<RecomendacionDeProductos>> = HashMap::new();
+    for f in filas {
+        let (_, producto) = catalogo
+            .get(&f.producto_id)
+            .ok_or_else(|| corrupto("producto de una recomendación"))?;
+        let (transportadora, alterna) = f.transportadoras.resumenes();
+        RecomendacionDeProductos::juntar(
+            listas.entry(f.recomendacion_id).or_default(),
+            producto.clone(),
+            transportadora,
+            alterna,
+            f.nota,
+        );
+    }
+    Ok(listas)
+}
+
+/// Deja la ciudad de una recomendación con esas transportadoras por producto: quita las que no vienen.
+async fn guardar_por_producto(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    recomendacion: i64,
+    lista: &[DeProductos],
+) -> Result<(), ErrorPersistencia> {
+    let una_por_producto: Vec<(i64, &DeProductos)> = lista
+        .iter()
+        .flat_map(|d| d.productos.iter().map(move |producto| (*producto, d)))
+        .collect();
+    sqlx::query(
+        "WITH quitados AS ( \
+           DELETE FROM envios.recomendacion_producto \
+           WHERE empresa_id = $1 AND recomendacion_id = $2 AND NOT (producto_id = ANY($3))) \
+         INSERT INTO envios.recomendacion_producto \
+           (empresa_id, recomendacion_id, producto_id, transportadora_id, alterna_id, nota) \
+         SELECT $1, $2, n.producto_id, n.transportadora_id, n.alterna_id, n.nota \
+         FROM unnest($3::bigint[], $4::smallint[], $5::smallint[], $6::text[]) \
+              AS n(producto_id, transportadora_id, alterna_id, nota) \
+         ON CONFLICT (empresa_id, recomendacion_id, producto_id) DO UPDATE \
+         SET transportadora_id = EXCLUDED.transportadora_id, alterna_id = EXCLUDED.alterna_id, \
+             nota = EXCLUDED.nota",
+    )
+    .bind(empresa.valor())
+    .bind(recomendacion)
+    .bind(una_por_producto.iter().map(|(p, _)| *p).collect::<Vec<i64>>())
+    .bind(
+        una_por_producto
+            .iter()
+            .map(|(_, d)| d.transportadora.valor())
+            .collect::<Vec<i16>>(),
+    )
+    .bind(
+        una_por_producto
+            .iter()
+            .map(|(_, d)| d.alterna.map(IdTransportadora::valor))
+            .collect::<Vec<Option<i16>>>(),
+    )
+    .bind(
+        una_por_producto
+            .iter()
+            .map(|(_, d)| d.nota.as_deref())
+            .collect::<Vec<Option<&str>>>(),
+    )
+    .execute(c.conexion())
+    .await
+    .map_err(a_error_persistencia)?;
+    Ok(())
 }
 
 #[derive(sqlx::FromRow)]
@@ -242,6 +380,26 @@ pub(crate) async fn oficinas_de_la_ciudad(
 }
 
 #[async_trait]
+impl CatalogoDeProductos<UnidadDeTrabajo> for EnviosPg {
+    async fn productos(
+        &self,
+        c: &mut UnidadDeTrabajo,
+        empresa: IdEmpresa,
+    ) -> Result<Vec<ProductoResumen>, ErrorPersistencia> {
+        Ok(productos::api::catalogo(c, empresa)
+            .await?
+            .into_iter()
+            .map(|p| ProductoResumen {
+                id: p.id,
+                pais: p.pais,
+                nombre: p.nombre,
+                activo: p.activo,
+            })
+            .collect())
+    }
+}
+
+#[async_trait]
 impl EnviosDeEmpresa<UnidadDeTrabajo> for EnviosPg {
     async fn transportadoras_de_la_empresa(
         &self,
@@ -313,7 +471,14 @@ impl EnviosDeEmpresa<UnidadDeTrabajo> for EnviosPg {
                 .fetch_all(c.conexion())
                 .await
                 .map_err(a_error_persistencia)?;
-        Ok(filas.into_iter().map(Into::into).collect())
+        let mut de_sus_productos = por_producto(c, empresa, None).await?;
+        Ok(filas
+            .into_iter()
+            .map(|f| {
+                let suyas = de_sus_productos.remove(&f.id).unwrap_or_default();
+                f.con_productos(suyas)
+            })
+            .collect())
     }
 
     async fn recomendacion(
@@ -328,7 +493,14 @@ impl EnviosDeEmpresa<UnidadDeTrabajo> for EnviosPg {
             .fetch_optional(c.conexion())
             .await
             .map_err(a_error_persistencia)?;
-        Ok(fila.map(Into::into))
+        let Some(fila) = fila else {
+            return Ok(None);
+        };
+        let suyas = por_producto(c, empresa, Some(id))
+            .await?
+            .remove(&id)
+            .unwrap_or_default();
+        Ok(Some(fila.con_productos(suyas)))
     }
 
     async fn crear_recomendacion(
@@ -337,7 +509,7 @@ impl EnviosDeEmpresa<UnidadDeTrabajo> for EnviosPg {
         empresa: IdEmpresa,
         g: Guardado<'_, DatosRecomendacion>,
     ) -> Result<i64, ErrorPersistencia> {
-        sqlx::query_scalar(
+        let id: i64 = sqlx::query_scalar(
             "INSERT INTO envios.recomendacion \
                (empresa_id, ciudad, municipio_id, transportadora_id, alterna_id, nota, actualizado_por) \
              VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
@@ -351,7 +523,9 @@ impl EnviosDeEmpresa<UnidadDeTrabajo> for EnviosPg {
         .bind(g.por.valor())
         .fetch_one(c.conexion())
         .await
-        .map_err(a_error_persistencia)
+        .map_err(a_error_persistencia)?;
+        guardar_por_producto(c, empresa, id, &g.datos.por_producto).await?;
+        Ok(id)
     }
 
     async fn editar_recomendacion(
@@ -380,7 +554,11 @@ impl EnviosDeEmpresa<UnidadDeTrabajo> for EnviosPg {
         .execute(c.conexion())
         .await
         .map_err(a_error_persistencia)?;
-        Ok(hecho.rows_affected() == 1)
+        if hecho.rows_affected() != 1 {
+            return Ok(false);
+        }
+        guardar_por_producto(c, empresa, id, &g.datos.por_producto).await?;
+        Ok(true)
     }
 
     async fn borrar_recomendacion(

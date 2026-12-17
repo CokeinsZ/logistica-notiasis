@@ -1723,6 +1723,55 @@
         }
       }
     },
+    "/api/v1/envios/oficinas/propuestas/agregar": {
+      "post": {
+        "tags": [
+          "envios"
+        ],
+        "summary": "Agregar de una vez varias propuestas como oficinas (ENV-09, `editar_envios`): cada una con su dirección, su\nciudad y la transportadora que más la llevó, si está activa y en la lista de la empresa. Se queda con los pedidos\nde su dirección.",
+        "operationId": "agregar_propuestas",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgregarPropuestasPeticion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Las que se pudieron agregar, y las que no con su motivo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PropuestasAgregadasRespuesta"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin `editar_envios` (sin_permiso)",
+            "content": {
+              "application/problem+json": {}
+            }
+          },
+          "409": {
+            "description": "Otra persona agregó una a la vez (oficina_repetida): no se guardó nada",
+            "content": {
+              "application/problem+json": {}
+            }
+          },
+          "422": {
+            "description": "Ninguna o más de 500 (datos_invalidos)",
+            "content": {
+              "application/problem+json": {}
+            }
+          }
+        }
+      }
+    },
     "/api/v1/envios/oficinas/propuestas/revisar": {
       "post": {
         "tags": [
@@ -1853,12 +1902,42 @@
         }
       }
     },
+    "/api/v1/envios/productos": {
+      "get": {
+        "tags": [
+          "envios"
+        ],
+        "summary": "Los productos que se pueden elegir en una ciudad (los activos del catálogo en Colombia), por nombre (ENV-02,\n`editar_envios`).",
+        "operationId": "productos_para_elegir",
+        "responses": {
+          "200": {
+            "description": "Correcto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProductoDeCiudadRespuesta"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin `editar_envios` (sin_permiso)",
+            "content": {
+              "application/problem+json": {}
+            }
+          }
+        }
+      }
+    },
     "/api/v1/envios/recomendaciones": {
       "get": {
         "tags": [
           "envios"
         ],
-        "summary": "Las recomendaciones de la empresa, por ciudad (ENV-01, cualquier miembro).",
+        "summary": "Las recomendaciones de la empresa, por ciudad, con los productos que van con otra transportadora en cada una\n(ENV-01, cualquier miembro).",
         "operationId": "recomendaciones",
         "responses": {
           "200": {
@@ -1880,7 +1959,7 @@
         "tags": [
           "envios"
         ],
-        "summary": "Agregar la recomendación de una ciudad (ENV-02, `editar_envios`).",
+        "summary": "Agregar la recomendación de una ciudad, con los productos que van con otra allí (ENV-02, `editar_envios`).",
         "operationId": "crear_recomendacion",
         "requestBody": {
           "content": {
@@ -1929,7 +2008,7 @@
         "tags": [
           "envios"
         ],
-        "summary": "Editar una recomendación (ENV-02, `editar_envios`).",
+        "summary": "Editar una recomendación, con sus productos: los que no vienen vuelven a ir con la de la ciudad (ENV-02,\n`editar_envios`).",
         "operationId": "editar_recomendacion",
         "parameters": [
           {
@@ -5642,6 +5721,23 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "AgregarPropuestasPeticion": {
+        "type": "object",
+        "description": "Las propuestas que se agregan (las que la persona vio en la lista).",
+        "required": [
+          "propuestas"
+        ],
+        "properties": {
+          "propuestas": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Los IDs, de 1 a 500."
           }
         }
       },
@@ -11286,6 +11382,29 @@
           }
         }
       },
+      "ProductoDeCiudadRespuesta": {
+        "type": "object",
+        "description": "Un producto del catálogo de la empresa, elegido (o para elegir) en una ciudad.",
+        "required": [
+          "id",
+          "nombre",
+          "activo"
+        ],
+        "properties": {
+          "activo": {
+            "type": "boolean",
+            "description": "`false` si se desactivó después de elegirlo: se conserva en la ciudad, pero no se elige en otras."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "nombre": {
+            "type": "string",
+            "example": "Crema facial nocturna"
+          }
+        }
+      },
       "ProductoDeLaLinea": {
         "type": "object",
         "description": "El producto del catálogo que le corresponde a una línea.",
@@ -11629,6 +11748,28 @@
           "recuperacion"
         ]
       },
+      "PropuestaOmitidaRespuesta": {
+        "type": "object",
+        "description": "Una propuesta que no se agregó.",
+        "required": [
+          "ciudad",
+          "direccion",
+          "motivo"
+        ],
+        "properties": {
+          "ciudad": {
+            "type": "string",
+            "example": "YARUMAL"
+          },
+          "direccion": {
+            "type": "string"
+          },
+          "motivo": {
+            "type": "string",
+            "description": "Por qué, para mostrarlo tal cual."
+          }
+        }
+      },
       "PropuestaRespuesta": {
         "type": "object",
         "description": "ENV-09 · Una dirección de reclamo en oficina que se repite en los pedidos guardados y no es de ninguna oficina de\nla lista.",
@@ -11690,6 +11831,39 @@
           "ultimo_pedido_en": {
             "type": "string",
             "description": "Cuándo se creó el más reciente (RFC 3339)."
+          }
+        }
+      },
+      "PropuestasAgregadasRespuesta": {
+        "type": "object",
+        "description": "ENV-09 · Lo que pasó al agregar varias propuestas. Entre todas suman las que se pidieron.",
+        "required": [
+          "agregadas",
+          "unidas",
+          "ya_no_estaban",
+          "omitidas"
+        ],
+        "properties": {
+          "agregadas": {
+            "type": "integer",
+            "description": "Las oficinas nuevas.",
+            "minimum": 0
+          },
+          "omitidas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PropuestaOmitidaRespuesta"
+            }
+          },
+          "unidas": {
+            "type": "integer",
+            "description": "Las que eran la dirección de otra de esas oficinas (con algo más al final, o en la misma ciudad escrita\ndistinto): quedaron en ella, con sus pedidos.",
+            "minimum": 0
+          },
+          "ya_no_estaban": {
+            "type": "integer",
+            "description": "Las que ya no estaban: alguien las agregó o las descartó mientras tanto.",
+            "minimum": 0
           }
         }
       },
@@ -11850,6 +12024,77 @@
           }
         }
       },
+      "RecomendacionDeProductosPeticion": {
+        "type": "object",
+        "description": "La transportadora de unos productos en la ciudad, en vez de la de los demás.",
+        "required": [
+          "productos",
+          "transportadora_id"
+        ],
+        "properties": {
+          "alterna_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "nota": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "productos": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Los IDs de los productos del catálogo (al menos uno; un producto, una sola vez en la ciudad)."
+          },
+          "transportadora_id": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "RecomendacionDeProductosRespuesta": {
+        "type": "object",
+        "description": "La transportadora de unos productos en una ciudad, en vez de la de los demás.",
+        "required": [
+          "productos",
+          "transportadora"
+        ],
+        "properties": {
+          "alterna": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TransportadoraElegida"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nota": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "productos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductoDeCiudadRespuesta"
+            },
+            "description": "Por nombre."
+          },
+          "transportadora": {
+            "$ref": "#/components/schemas/TransportadoraElegida"
+          }
+        }
+      },
       "RecomendacionPeticion": {
         "type": "object",
         "required": [
@@ -11874,19 +12119,28 @@
               "null"
             ]
           },
+          "por_producto": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecomendacionDeProductosPeticion"
+            },
+            "description": "Los productos que van con otra transportadora en esta ciudad (hasta 300). Si no viene, todos van con la de\nla ciudad. Los errores de una llegan en `por_producto.{lugar}.{campo}`, contando desde 0."
+          },
           "transportadora_id": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "description": "La de todos los productos, menos los de `por_producto`."
           }
         }
       },
       "RecomendacionRespuesta": {
         "type": "object",
-        "description": "La transportadora recomendada para una ciudad.",
+        "description": "La transportadora recomendada para una ciudad, y la de los productos que van con otra.",
         "required": [
           "id",
           "ciudad",
           "transportadora",
+          "por_producto",
           "version"
         ],
         "properties": {
@@ -11926,8 +12180,16 @@
               "null"
             ]
           },
+          "por_producto": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecomendacionDeProductosRespuesta"
+            },
+            "description": "Los productos que van con otra en esta ciudad, juntos los que van igual. Un producto está una sola vez."
+          },
           "transportadora": {
-            "$ref": "#/components/schemas/TransportadoraElegida"
+            "$ref": "#/components/schemas/TransportadoraElegida",
+            "description": "La de todos los productos, menos los de `por_producto`."
           },
           "version": {
             "type": "integer",
@@ -13305,7 +13567,7 @@
     },
     {
       "name": "envios",
-      "description": "Transportadoras, municipios, recomendación por ciudad y oficinas"
+      "description": "Transportadoras, municipios, recomendación por ciudad y producto y oficinas"
     },
     {
       "name": "productos",

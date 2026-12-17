@@ -406,6 +406,59 @@ fieldset.lista-de-transportadoras {
   margin-top: 4px;
   white-space: pre-line;
 }
+/* Los productos que van con otra transportadora en una ciudad: una línea por transportadora. */
+.por-producto {
+  margin-top: 8px;
+  border-top: 1px dashed var(--linea);
+}
+.linea-de-productos {
+  padding-top: 6px;
+}
+.linea-de-productos .productos {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.filtro-producto {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 2px 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.filtro-producto select {
+  flex: 1 1 220px;
+  max-width: 420px;
+  border: 1px solid var(--linea);
+  background: var(--fondo);
+  color: var(--tinta);
+  font: inherit;
+  font-weight: 400;
+  font-size: 16px;
+  border-radius: 9px;
+  padding: 8px 10px;
+}
+/* En el formulario de la ciudad, cada grupo de productos con su transportadora. */
+.por-producto-formulario {
+  margin-top: 16px;
+}
+.por-producto-formulario h4 {
+  margin: 0;
+  font-size: 15px;
+}
+fieldset.grupo-de-productos {
+  border: 1px solid var(--linea);
+  border-radius: 10px;
+  margin: 10px 0;
+  padding: 4px 12px 12px;
+  min-width: 0;
+}
+.grupo-de-productos > legend {
+  padding: 0 4px;
+  font-weight: 600;
+  font-size: 14px;
+}
 .direccion {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 13px;

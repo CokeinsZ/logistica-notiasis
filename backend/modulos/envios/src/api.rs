@@ -122,6 +122,11 @@ pub async fn exportar(
                 &[],
             ),
             ("envios/recomendaciones.csv", "envios.recomendacion", &[]),
+            (
+                "envios/recomendaciones_por_producto.csv",
+                "envios.recomendacion_producto",
+                &[],
+            ),
             ("envios/oficinas.csv", "envios.oficina", &[]),
             ("envios/oficinas_propuestas.csv", "envios.oficina_propuesta", &[]),
         ],

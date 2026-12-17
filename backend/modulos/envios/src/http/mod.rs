@@ -38,6 +38,7 @@ pub(crate) fn enrutador() -> OpenApiRouter<Estado> {
             empresa::transportadoras_de_la_empresa,
             empresa::guardar_transportadoras_de_la_empresa
         ))
+        .routes(routes!(empresa::productos_para_elegir))
         .routes(routes!(empresa::recomendaciones, empresa::crear_recomendacion))
         .routes(routes!(
             empresa::editar_recomendacion,
@@ -47,6 +48,7 @@ pub(crate) fn enrutador() -> OpenApiRouter<Estado> {
         .routes(routes!(empresa::editar_oficina))
         .routes(routes!(empresa::propuestas))
         .routes(routes!(empresa::revisar_propuestas))
+        .routes(routes!(empresa::agregar_propuestas))
         .routes(routes!(empresa::descartar_propuesta))
         .routes(routes!(
             superadministracion::catalogo_de_transportadoras,
@@ -62,7 +64,7 @@ pub(crate) fn enrutador() -> OpenApiRouter<Estado> {
 }
 
 #[derive(OpenApi)]
-#[openapi(tags((name = "envios", description = "Transportadoras, municipios, recomendación por ciudad y oficinas")))]
+#[openapi(tags((name = "envios", description = "Transportadoras, municipios, recomendación por ciudad y producto y oficinas")))]
 struct Documentacion;
 
 /// Los datos de una petición no son válidos: 422 con los campos (como los demás errores de datos).

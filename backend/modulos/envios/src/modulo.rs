@@ -28,6 +28,7 @@ impl ModuloEnvios {
                 transacciones: Arc::new(TransaccionesPg::nuevas(pool)),
                 catalogo: Arc::new(CatalogoPg),
                 empresas: Arc::new(EnviosPg),
+                productos: Arc::new(EnviosPg),
                 usos: Arc::new(EnviosPg),
                 direcciones,
                 auditoria: Arc::new(AuditoriaPg),

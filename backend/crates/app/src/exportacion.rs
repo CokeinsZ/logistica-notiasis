@@ -404,6 +404,10 @@ pub const DESCRIPCIONES: &[(&str, &str)] = &[
         "La transportadora recomendada para cada ciudad.",
     ),
     (
+        "envios/recomendaciones_por_producto.csv",
+        "Los productos que van con otra transportadora en una ciudad.",
+    ),
+    (
         "envios/oficinas.csv",
         "Las oficinas de las transportadoras donde los clientes reclaman, con cuántos pedidos las usan.",
     ),

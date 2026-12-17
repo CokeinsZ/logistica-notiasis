@@ -1,6 +1,6 @@
 //! Envíos por HTTP con PostgreSQL real y el rol de la aplicación: la semilla de cada empresa nueva
-//! (ENV-07), las transportadoras, recomendaciones y oficinas por empresa (ENV-01 a ENV-04) y los
-//! catálogos compartidos que mantiene la superadministración (ENV-05, ENV-06).
+//! (ENV-07), las transportadoras, recomendaciones (por ciudad y producto) y oficinas por empresa (ENV-01 a
+//! ENV-04) y los catálogos compartidos que mantiene la superadministración (ENV-05, ENV-06).
 
 #![allow(clippy::unwrap_used)]
 
@@ -530,6 +530,257 @@ async fn una_recomendacion_se_crea_edita_y_borra_en_su_empresa() {
             "recomendacion.editada",
             "recomendacion.borrada"
         ]
+    );
+    e.terminar().await;
+}
+
+/// Un producto del catálogo de la empresa.
+async fn crear_producto(e: &Entorno, quien: &Persona, nombre: &str, pais: &str, id_dropi: i64) -> Value {
+    let r = e
+        .pedir(
+            Method::POST,
+            "/api/v1/productos",
+            Some(json!({ "nombre": nombre, "pais": pais, "ids_dropi": [id_dropi],
+                         "precios": [{ "cantidad": 1, "precio": 50000 }] })),
+            Some(quien),
+        )
+        .await;
+    assert_eq!(r.estado, StatusCode::CREATED, "{:?}", r.cuerpo);
+    r.cuerpo
+}
+
+/// Los productos de cada transportadora por producto de una ciudad, con el nombre de la transportadora.
+fn por_producto(recomendacion: &Value) -> Vec<(Vec<String>, String)> {
+    lista(&recomendacion["por_producto"])
+        .iter()
+        .map(|p| {
+            let productos = lista(&p["productos"])
+                .iter()
+                .map(|x| x["nombre"].as_str().unwrap().to_owned())
+                .collect();
+            (
+                productos,
+                p["transportadora"]["nombre"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn en_una_ciudad_unos_productos_van_con_otra_transportadora() {
+    let e = Entorno::nuevo().await;
+    let ana = e.empresa_con_propietario("Tienda Uno", "ana").await;
+    let beto = e.empresa_con_propietario("Tienda Dos", "beto").await;
+    let pepe = e.invitar(&ana, "pepe", "confirmador", None).await;
+    let tcc = id_de_transportadora(&e, &ana, "TCC").await;
+    let envia = id_de_transportadora(&e, &ana, "Envía").await;
+    let coordinadora = id_de_transportadora(&e, &ana, "Coordinadora").await;
+    let reloj = crear_producto(&e, &ana, "Reloj deportivo", "CO", 7001).await;
+    let crema = crear_producto(&e, &ana, "Crema facial", "CO", 7002).await;
+    let de_guatemala = crear_producto(&e, &ana, "Crema facial", "GT", 7003).await["id"].clone();
+    let de_beto = crear_producto(&e, &beto, "Crema de Beto", "CO", 7004).await["id"].clone();
+    let (reloj_id, crema_id) = (reloj["id"].clone(), crema["id"].clone());
+
+    // Se eligen entre los activos de Colombia, por nombre; quien no edita envíos no los pide.
+    let r = e
+        .pedir(Method::GET, "/api/v1/envios/productos", None, Some(&ana))
+        .await;
+    assert_eq!(r.estado, StatusCode::OK, "{:?}", r.cuerpo);
+    assert_eq!(
+        r.cuerpo,
+        json!([
+            { "id": crema_id, "nombre": "Crema facial", "activo": true },
+            { "id": reloj_id, "nombre": "Reloj deportivo", "activo": true },
+        ])
+    );
+    let r = e
+        .pedir(Method::GET, "/api/v1/envios/productos", None, Some(&pepe))
+        .await;
+    assert_eq!((r.estado, r.codigo()), (StatusCode::FORBIDDEN, "sin_permiso"));
+
+    // Uno de Guatemala, uno de otra empresa o el mismo dos veces: cada error en su lugar.
+    let r = e
+        .pedir(
+            Method::POST,
+            "/api/v1/envios/recomendaciones",
+            Some(json!({
+                "ciudad": "Itagüí", "transportadora_id": tcc,
+                "por_producto": [
+                    { "productos": [de_guatemala], "transportadora_id": envia },
+                    { "productos": [de_beto], "transportadora_id": envia },
+                    { "productos": [crema_id], "transportadora_id": envia },
+                    { "productos": [crema_id], "transportadora_id": coordinadora },
+                ]
+            })),
+            Some(&ana),
+        )
+        .await;
+    assert_eq!(r.codigo(), "datos_invalidos", "{:?}", r.cuerpo);
+    let campos: Vec<&str> = lista(&r.cuerpo["errores"])
+        .iter()
+        .map(|x| x["campo"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        campos,
+        ["por_producto.3.productos"],
+        "primero lo que se ve sin la base"
+    );
+    let r = e
+        .pedir(
+            Method::POST,
+            "/api/v1/envios/recomendaciones",
+            Some(json!({
+                "ciudad": "Itagüí", "transportadora_id": tcc,
+                "por_producto": [
+                    { "productos": [de_guatemala], "transportadora_id": envia },
+                    { "productos": [de_beto], "transportadora_id": envia },
+                ]
+            })),
+            Some(&ana),
+        )
+        .await;
+    let errores: Vec<(&str, &str)> = lista(&r.cuerpo["errores"])
+        .iter()
+        .map(|x| (x["campo"].as_str().unwrap(), x["mensaje"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        errores,
+        [
+            (
+                "por_producto.0.productos",
+                "«Crema facial» es de otro país: elige productos de Colombia."
+            ),
+            (
+                "por_producto.1.productos",
+                "Uno de los productos ya no está en el catálogo: recarga y vuelve a elegir."
+            ),
+        ]
+    );
+
+    let r = e
+        .pedir(
+            Method::POST,
+            "/api/v1/envios/recomendaciones",
+            Some(json!({
+                "ciudad": "Itagüí", "transportadora_id": tcc,
+                "por_producto": [
+                    { "productos": [reloj_id], "transportadora_id": envia, "alterna_id": tcc,
+                      "nota": "Sale de Bogotá" },
+                    { "productos": [crema_id], "transportadora_id": coordinadora },
+                ]
+            })),
+            Some(&ana),
+        )
+        .await;
+    assert_eq!(r.estado, StatusCode::CREATED, "{:?}", r.cuerpo);
+    let creada = r.cuerpo;
+    assert_eq!(creada["transportadora"]["nombre"], "TCC");
+    assert_eq!(
+        por_producto(&creada),
+        [
+            (vec!["Crema facial".to_owned()], "Coordinadora".to_owned()),
+            (vec!["Reloj deportivo".to_owned()], "Envía".to_owned()),
+        ]
+    );
+    assert_eq!(creada["por_producto"][1]["alterna"]["nombre"], "TCC");
+    assert_eq!(creada["por_producto"][1]["nota"], "Sale de Bogotá");
+    // Cualquiera de la empresa la consulta igual; otra empresa no la ve.
+    let r = e
+        .pedir(Method::GET, "/api/v1/envios/recomendaciones", None, Some(&pepe))
+        .await;
+    let vista = lista(&r.cuerpo).iter().find(|x| x["id"] == creada["id"]).unwrap();
+    assert_eq!(vista, &creada);
+    let r = e
+        .pedir(Method::GET, "/api/v1/envios/recomendaciones", None, Some(&beto))
+        .await;
+    assert!(lista(&r.cuerpo).iter().all(|x| x["ciudad"] != "Itagüí"));
+
+    // Los dos con Envía: quedan juntos. Desactivado, el reloj sigue en la ciudad, pero ya no se elige.
+    let ruta = format!("/api/v1/envios/recomendaciones/{}", creada["id"]);
+    let r = e
+        .pedir(
+            Method::PUT,
+            &ruta,
+            Some(json!({
+                "version": 1, "ciudad": "Itagüí", "transportadora_id": tcc,
+                "por_producto": [{ "productos": [reloj_id, crema_id], "transportadora_id": envia }]
+            })),
+            Some(&ana),
+        )
+        .await;
+    assert_eq!(r.estado, StatusCode::OK, "{:?}", r.cuerpo);
+    assert_eq!(
+        por_producto(&r.cuerpo),
+        [(
+            vec!["Crema facial".to_owned(), "Reloj deportivo".to_owned()],
+            "Envía".to_owned()
+        )]
+    );
+    let r = e
+        .pedir(
+            Method::PUT,
+            &format!("/api/v1/productos/{reloj_id}"),
+            Some(
+                json!({ "version": reloj["version"], "nombre": "Reloj deportivo", "ids_dropi": [7001],
+                         "activo": false, "precios": [{ "cantidad": 1, "precio": 50000 }] }),
+            ),
+            Some(&ana),
+        )
+        .await;
+    assert_eq!(r.estado, StatusCode::OK, "{:?}", r.cuerpo);
+    let r = e
+        .pedir(Method::GET, "/api/v1/envios/recomendaciones", None, Some(&ana))
+        .await;
+    let vista = lista(&r.cuerpo).iter().find(|x| x["id"] == creada["id"]).unwrap();
+    assert_eq!(vista["por_producto"][0]["productos"][1]["activo"], false);
+    let r = e
+        .pedir(Method::GET, "/api/v1/envios/productos", None, Some(&ana))
+        .await;
+    assert_eq!(lista(&r.cuerpo).len(), 1);
+    // Sin `por_producto`, todos vuelven a ir con la de la ciudad.
+    let r = e
+        .pedir(
+            Method::PUT,
+            &ruta,
+            Some(json!({ "version": 2, "ciudad": "Itagüí", "transportadora_id": tcc })),
+            Some(&ana),
+        )
+        .await;
+    assert_eq!(r.estado, StatusCode::OK, "{:?}", r.cuerpo);
+    assert_eq!(r.cuerpo["por_producto"], json!([]));
+
+    // Al borrar la ciudad se van las de sus productos.
+    let r = e
+        .pedir(
+            Method::PUT,
+            &ruta,
+            Some(json!({
+                "version": 3, "ciudad": "Itagüí", "transportadora_id": tcc,
+                "por_producto": [{ "productos": [crema_id], "transportadora_id": envia }]
+            })),
+            Some(&ana),
+        )
+        .await;
+    assert_eq!(r.estado, StatusCode::OK, "{:?}", r.cuerpo);
+    let r = e.pedir(Method::DELETE, &ruta, None, Some(&ana)).await;
+    assert_eq!(r.estado, StatusCode::NO_CONTENT);
+    let quedan: i64 = sqlx::query_scalar("SELECT count(*) FROM envios.recomendacion_producto")
+        .fetch_one(&e.base.propietario)
+        .await
+        .unwrap();
+    assert_eq!(quedan, 0);
+    let editada: Value = sqlx::query_scalar(
+        "SELECT despues FROM auditoria.registro \
+         WHERE empresa_id = $1 AND accion = 'recomendacion.editada' ORDER BY id LIMIT 1",
+    )
+    .bind(ana.empresa.unwrap())
+    .fetch_one(&e.base.propietario)
+    .await
+    .unwrap();
+    assert_eq!(
+        editada["por_producto"],
+        json!([{ "productos": ["Crema facial", "Reloj deportivo"], "transportadora": "Envía",
+                 "alterna": null, "nota": null }])
     );
     e.terminar().await;
 }

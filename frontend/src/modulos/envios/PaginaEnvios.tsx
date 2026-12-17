@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 
 import { mensajeDeError } from '@compartido/api/cliente';
 import { normalizar } from '@compartido/formato/texto';
@@ -6,12 +6,15 @@ import { Copiar } from '@compartido/ui';
 import { useEmpresa } from '@modulos/cascaron';
 
 import {
+  paraElProducto,
   useOficinas,
   useRecomendaciones,
   useTransportadorasDeLaEmpresa,
   type Oficina,
+  type ProductoDeCiudad,
   type Propuesta,
   type Recomendacion,
+  type RecomendacionDeProductos,
   type TransportadoraElegida,
 } from './consultas';
 import { FormularioOficina } from './FormularioOficina';
@@ -29,6 +32,43 @@ function lugar(r: Recomendacion): string {
   return [r.ciudad, r.municipio?.nombre, r.municipio?.departamento].join(' ');
 }
 
+/** Los productos de una línea, como se ven en la tarjeta de la ciudad. */
+function nombres(productos: ProductoDeCiudad[]): string {
+  return productos.map((p) => (p.activo ? p.nombre : `${p.nombre} (desactivado)`)).join(', ');
+}
+
+/** Las transportadoras de una ciudad: la suya y las de sus productos. */
+function transportadorasDe(r: Recomendacion): (TransportadoraElegida | null | undefined)[] {
+  return [r.transportadora, r.alterna, ...r.por_producto.flatMap((p) => [p.transportadora, p.alterna])];
+}
+
+/** Una transportadora con su alterna, como en el sistema actual: «TCC o Envía». */
+function ConAlterna({ transportadora, alterna }: { transportadora: TransportadoraElegida; alterna?: TransportadoraElegida | null }) {
+  return (
+    <span>
+      <span className="transportadora">{transportadora.nombre}</span>
+      {alterna && <span className="pequeno"> o {alterna.nombre}</span>}
+    </span>
+  );
+}
+
+/** Los productos que van con otra transportadora en la ciudad, una línea por transportadora. */
+function PorProducto({ ciudad, lineas }: { ciudad: string; lineas: RecomendacionDeProductos[] }) {
+  return (
+    <div className="por-producto" role="group" aria-label={`Productos con otra transportadora en ${ciudad}`}>
+      {lineas.map((p) => (
+        <div key={p.productos[0]?.id} className="linea-de-productos">
+          <div className="fila">
+            <span className="productos">{nombres(p.productos)}</span>
+            <ConAlterna transportadora={p.transportadora} alterna={p.alterna} />
+          </div>
+          {p.nota && <div className="nota">{p.nota}</div>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** Para quien edita: la ciudad u oficina tiene una transportadora que la empresa quitó de su lista. */
 function FueraDeLaLista({ transportadoras }: { transportadoras: (TransportadoraElegida | null | undefined)[] }) {
   return transportadoras.some((t) => t && !t.de_la_empresa) ? (
@@ -37,7 +77,8 @@ function FueraDeLaLista({ transportadoras }: { transportadoras: (TransportadoraE
 }
 
 /** ENV-01 a ENV-04 · «Transportadoras y oficinas», como en el sistema actual: se escribe la ciudad y sale
- * con qué transportadora enviar y en qué oficinas puede reclamar el cliente (en cada ciudad, primero las más
+ * con qué transportadora enviar (la de la ciudad y la de los productos que van con otra allí; eligiendo un producto,
+ * la de ese producto en cada ciudad) y en qué oficinas puede reclamar el cliente (en cada ciudad, primero las más
  * usadas: ENV-09). Quien edita ve además las oficinas propuestas a partir de los pedidos. Abajo, las
  * transportadoras con que trabaja la empresa (las que se eligen en cada ciudad y oficina). */
 export function PaginaEnvios() {
@@ -47,6 +88,8 @@ export function PaginaEnvios() {
   const [vista, setVista] = useState<Vista>('todo');
   const [conDesactivadas, setConDesactivadas] = useState(false);
   const [edicion, setEdicion] = useState<Edicion | null>(null);
+  const [producto, setProducto] = useState<number | null>(null);
+  const idProducto = useId();
   const recomendaciones = useRecomendaciones();
   const oficinas = useOficinas(editor && conDesactivadas);
   const deLaEmpresa = useTransportadorasDeLaEmpresa();
@@ -64,6 +107,13 @@ export function PaginaEnvios() {
       ),
     [oficinas.data, texto],
   );
+  // Los productos que van con otra transportadora en alguna ciudad: con los demás, la de la ciudad vale para todos.
+  const conOtra = useMemo(() => {
+    const porId = new Map<number, ProductoDeCiudad>();
+    for (const p of (recomendaciones.data ?? []).flatMap((r) => r.por_producto.flatMap((x) => x.productos))) porId.set(p.id, p);
+    return [...porId.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  }, [recomendaciones.data]);
+  const elegido = conOtra.find((p) => p.id === producto) ?? null;
   const error = recomendaciones.error ?? oficinas.error ?? deLaEmpresa.error;
   const cerrar = () => setEdicion(null);
 
@@ -104,43 +154,58 @@ export function PaginaEnvios() {
       {vista !== 'oficinas' && (
         <section aria-labelledby="titulo-recomendaciones">
           <div className="encabezado-seccion">
-            <h2 id="titulo-recomendaciones">Transportadora por ciudad</h2>
+            <h2 id="titulo-recomendaciones">Transportadora por ciudad y producto</h2>
             {editor && (
               <button type="button" className="boton primario" onClick={() => setEdicion({ tipo: 'recomendacion', registro: null })}>
                 Agregar ciudad
               </button>
             )}
           </div>
+          {conOtra.length > 0 && (
+            <div className="filtro-producto">
+              <label htmlFor={idProducto}>Producto</label>
+              <select id={idProducto} value={elegido?.id ?? ''} onChange={(e) => setProducto(e.target.value ? Number(e.target.value) : null)}>
+                <option value="">Todos los productos</option>
+                {conOtra.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {nombres([p])}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           {recomendaciones.isPending && <p className="cargando">Cargando…</p>}
           {recomendaciones.data && R.length === 0 && <p className="vacio">Esta ciudad no está en la lista de transportadoras.</p>}
-          <ul className="lista" aria-label="Transportadora por ciudad">
-            {R.map((r) => (
-              <li key={r.id} className="tarjeta recomendacion" aria-label={r.ciudad}>
-                <div className="fila">
-                  <span className="nombre">{r.ciudad}</span>
-                  <span>
-                    <span className="transportadora">{r.transportadora.nombre}</span>
-                    {r.alterna && <span className="pequeno"> o {r.alterna.nombre}</span>}
-                  </span>
-                </div>
-                {r.municipio ? (
-                  <div className="pequeno">
-                    {r.municipio.nombre}, {r.municipio.departamento}
+          <ul className="lista" aria-label="Transportadora por ciudad y producto">
+            {R.map((r) => {
+              const delProducto = paraElProducto(r, elegido?.id ?? null);
+              return (
+                <li key={r.id} className="tarjeta recomendacion" aria-label={r.ciudad}>
+                  <div className="fila">
+                    <span className="nombre">{r.ciudad}</span>
+                    <ConAlterna transportadora={delProducto.transportadora} alterna={delProducto.alterna} />
                   </div>
-                ) : (
-                  editor && <span className="insignia alerta">Ciudad sin reconocer</span>
-                )}
-                {r.nota && <div className="nota">{r.nota}</div>}
-                {editor && <FueraDeLaLista transportadoras={[r.transportadora, r.alterna]} />}
-                {editor && (
-                  <div className="acciones">
-                    <button type="button" className="boton" onClick={() => setEdicion({ tipo: 'recomendacion', registro: r })}>
-                      Editar
-                    </button>
-                  </div>
-                )}
-              </li>
-            ))}
+                  {r.municipio ? (
+                    <div className="pequeno">
+                      {r.municipio.nombre}, {r.municipio.departamento}
+                    </div>
+                  ) : (
+                    editor && <span className="insignia alerta">Ciudad sin reconocer</span>
+                  )}
+                  {elegido && delProducto.propia && <span className="insignia">Para {elegido.nombre}</span>}
+                  {delProducto.nota && <div className="nota">{delProducto.nota}</div>}
+                  {!elegido && r.por_producto.length > 0 && <PorProducto ciudad={r.ciudad} lineas={r.por_producto} />}
+                  {editor && <FueraDeLaLista transportadoras={transportadorasDe(r)} />}
+                  {editor && (
+                    <div className="acciones">
+                      <button type="button" className="boton" onClick={() => setEdicion({ tipo: 'recomendacion', registro: r })}>
+                        Editar
+                      </button>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}

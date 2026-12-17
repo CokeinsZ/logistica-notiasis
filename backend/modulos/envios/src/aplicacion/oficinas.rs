@@ -9,9 +9,9 @@ use auditoria::api::EntradaAuditoria;
 use contratos::acceso::{ActorDeEmpresa, Permiso};
 use serde_json::{Value, json};
 
-use super::puertos::{Guardado, Oficina};
+use super::puertos::{Guardado, Oficina, PropuestaDeOficina};
 use super::{CasosDeUso, Elegida, ErrorEnvios, MODULO};
-use crate::dominio::{DatosOficina, IdTransportadora, Pais};
+use crate::dominio::{DatosOficina, IdTransportadora, OficinaParaContar, Pais};
 
 fn para_auditoria(o: &Oficina) -> Value {
     json!({
@@ -28,12 +28,20 @@ fn para_auditoria(o: &Oficina) -> Value {
 fn elegidas(datos: &DatosOficina) -> Vec<Elegida> {
     datos
         .transportadora
-        .map(|id| Elegida {
-            campo: "transportadora_id",
-            id,
-        })
+        .map(|id| Elegida::nueva("transportadora_id", id))
         .into_iter()
         .collect()
+}
+
+/// Lo que se guardó de una oficina, para saber qué propuestas son de su dirección.
+fn para_absorber(id: i64, datos: &DatosOficina, municipio: Option<i32>) -> OficinaParaContar {
+    OficinaParaContar {
+        id,
+        municipio,
+        departamento: datos.departamento.clone(),
+        ciudad: datos.ciudad.clone(),
+        direccion: datos.direccion.clone(),
+    }
 }
 
 impl<C: Send> CasosDeUso<C> {
@@ -70,36 +78,47 @@ impl<C: Send> CasosDeUso<C> {
             .catalogo
             .resolver_municipio(&mut c, &pais, &datos.departamento, &datos.ciudad)
             .await?;
+        let propuestas = self.usos.propuestas(&mut c, actor.empresa).await?;
+        let (creada, _) = self
+            .registrar_oficina(&mut c, actor, &datos, municipio, &propuestas, ip)
+            .await?;
+        self.avisar_cambio(&mut c, Some(actor.empresa)).await?;
+        self.transacciones.confirmar(c).await?;
+        Ok(creada)
+    }
+
+    /// Crea la oficina, que se queda con las `propuestas` de su dirección, y la audita (sin avisar ni confirmar).
+    /// Devuelve la oficina y cuáles propuestas eran suyas.
+    pub(super) async fn registrar_oficina(
+        &self,
+        c: &mut C,
+        actor: &ActorDeEmpresa,
+        datos: &DatosOficina,
+        municipio: Option<i32>,
+        propuestas: &[PropuestaDeOficina],
+        ip: IpAddr,
+    ) -> Result<(Oficina, Vec<i64>), ErrorEnvios> {
         let guardado = Guardado {
-            datos: &datos,
+            datos,
             municipio,
             por: actor.usuario,
         };
-        let id = self
-            .empresas
-            .crear_oficina(&mut c, actor.empresa, guardado)
+        let id = self.empresas.crear_oficina(c, actor.empresa, guardado).await?;
+        let suyas = self
+            .absorber_propuestas(c, actor.empresa, &para_absorber(id, datos, municipio), propuestas)
             .await?;
-        let mut creada = self
+        let creada = self
             .empresas
-            .oficina(&mut c, actor.empresa, id)
+            .oficina(c, actor.empresa, id)
             .await?
             .ok_or(ErrorEnvios::OficinaNoEncontrada)?;
-        if self.absorber_propuestas(&mut c, actor.empresa, &creada).await? > 0 {
-            creada = self
-                .empresas
-                .oficina(&mut c, actor.empresa, id)
-                .await?
-                .ok_or(ErrorEnvios::OficinaNoEncontrada)?;
-        }
         let entrada = EntradaAuditoria::nueva(MODULO, "oficina.creada", "oficina", id)
             .en_empresa(actor.empresa)
             .por(actor.usuario)
             .desde(ip)
             .despues(para_auditoria(&creada));
-        self.auditar(&mut c, entrada).await?;
-        self.avisar_cambio(&mut c, Some(actor.empresa)).await?;
-        self.transacciones.confirmar(c).await?;
-        Ok(creada)
+        self.auditar(c, entrada).await?;
+        Ok((creada, suyas))
     }
 
     /// ENV-04 · Editar (o desactivar) una oficina. `version` es la que se leyó: si otra persona la
@@ -144,18 +163,19 @@ impl<C: Send> CasosDeUso<C> {
         {
             return Err(ErrorEnvios::Cambiado);
         }
-        let mut despues = self
+        let propuestas = self.usos.propuestas(&mut c, actor.empresa).await?;
+        self.absorber_propuestas(
+            &mut c,
+            actor.empresa,
+            &para_absorber(id, &datos, municipio),
+            &propuestas,
+        )
+        .await?;
+        let despues = self
             .empresas
             .oficina(&mut c, actor.empresa, id)
             .await?
             .ok_or(ErrorEnvios::OficinaNoEncontrada)?;
-        if self.absorber_propuestas(&mut c, actor.empresa, &despues).await? > 0 {
-            despues = self
-                .empresas
-                .oficina(&mut c, actor.empresa, id)
-                .await?
-                .ok_or(ErrorEnvios::OficinaNoEncontrada)?;
-        }
         let accion = if antes.activa && !despues.activa {
             "oficina.desactivada"
         } else {

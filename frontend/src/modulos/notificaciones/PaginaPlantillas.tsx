@@ -5,7 +5,7 @@ import { ErrorApi, mensajeDeError } from '@compartido/api/cliente';
 import { DATOS } from '@compartido/formato/whatsapp';
 import { Campo, CampoArea, CampoLista, Dialogo, Mensaje } from '@compartido/ui';
 import { useEmpresa } from '@modulos/cascaron';
-import { useProductos, type Producto } from '@modulos/productos';
+import { ElegirProductos, nombreDeProducto, useProductos, type Producto } from '@modulos/productos';
 
 import {
   borrarPlantilla,
@@ -24,7 +24,6 @@ import {
   type PlantillaPeticion,
   type Variable,
 } from './consultas';
-import { ElegirProductos, nombreDeProducto } from './ElegirProductos';
 
 const VACIA: PlantillaPeticion = {
   nombre: '',
@@ -36,6 +35,14 @@ const VACIA: PlantillaPeticion = {
   datos: [],
   activa: true,
   orden: 0,
+};
+
+/** Lo que dice el selector de productos de una plantilla. */
+const TEXTOS_DE_PRODUCTOS = {
+  leyenda: 'Solo para los productos (opcional)',
+  ayuda: 'Sale solo en los pedidos que llevan alguno de estos productos. Sin ninguno, sale en todos.',
+  ninguno: 'Todos los productos',
+  quitarTodos: 'Quitar todos (sale en todos los productos)',
 };
 
 function textoDeAviso(p: Pick<Plantilla, 'para_aviso' | 'con_anticipo'>): string {
@@ -184,6 +191,7 @@ function FormularioPlantilla({
           catalogo={catalogo}
           elegidos={datos.productos ?? []}
           alCambiar={(productos) => setDatos({ ...datos, productos })}
+          textos={TEXTOS_DE_PRODUCTOS}
           error={de('productos')}
         />
         <CampoArea

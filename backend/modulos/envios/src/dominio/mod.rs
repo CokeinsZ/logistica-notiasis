@@ -12,8 +12,8 @@ pub(crate) use oficina::DatosOficina;
 pub(crate) use pais::Pais;
 pub use propuesta::DireccionDePedidos;
 pub(crate) use propuesta::{
-    Guardada, Lugar, OficinaParaContar, PropuestaContada, absorbe, contar, frases_de_reclamo, renovar,
+    Guardada, Lugar, OficinaParaContar, PropuestaContada, absorbe, contar, cuerpo, frases_de_reclamo, renovar,
 };
-pub(crate) use recomendacion::DatosRecomendacion;
+pub(crate) use recomendacion::{DatosRecomendacion, DeProductos, ProductosEscritos, campo_por_producto};
 pub(crate) use transportadora::{DatosTransportadora, IdTransportadora, Transportadora};
 pub(crate) use transportadoras_de_empresa::DatosTransportadorasDeEmpresa;

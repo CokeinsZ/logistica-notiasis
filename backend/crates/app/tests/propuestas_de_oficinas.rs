@@ -1,7 +1,7 @@
 //! ENV-09 · Los usos de las oficinas y las oficinas propuestas, con PostgreSQL real y el rol `notiasis_app` (RLS): los
 //! pedidos guardados con «RECLAMA EN OFICINA - …» son usos de la oficina de su ciudad (también las de ejemplo) o, si
 //! no hay ninguna, se proponen desde 2 pedidos; quien edita envíos las ve, las descarta o agrega la oficina (que se
-//! queda con sus pedidos); el worker revisa cada empresa; y otra empresa no ve nada.
+//! queda con sus pedidos), una por una o todas a la vez; el worker revisa cada empresa; y otra empresa no ve nada.
 
 #![allow(clippy::unwrap_used)]
 
@@ -257,5 +257,119 @@ async fn los_pedidos_cuentan_los_usos_de_las_oficinas_y_proponen_las_que_faltan(
     assert_eq!(descarte["antes"]["ciudad"], "YARUMAL");
     assert_eq!(descarte["antes"]["pedidos"], 2);
     assert!(descarte["antes"].get("direccion").is_none(), "{descarte}");
+    e.terminar().await;
+}
+
+#[tokio::test]
+async fn todas_las_propuestas_se_agregan_de_una_vez_con_sus_pedidos() {
+    const RIONEGRO: &str = "RECLAMA EN OFICINA - AGE/RIONEGRO/ANT/COL/CL 49 50 20";
+    let e = Entorno::nuevo().await;
+    let admin = e.empresa_con_propietario("Empresa A", "dueno.a").await;
+    let pepe = e.invitar(&admin, "pepe", "confirmador", None).await;
+    let fuente = e.fuente(admin.empresa.unwrap(), "Tienda Colombia").await;
+    e.registrar(
+        &fuente,
+        &[
+            con_direccion(9001, YARUMAL, "YARUMAL"),
+            con_direccion(9002, YARUMAL, "YARUMAL"),
+            // La misma dirección con el barrio: queda en la oficina de la corta.
+            con_direccion(9003, &format!("{YARUMAL} - Centro"), "YARUMAL"),
+            con_direccion(9004, &format!("{YARUMAL} - Centro"), "YARUMAL"),
+            con_direccion(9005, RIONEGRO, "RIONEGRO"),
+            con_direccion(9006, RIONEGRO, "RIONEGRO"),
+        ],
+    )
+    .await;
+    let dueno_b = e.empresa_con_propietario("Empresa B", "dueno.b").await;
+    let fuente_b = e.fuente(dueno_b.empresa.unwrap(), "Tienda B").await;
+    e.registrar(
+        &fuente_b,
+        &[
+            con_direccion(9101, YARUMAL, "YARUMAL"),
+            con_direccion(9102, YARUMAL, "YARUMAL"),
+        ],
+    )
+    .await;
+    assert_eq!(revisar(&e, &admin).await["propuestas"], 3);
+    assert_eq!(revisar(&e, &dueno_b).await["propuestas"], 1);
+    let ids = |propuestas: &Value| -> Vec<i64> {
+        propuestas
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["id"].as_i64().unwrap())
+            .collect()
+    };
+    let mut todas = ids(&get(&e, "/api/v1/envios/oficinas/propuestas", &admin).await);
+    let de_b = ids(&get(&e, "/api/v1/envios/oficinas/propuestas", &dueno_b).await);
+    let agregar = "/api/v1/envios/oficinas/propuestas/agregar";
+
+    let r = pedir(
+        &e,
+        Method::POST,
+        agregar,
+        Some(json!({ "propuestas": todas })),
+        &pepe,
+    )
+    .await;
+    assert_eq!((r.estado, codigo(&r)), (StatusCode::FORBIDDEN, "sin_permiso"));
+    let r = pedir(
+        &e,
+        Method::POST,
+        agregar,
+        Some(json!({ "propuestas": [] })),
+        &admin,
+    )
+    .await;
+    assert_eq!(codigo(&r), "datos_invalidos");
+    assert_eq!(r.cuerpo["errores"][0]["campo"], "propuestas");
+
+    // La de la otra empresa no se ve: cuenta como una que ya no estaba, y sigue siendo suya.
+    todas.extend(&de_b);
+    let r = pedir(
+        &e,
+        Method::POST,
+        agregar,
+        Some(json!({ "propuestas": todas })),
+        &admin,
+    )
+    .await;
+    assert_eq!(r.estado, StatusCode::OK, "{:?}", r.cuerpo);
+    assert_eq!(
+        r.cuerpo,
+        json!({ "agregadas": 2, "unidas": 1, "ya_no_estaban": 1, "omitidas": [] })
+    );
+    assert_eq!(
+        get(&e, "/api/v1/envios/oficinas/propuestas", &admin).await,
+        json!([])
+    );
+    // Junto a las de ejemplo de su ciudad, primero por ser las más usadas.
+    assert_eq!(usos_en(&e, "Yarumal", &admin).await[0], (YARUMAL.to_owned(), 4));
+    assert_eq!(usos_en(&e, "Rionegro", &admin).await[0], (RIONEGRO.to_owned(), 2));
+    let oficinas = get(&e, "/api/v1/envios/oficinas", &admin).await;
+    let rionegro = oficinas
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["direccion"] == RIONEGRO)
+        .unwrap();
+    assert_eq!(rionegro["departamento"], "Antioquia");
+    assert_eq!(rionegro["transportadora"]["nombre"], "Interrapidísimo");
+    assert_eq!(
+        ids(&get(&e, "/api/v1/envios/oficinas/propuestas", &dueno_b).await),
+        de_b
+    );
+    assert_eq!(
+        revisar(&e, &admin).await,
+        json!({ "pedidos": 6, "en_la_lista": 6, "propuestas": 0 })
+    );
+    let creadas: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM auditoria.registro WHERE empresa_id = $1 AND accion = 'oficina.creada'",
+    )
+    .bind(admin.empresa.unwrap())
+    .fetch_one(&e.base.propietario)
+    .await
+    .unwrap();
+    assert_eq!(creadas, 2);
     e.terminar().await;
 }

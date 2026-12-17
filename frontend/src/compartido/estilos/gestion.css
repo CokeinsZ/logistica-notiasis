@@ -430,7 +430,8 @@ details.oficinas-de-la-ciudad .registro .fila span {
   overflow-wrap: anywhere;
 }
 
-/* NOT-01 · Los productos de una plantilla: fichas de los elegidos y una lista desplegable con buscador. */
+/* Los productos de una plantilla (NOT-01) o de una transportadora en una ciudad (ENV-02): fichas de los elegidos y
+   una lista desplegable con buscador. */
 fieldset.elegir-productos {
   border: 0;
   margin: 12px 0 0;
@@ -525,4 +526,9 @@ fieldset.elegir-productos {
 
 .combo-opciones .casilla:last-child {
   border-bottom: 0;
+}
+
+/* Uno que ya está elegido en otro lugar (ej: ya va con otra transportadora en la ciudad). */
+.combo-opciones .casilla.ocupado {
+  color: var(--tenue);
 }
