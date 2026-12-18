@@ -5673,6 +5673,30 @@
         }
       }
     },
+    "/api/v1/tiendas": {
+      "get": {
+        "tags": [
+          "pedidos"
+        ],
+        "summary": "Las tiendas de la empresa, por país y nombre, para elegir con cuál se trabaja. Con una tienda en\n`X-Notiasis-Tienda`, Mi día, «Por pasar a Dropi», «Novedades y oficina», el reparto, los pedidos (búsqueda, listas\ny descargas), los productos sin catálogo, el tablero, el desempeño, los cortes y la sincronización muestran solo lo\nde esa tienda. Cualquier miembro las ve.",
+        "operationId": "tiendas",
+        "responses": {
+          "200": {
+            "description": "Correcto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TiendaRespuesta"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/yo/contrasena": {
       "put": {
         "tags": [
@@ -13377,6 +13401,32 @@
           "tomado_por_otra": {
             "type": "boolean",
             "description": "En el Mi día de una persona, otra lo está gestionando (va al final de su color)."
+          }
+        }
+      },
+      "TiendaRespuesta": {
+        "type": "object",
+        "description": "Una tienda de la empresa (una cuenta de Dropi).",
+        "required": [
+          "id",
+          "nombre",
+          "pais"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Va en `X-Notiasis-Tienda` para trabajar solo con ella."
+          },
+          "nombre": {
+            "type": "string",
+            "description": "El nombre de la cuenta de Dropi.",
+            "example": "Tienda Colombia"
+          },
+          "pais": {
+            "type": "string",
+            "description": "ISO 3166-1 alfa-2.",
+            "example": "CO"
           }
         }
       },

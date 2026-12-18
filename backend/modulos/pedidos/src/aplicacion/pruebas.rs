@@ -31,6 +31,8 @@ struct Memoria {
     estados: Mutex<Vec<(IdEmpresa, EstadoExterno)>>,
     sin_catalogo: Vec<(IdEmpresa, ProductoSinCatalogo)>,
     busquedas: Mutex<Vec<(String, u32)>>,
+    /// La tienda que se pidió en cada búsqueda y en cada lista de productos sin catálogo (lo filtra la base).
+    tiendas_pedidas: Mutex<Vec<Option<i64>>>,
     listas: Mutex<Vec<(FiltroDeLista, Option<Cursor>, u32)>>,
     conteos: Mutex<u32>,
     contar_como: Mutex<Option<u32>>,
@@ -63,9 +65,11 @@ impl RepositorioPedidos<()> for Memoria {
         _: &mut (),
         empresa: IdEmpresa,
         texto: &str,
+        tienda: Option<i64>,
         limite: u32,
     ) -> Result<Vec<PedidoResumen>, ErrorPersistencia> {
         self.busquedas.lock().unwrap().push((texto.to_owned(), limite));
+        self.tiendas_pedidas.lock().unwrap().push(tienda);
         Ok(self
             .pedidos
             .iter()
@@ -104,6 +108,25 @@ impl RepositorioPedidos<()> for Memoria {
         *self.conteos.lock().unwrap() += 1;
         let reales = u32::try_from(self.de_la_lista(empresa, filtro).len()).unwrap();
         Ok(self.contar_como.lock().unwrap().unwrap_or(reales))
+    }
+
+    async fn tiendas(&self, _: &mut (), empresa: IdEmpresa) -> Result<Vec<Tienda>, ErrorPersistencia> {
+        Ok(if empresa == IdEmpresa::nuevo(1) {
+            vec![
+                Tienda {
+                    id: 10,
+                    nombre: "Tienda principal".into(),
+                    pais: "CO".into(),
+                },
+                Tienda {
+                    id: 11,
+                    nombre: "Tienda Guatemala".into(),
+                    pais: "GT".into(),
+                },
+            ]
+        } else {
+            Vec::new()
+        })
     }
 
     async fn zona(&self, _: &mut (), _: IdEmpresa) -> Result<jiff::tz::TimeZone, ErrorPersistencia> {
@@ -200,7 +223,9 @@ impl RepositorioPedidos<()> for Memoria {
         &self,
         _: &mut (),
         empresa: IdEmpresa,
+        tienda: Option<i64>,
     ) -> Result<Vec<ProductoSinCatalogo>, ErrorPersistencia> {
+        self.tiendas_pedidas.lock().unwrap().push(tienda);
         Ok(self
             .sin_catalogo
             .iter()
@@ -322,6 +347,7 @@ fn entorno_con(pedidos: i64) -> Entorno {
             ),
         ],
         busquedas: Mutex::default(),
+        tiendas_pedidas: Mutex::default(),
         listas: Mutex::default(),
         conteos: Mutex::default(),
         contar_como: Mutex::default(),
@@ -654,6 +680,58 @@ async fn los_productos_sin_catalogo_son_para_quien_gestiona_productos() {
 }
 
 // ---------------------------------------------------------------------------------------------------
+// La tienda de trabajo
+// ---------------------------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn las_tiendas_las_ve_cualquier_miembro_y_las_consultas_llevan_la_de_trabajo() {
+    let e = entorno();
+    let sin_permisos = confirmador([]);
+    let tiendas = e.casos.tiendas(&sin_permisos).await.unwrap();
+    let nombres: Vec<&str> = tiendas.iter().map(|t| t.nombre.as_str()).collect();
+    assert_eq!(nombres, ["Tienda principal", "Tienda Guatemala"]);
+
+    // Con una tienda elegida, la búsqueda, la lista, la exportación y los productos sin catálogo la piden (la base
+    // filtra); sin ella, todas.
+    let en_una = confirmador_con_todo().con_tienda(Some(11));
+    e.casos.buscar(&en_una, "ana").await.unwrap();
+    e.casos.buscar(&confirmador_con_todo(), "ana").await.unwrap();
+    e.casos.productos_sin_catalogo(&en_una).await.unwrap();
+    assert_eq!(
+        *e.memoria.tiendas_pedidas.lock().unwrap(),
+        [Some(11), None, Some(11)]
+    );
+
+    // El filtro que llega del HTTP no trae tienda: la pone el caso de uso con la del actor.
+    let mut con_otra = filtro(&[], None, None, "");
+    con_otra.tienda = Some(99);
+    e.casos.listar(&en_una, con_otra.clone(), None).await.unwrap();
+    e.casos
+        .listar(&confirmador_con_todo(), con_otra, None)
+        .await
+        .unwrap();
+    let tiendas: Vec<Option<i64>> = e
+        .memoria
+        .listas
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(f, _, _)| f.tienda)
+        .collect();
+    assert_eq!(tiendas, [Some(11), None]);
+
+    e.casos
+        .exportar(&en_una, filtro(&[], None, None, ""), Formato::Csv, ip())
+        .await
+        .unwrap();
+    let despues = e.auditoria.entradas()[0].despues.clone().unwrap();
+    assert_eq!(
+        despues["tienda"], 11,
+        "la auditoría dice de qué tienda se descargó"
+    );
+}
+
+// ---------------------------------------------------------------------------------------------------
 // Listas (PED-10) y exportación (PED-11)
 // ---------------------------------------------------------------------------------------------------
 
@@ -663,6 +741,7 @@ fn filtro(grupos: &[Grupo], desde: Option<&str>, hasta: Option<&str>, texto: &st
         desde: desde.map(|d| d.parse().unwrap()),
         hasta: hasta.map(|h| h.parse().unwrap()),
         texto: Some(texto.to_owned()),
+        tienda: None,
     }
 }
 
@@ -855,6 +934,7 @@ async fn la_exportacion_sale_segun_permiso_y_queda_en_la_auditoria_sin_datos_per
             "desde": "2026-12-01",
             "hasta": "2026-12-05",
             "con_texto": true,
+            "tienda": null,
             "pedidos": 3,
             "con_datos_de_clientes": true,
             "con_valores": true,

@@ -72,6 +72,7 @@ impl TryFrom<FilaConfiguracion> for Configuracion {
 #[derive(sqlx::FromRow)]
 struct FilaCuenta {
     id: i64,
+    fuente_id: i64,
     nombre: String,
     pais: String,
     moneda: String,
@@ -114,6 +115,7 @@ impl TryFrom<FilaCuenta> for Cuenta {
         };
         Ok(Self {
             id: f.id,
+            fuente: f.fuente_id,
             nombre: f.nombre,
             pais: f.pais,
             moneda: f.moneda,
@@ -146,7 +148,8 @@ impl TryFrom<FilaCuenta> for Cuenta {
 /// `filtro`: un texto fijo del código, nunca datos (van como parámetros).
 fn consulta_de_cuentas(filtro: &'static str) -> sqlx::AssertSqlSafe<String> {
     sqlx::AssertSqlSafe(format!(
-        "SELECT c.id, c.nombre, c.pais, p.moneda, p.zona_horaria, c.token_final, c.token_rechazado_en, c.activa, \
+        "SELECT c.id, c.fuente_id, c.nombre, c.pais, p.moneda, p.zona_horaria, c.token_final, c.token_rechazado_en, \
+                c.activa, \
                 {COLUMNAS_CONFIGURACION}, c.historial_desde, c.historial_cursor, c.historial_completo_en, \
                 c.pendientes_en, c.nuevos_en, c.cambios_en, c.conciliacion_en, \
                 cardinality(c.conciliacion_dias) AS conciliacion_pendiente, \

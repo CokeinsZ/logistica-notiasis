@@ -355,6 +355,7 @@ fn filtro_de_lista(
             desde,
             hasta,
             texto: Some(q.to_owned()),
+            tienda: None,
         }),
         (g, d, h) => Err(ErrorPedidos::Datos(
             [g.err(), d.err(), h.err()].into_iter().flatten().collect(),

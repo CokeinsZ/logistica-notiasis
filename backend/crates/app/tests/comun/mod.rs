@@ -168,12 +168,48 @@ impl Entorno {
         cookie: Option<&str>,
         empresa: Option<i64>,
     ) -> Respuesta {
+        self.pedir_con_tienda(metodo, ruta, cuerpo, cookie, empresa, None)
+            .await
+    }
+
+    /// Como [`Entorno::pedir`], con la tienda de trabajo en `X-Notiasis-Tienda` (como la manda la pantalla).
+    pub async fn pedir_en_tienda(
+        &self,
+        metodo: Method,
+        ruta: &str,
+        cuerpo: Option<Value>,
+        quien: &Persona,
+        tienda: &str,
+    ) -> Respuesta {
+        self.pedir_con_tienda(
+            metodo,
+            ruta,
+            cuerpo,
+            Some(quien.cookie.as_str()),
+            quien.empresa,
+            Some(tienda),
+        )
+        .await
+    }
+
+    async fn pedir_con_tienda(
+        &self,
+        metodo: Method,
+        ruta: &str,
+        cuerpo: Option<Value>,
+        cookie: Option<&str>,
+        empresa: Option<i64>,
+        tienda: Option<&str>,
+    ) -> Respuesta {
         let mut peticion = Request::builder().method(metodo).uri(ruta);
         if let Some(cookie) = cookie {
             peticion = peticion.header(header::COOKIE, cookie);
         }
         if let Some(empresa) = empresa {
             peticion = peticion.header("x-notiasis-empresa", empresa.to_string());
+        }
+        if let Some(tienda) = tienda {
+            peticion = peticion.header("x-notiasis-tienda", tienda);
         }
         let cuerpo = match cuerpo {
             Some(json) => {
@@ -238,12 +274,25 @@ impl Entorno {
     /// Descarga un archivo de la API con la sesión y la empresa de la persona: el estado, las cabeceras y los
     /// bytes.
     pub async fn descargar(&self, ruta: &str, quien: &Persona) -> (StatusCode, HeaderMap, Vec<u8>) {
+        self.descargar_de(ruta, quien, None).await
+    }
+
+    /// Como [`Entorno::descargar`], con una tienda de trabajo (`X-Notiasis-Tienda`) si se da.
+    pub async fn descargar_de(
+        &self,
+        ruta: &str,
+        quien: &Persona,
+        tienda: Option<&str>,
+    ) -> (StatusCode, HeaderMap, Vec<u8>) {
         let mut peticion = Request::builder()
             .method(Method::GET)
             .uri(ruta)
             .header(header::COOKIE, &quien.cookie);
         if let Some(empresa) = quien.empresa {
             peticion = peticion.header("x-notiasis-empresa", empresa.to_string());
+        }
+        if let Some(tienda) = tienda {
+            peticion = peticion.header("x-notiasis-tienda", tienda);
         }
         let respuesta = self
             .app

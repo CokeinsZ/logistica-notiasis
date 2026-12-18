@@ -1,17 +1,18 @@
 # Módulo `productos`
 
-Productos de cada empresa: IDs de Dropi, precios por cantidad con vigencia y proveedores (PRO-01 a PRO-03,
-PRO-05). Con los IDs o el nombre se reconocen los productos de los pedidos (fase 4) y con los precios se revisa
+Productos de cada empresa, por país de Dropi: IDs de Dropi, precios por cantidad con vigencia y proveedores (PRO-01
+a PRO-03, PRO-05). Con los IDs o el nombre se reconocen los productos de los pedidos (fase 4) y con los precios se revisa
 el valor de cada pedido (fase 5). El costo (PRO-06) llega en la fase 9.
 
 Sigue la plantilla de [`envios`](../envios/README.md): capas, reglas y cómo agregar un caso de uso.
 
 | | |
 |---|---|
-| Esquema | `productos`: `producto`, `id_externo` (IDs de Dropi), `precio` (por cantidad, con `vigencia daterange`) y `proveedor`. Todas de una empresa, con RLS |
+| Esquema | `productos`: `producto` (de un país, con su moneda), `id_externo` (IDs de Dropi, por país), `precio` (por cantidad, con `vigencia daterange`) y `proveedor`. Todas de una empresa, con RLS |
 | Funciones | `productos.precio_en(producto, cantidad, fecha)`: el precio que regía ese día (para la alerta de precio) |
-| Casos de uso | `aplicacion/productos.rs` (PRO-01 a PRO-03) y `aplicacion/proveedores.rs` (PRO-05) |
-| Rutas | `GET·POST /productos` · `PUT /productos/{id}` · `GET /productos/{id}/precios` · `GET·POST /proveedores` · `PUT /proveedores/{id}` |
+| Casos de uso | `aplicacion/productos.rs` (PRO-01 a PRO-03 y agregar varios de una vez, PED-09) y `aplicacion/proveedores.rs` (PRO-05) |
+| Fachada (`api.rs`) | `reconocer` (PED-08: el producto de cada línea de un pedido, por ID de Dropi o por nombre, entre los del país de la cuenta), `nombres` y `fichas` (para la ficha de gestión), `precios_en` (la alerta de precio, GES-13) y `catalogo` (todos los productos, para elegirlos en las ciudades de `envios`) |
+| Rutas | `GET·POST /productos` · `POST /productos/varios` (hasta 300 de una vez, desde «Llegan en pedidos y no están en el catálogo»; los que ya están se omiten con el motivo) · `PUT /productos/{id}` · `GET /productos/{id}/precios` · `GET·POST /proveedores` · `PUT /proveedores/{id}` |
 | Exportación (EMP-19) | `api::exportar`: proveedores, productos, IDs de Dropi y precios en CSV |
 | Pantalla | `frontend/src/modulos/productos/`, en `/app/productos` |
 
@@ -19,12 +20,14 @@ Sigue la plantilla de [`envios`](../envios/README.md): capas, reglas y cómo agr
 
 - **Quién**: ven los productos quienes tienen `gestionar_pedidos` (para confirmar) o `gestionar_productos`. Los
   cambian, y ven los proveedores y los productos desactivados, solo quienes tienen `gestionar_productos`.
-- **Nombres**: únicos por empresa sin tildes ni mayúsculas (`producto_nombre_uk`, `proveedor_nombre_uk`).
+- **Nombres**: únicos por empresa (los productos, por empresa y país) sin tildes ni mayúsculas (`producto_nombre_uk`,
+  `proveedor_nombre_uk`).
 - **IDs de Dropi**: un ID es de un solo producto de la empresa. Si ya es de otro, 409 `id_dropi_repetido` con el
   nombre de ese producto, y nada se guarda. Otra empresa sí puede tener el mismo ID: el catálogo de Dropi de un
-  país es uno solo. Los IDs son **por país** (el mismo número puede ser otro producto en otro país). Mientras
-  solo se ofrezca Colombia, la llave es `(empresa_id, id_externo)`; antes de habilitar otro país, pasa a
-  `(empresa_id, pais, id_externo)` ([ADR 0014](../../../docs/decisiones/0014-varios-paises.md#cómo-quedó-en-la-fase-4)).
+  país es uno solo. Los IDs son **por país** (el mismo número puede ser otro producto en otro país): la llave es
+  `(empresa_id, pais, id_externo)` desde que se habilitó Guatemala (migración `20261209210100_productos__por_pais`,
+  [ADR 0014](../../../docs/decisiones/0014-varios-paises.md#cómo-quedó-al-habilitar-guatemala)). Los precios van en
+  la moneda del país del producto (en quetzales, con centavos).
 - **Precios**: `PUT /productos/{id}` trae la lista completa de IDs y precios. Un precio que cambia o se quita
   termina ayer, y el nuevo rige desde hoy (fecha de Bogotá). Si el precio que cambia empezó hoy, se reemplaza:
   fue una corrección. Los que no cambian conservan su fecha. `GET /productos/{id}/precios` da el historial.

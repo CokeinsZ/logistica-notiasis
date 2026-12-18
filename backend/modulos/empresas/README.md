@@ -2,7 +2,9 @@
 
 Empresas (alta solo por la superadministración, inhabilitar, habilitar y cerrar), miembros, roles (Administrador y
 Confirmador), permisos, perfiles, invitaciones, las pausas activas de quienes confirman y el selector de empresa. También
-resuelve el `ActorDeEmpresa` de cada petición (o que la persona está en una pausa activa).
+resuelve el `ActorDeEmpresa` de cada petición (o que la persona está en una pausa activa). La tienda de trabajo
+(EMP-22, la cabecera `X-Notiasis-Tienda`) no pasa por aquí: la lee la capa HTTP de `plataforma` y la agrega al actor;
+las tiendas son las fuentes de `pedidos` (`GET /tiendas`).
 
 - **Reglas**: [acceso-y-empresas.md §3 y §4](../../../docs/diseno/acceso-y-empresas.md) y
   [ADR 0012](../../../docs/decisiones/0012-acceso-sesiones-y-actor-de-empresa.md).
@@ -25,7 +27,7 @@ resuelve el `ActorDeEmpresa` de cada petición (o que la persona está en una pa
 | EMP-01 · EMP-03 · EMP-04 | Registrar empresas (solo la superadministración), inhabilitarlas con motivo, habilitarlas, cerrarlas y ver su uso. En modo plataforma |
 | EMP-05 · EMP-18 | Mis empresas (con permisos efectivos, para el menú) y salir de una |
 | EMP-06 · EMP-17 | Editar la empresa y transferir la propiedad |
-| EMP-19 | `api::exportar`: la empresa, el equipo, sus permisos, los perfiles y las invitaciones (sin la huella del código) en CSV. La exportación entera la arma `crates/app/src/exportacion.rs` (solo el propietario; [§3.1](../../../docs/diseno/acceso-y-empresas.md)) |
+| EMP-19 | `api::exportar`: la empresa, el equipo, sus permisos, los perfiles, las invitaciones (sin la huella del código) y las pausas activas en CSV. La exportación entera la arma `crates/app/src/exportacion.rs` (solo el propietario; [§3.1](../../../docs/diseno/acceso-y-empresas.md)) |
 | EMP-07 · EMP-08 · EMP-09 | Invitaciones personales y enlace abierto (crear, listar, revocar, consultar y aceptar). Aceptar corre en modo plataforma acotado: valida el código y solo toca su empresa |
 | EMP-10 a EMP-16 | Equipo: aprobar, bloquear, reactivar, rol, nombre visible, permisos y perfiles |
 | EMP-21 | Pausas activas: el administrador las programa (fecha y hora en la zona de la empresa, de `configuracion`; desde el minuto en curso y hasta 90 días después; hasta 50 personas a la vez, solo quienes confirman y están activas), las lista, las cancela o las termina ya. Mientras dura, `resolver_actor` devuelve `AccesoAEmpresa::EnPausa` y la API responde 403 `pausa_activa` en esa empresa; `/yo/empresas` trae la siguiente pausa de cada empresa (para el aviso y la pantalla de pausa) |

@@ -7,6 +7,9 @@
 //! Con carteras o asignaciones (fase 8, ver `reparto`), cada persona ve lo que le toca: lo de sus cuentas que no es de
 //! otra persona, lo que le asignaron y lo que marcó; lo que otra está gestionando va al final de su color. Sus
 //! conteos, su ruta y su progreso son de eso. El equipo ve todo, con quién tiene cada pedido.
+//!
+//! Con una tienda de trabajo elegida (`ActorDeEmpresa::tienda`), todo es solo de esa tienda: los pendientes, los
+//! resultados de hoy, el progreso y lo que está por pasar a Dropi.
 
 use std::collections::{HashMap, HashSet};
 
@@ -111,14 +114,18 @@ pub(crate) fn por_pedido(gestiones: Vec<Gestion>) -> HashMap<i64, Vec<Gestion>> 
 }
 
 impl<C: Send> CasosDeUso<C> {
-    /// Los pendientes de la empresa con su estado de gestión, del más viejo al más nuevo.
+    /// Los pendientes de la empresa (o solo los de una tienda) con su estado de gestión, del más viejo al más nuevo.
     pub(super) async fn pendientes(
         &self,
         c: &mut C,
         empresa: IdEmpresa,
+        tienda: Option<i64>,
         hoy: Date,
     ) -> Result<Vec<Pendiente>, ErrorGestion> {
-        let pedidos = self.otros.pendientes(c, empresa).await?;
+        let mut pedidos = self.otros.pendientes(c, empresa).await?;
+        if let Some(tienda) = tienda {
+            pedidos.retain(|p| p.fuente == tienda);
+        }
         let ids: Vec<i64> = pedidos.iter().map(|p| p.id).collect();
         let mut gestiones = por_pedido(self.repositorio.gestiones(c, empresa, &ids).await?);
         Ok(pedidos
@@ -238,7 +245,7 @@ impl<C: Send> CasosDeUso<C> {
         let mut c = self.transacciones.iniciar(actor.alcance()).await?;
         let (momento, ajustes) = self.momento(&mut c, empresa).await?;
         let Momento { hoy, .. } = momento;
-        let todos = self.pendientes(&mut c, empresa, hoy).await?;
+        let todos = self.pendientes(&mut c, empresa, actor.tienda(), hoy).await?;
         let ids_pendientes: HashSet<i64> = todos.iter().map(|p| p.pedido.id).collect();
         let ids: Vec<i64> = ids_pendientes.iter().copied().collect();
         let asignados = self.asignados(&mut c, empresa, &ids, momento.ahora).await?;
@@ -277,19 +284,30 @@ impl<C: Send> CasosDeUso<C> {
             Ver::Persona(u) => Some(u),
             Ver::Equipo => None,
         };
-        let hoy_resultados = self.repositorio.resultados(&mut c, empresa, hoy, usuario).await?;
+        let mut resultados = self.repositorio.resultados(&mut c, empresa, hoy, usuario).await?;
+        let mut marcados = self.repositorio.marcados_el_dia(&mut c, empresa, hoy).await?;
+        if let Some(tienda) = actor.tienda() {
+            let ids: Vec<i64> = resultados
+                .iter()
+                .map(|(id, _)| *id)
+                .chain(marcados.iter().copied())
+                .collect();
+            let de_la_tienda: HashSet<i64> = self
+                .otros
+                .de_la_cuenta(&mut c, empresa, tienda, &ids)
+                .await?
+                .into_iter()
+                .collect();
+            resultados.retain(|(id, _)| de_la_tienda.contains(id));
+            marcados.retain(|id| de_la_tienda.contains(id));
+        }
+        let hoy_resultados = Resultados::de(resultados.into_iter().map(|(_, r)| r));
         let en_ruta: HashSet<i64> = pendientes
             .iter()
             .filter(|p| p.lugar(hoy) == Lugar::Ruta)
             .map(|p| p.pedido.id)
             .collect();
-        let marcados: Vec<i64> = self
-            .repositorio
-            .marcados_el_dia(&mut c, empresa, hoy)
-            .await?
-            .into_iter()
-            .filter(|id| !en_ruta.contains(id))
-            .collect();
+        marcados.retain(|id| !en_ruta.contains(id));
         let marcados_hoy = match ver {
             Ver::Equipo => marcados.len(),
             Ver::Persona(persona) => {
@@ -406,7 +424,7 @@ impl<C: Send> CasosDeUso<C> {
 
     /// GES-20 · Lo marcado que Dropi aún muestra pendiente, de la marca más vieja a la más nueva, con el número
     /// para copiar. Sale solo cuando la sincronización trae el cambio. Quien confirma ve lo que le toca (ver
-    /// `reparto`) y lo que marcó; el administrador, todo.
+    /// `reparto`) y lo que marcó; el administrador, todo. Con una tienda elegida, solo lo de esa tienda.
     pub(crate) async fn por_pasar(&self, actor: &ActorDeEmpresa) -> Result<BandejaPorPasar, ErrorGestion> {
         let vista = Self::exigir_gestion(actor)?;
         let empresa = actor.empresa;
@@ -418,7 +436,7 @@ impl<C: Send> CasosDeUso<C> {
             .pedidos(&mut c, empresa, &marcados)
             .await?
             .into_iter()
-            .filter(Pedido::pendiente)
+            .filter(|p| p.pendiente() && actor.ve_tienda(p.fuente))
             .collect();
         let ids: Vec<i64> = pedidos.iter().map(|p| p.id).collect();
         let mut gestiones = por_pedido(self.repositorio.gestiones(&mut c, empresa, &ids).await?);

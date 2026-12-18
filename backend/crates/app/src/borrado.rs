@@ -4,9 +4,10 @@
 //! En cada empresa, en una sola transacción, borra los pedidos con más de 3 meses (creados antes de hoy menos 3
 //! meses, en la zona de la empresa) con sus líneas, su historial, sus gestiones, notas y anticipos, los comprobantes
 //! de esos anticipos y los clientes que se quedan sin pedidos. Antes guarda los totales para los reportes, sin datos
-//! personales, y verifica que el tablero y el desempeño den lo mismo antes y después; si no, no borra nada. La
-//! sincronización ya no vuelve a traer pedidos de esos días. Los usos de las oficinas y sus propuestas (ENV-09) se
-//! vuelven a contar con los pedidos que quedan. Con `--simulacro` hace todo y lo revierte.
+//! personales, y verifica que el tablero y el desempeño (de toda la empresa y de cada tienda) den lo mismo antes y
+//! después; si no, no borra nada. La sincronización ya no vuelve a traer pedidos de esos días. Los usos de las
+//! oficinas y sus propuestas (ENV-09) se vuelven a contar con los pedidos que quedan. Con `--simulacro` hace todo y lo
+//! revierte.
 //!
 //! Cada módulo borra lo suyo por su API; este comando solo los pone en orden. Lo de una empresa que falla no frena a
 //! las demás. Corre en el contenedor de la API: es el que tiene la carpeta de los comprobantes.
@@ -120,6 +121,23 @@ fn bd(error: impl fmt::Display) -> String {
     format!("Error de la base de datos: {error}")
 }
 
+/// Las huellas de los reportes: la de toda la empresa y la de cada tienda (cada fuente de pedidos).
+async fn huellas(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    tiendas: &[i64],
+) -> Result<Vec<reportes::api::Huella>, String> {
+    let mut huellas = vec![reportes::api::huella(c, empresa, None).await.map_err(bd)?];
+    for tienda in tiendas {
+        huellas.push(
+            reportes::api::huella(c, empresa, Some(*tienda))
+                .await
+                .map_err(bd)?,
+        );
+    }
+    Ok(huellas)
+}
+
 /// Borra los pedidos de la empresa creados hasta `hasta` y lo que depende de ellos (ver el módulo). `carpeta`: la de
 /// los comprobantes. Con `simulacro`, revierte todo y no toca el disco. Si algo falla, no se borra nada.
 pub async fn borrar_empresa(
@@ -140,7 +158,13 @@ pub async fn borrar_empresa(
     let para_borrar = pedidos::api::para_borrar(&mut c, empresa, hasta)
         .await
         .map_err(bd)?;
-    let antes = reportes::api::huella(&mut c, empresa).await.map_err(bd)?;
+    let tiendas: Vec<i64> = pedidos::api::fuentes(&mut c, empresa)
+        .await
+        .map_err(bd)?
+        .into_iter()
+        .map(|f| f.id)
+        .collect();
+    let antes = huellas(&mut c, empresa, &tiendas).await?;
 
     let ids = &para_borrar.ids;
     let totales = reportes::api::guardar_totales(&mut c, empresa, ids)
@@ -186,7 +210,7 @@ pub async fn borrar_empresa(
         ));
     }
 
-    let despues = reportes::api::huella(&mut c, empresa).await.map_err(bd)?;
+    let despues = huellas(&mut c, empresa, &tiendas).await?;
     if antes != despues {
         c.revertir().await.map_err(bd)?;
         return Err(

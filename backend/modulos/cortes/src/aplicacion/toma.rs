@@ -1,5 +1,6 @@
 //! COR-01 y COR-02 · Tomar cortes: la foto de los números de la plataforma y, en los de gestión, una fila por
-//! persona. Lo usan el worker (los programados, [`tomar_programados`]) y el caso de uso del corte manual.
+//! persona, de todas las tiendas y de cada una (para verlos con una tienda elegida). Lo usan el worker (los
+//! programados, [`tomar_programados`]) y el caso de uso del corte manual.
 
 use jiff::Timestamp;
 use jiff::civil::{Date, Time};
@@ -8,7 +9,7 @@ use nucleo::{ErrorPersistencia, IdEmpresa, IdUsuario};
 
 use super::puertos::{AjustesDeLaEmpresa, NuevoCorte, PedidosAhora, RepositorioCortes};
 use crate::api::Equipo;
-use crate::dominio::{Plataforma, SalidaDelDia, Semaforo, Tipo, filas_de_gestion, que_toca};
+use crate::dominio::{GestionDelDia, Plataforma, SalidaDelDia, Semaforo, Tipo, filas_de_gestion, que_toca};
 
 fn contar(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
@@ -57,7 +58,7 @@ pub(crate) async fn tomar<C: Send>(
     let plataforma = plataforma(&pedidos, fecha, &salidas);
     let mut ids = Vec::new();
     for &(tipo, hora_programada) in tipos {
-        let filas = match tipo {
+        let (filas, por_tienda) = match tipo {
             Tipo::Gestion => {
                 let gestiones = repositorio.gestiones_del_dia(c, empresa, fecha, desde).await?;
                 let quienes: Vec<IdUsuario> = equipo
@@ -66,9 +67,23 @@ pub(crate) async fn tomar<C: Send>(
                     .into_iter()
                     .map(|(u, _)| u)
                     .collect();
-                filas_de_gestion(&quienes, &gestiones, &salidas)
+                let mut por_tienda = Vec::new();
+                for tienda in repositorio.tiendas(c, empresa).await? {
+                    let de_la_tienda: Vec<GestionDelDia> = gestiones
+                        .iter()
+                        .filter(|g| g.tienda == Some(tienda))
+                        .cloned()
+                        .collect();
+                    let sus_salidas: Vec<SalidaDelDia> = salidas
+                        .iter()
+                        .filter(|s| s.tienda == Some(tienda))
+                        .copied()
+                        .collect();
+                    por_tienda.push((tienda, filas_de_gestion(&quienes, &de_la_tienda, &sus_salidas)));
+                }
+                (filas_de_gestion(&quienes, &gestiones, &salidas), por_tienda)
             }
-            Tipo::Plataforma => Vec::new(),
+            Tipo::Plataforma => (Vec::new(), Vec::new()),
         };
         let corte = NuevoCorte {
             tipo,
@@ -78,6 +93,7 @@ pub(crate) async fn tomar<C: Send>(
             tomado_por,
             plataforma,
             filas,
+            por_tienda,
         };
         if let Some(id) = repositorio.guardar(c, empresa, &corte).await? {
             ids.push(id);

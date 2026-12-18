@@ -1,5 +1,6 @@
 import { NavLink, Navigate, Outlet, useLocation } from 'react-router';
 
+import { nombreDelPais } from '@compartido/formato/pais';
 import { useTema } from '@compartido/tema';
 import { useSesion } from '@modulos/acceso';
 
@@ -9,6 +10,7 @@ import { EstadoApi } from './EstadoApi';
 import { useEventosEnVivo } from './eventos';
 import { AvisoDePausa, PantallaDePausa, usePausaActiva } from './Pausa';
 import { MENU, usePuedeVer } from './secciones';
+import { useTienda } from './tienda';
 
 /** La pantalla de entrada: Mi día para quien gestiona pedidos (el trabajo del día); para quien solo sigue novedades
  * y oficina, ese seguimiento; si no, envíos. */
@@ -18,6 +20,33 @@ export function Inicio() {
   return <Navigate to={inicio} replace />;
 }
 
+/** La tienda de trabajo (17/12/2026): una de las cuentas de Dropi de la empresa, o todas. Solo si tiene más de una. */
+function SelectorDeTienda() {
+  const { tienda, tiendas, elegir } = useTienda();
+  if (tiendas.length < 2) return null;
+  // Con tiendas de varios países, el país ayuda a distinguirlas.
+  const variosPaises = new Set(tiendas.map((t) => t.pais)).size > 1;
+  return (
+    <span className="persona">
+      <label className="oculto" htmlFor="selector-tienda">
+        Tienda
+      </label>
+      <select
+        id="selector-tienda"
+        value={tienda?.id ?? ''}
+        onChange={(e) => elegir(e.target.value ? Number(e.target.value) : null)}
+      >
+        <option value="">Todas las tiendas</option>
+        {tiendas.map((t) => (
+          <option key={t.id} value={t.id}>
+            {variosPaises ? `${t.nombre} · ${nombreDelPais(t.pais)}` : t.nombre}
+          </option>
+        ))}
+      </select>
+    </span>
+  );
+}
+
 /** Rutas que se pueden ver sin una empresa elegida. */
 const SIN_EMPRESA = ['/app/elegir-empresa', '/app/cuenta', '/app/plataforma'];
 
@@ -25,6 +54,7 @@ export function Cascaron() {
   const { tema, alternar } = useTema();
   const sesion = useSesion();
   const { empresa, empresas, cargando, elegir, puede } = useEmpresa();
+  const { tienda, cargando: cargandoTienda } = useTienda();
   const puedeVer = usePuedeVer();
   const { pathname } = useLocation();
   // EMP-21 · Durante una pausa activa, la empresa no le responde: ni pantallas ni cambios en vivo.
@@ -33,8 +63,8 @@ export function Cascaron() {
   useEventosEnVivo(enPausa ? null : (empresa?.id ?? null));
 
   const superadministrador = Boolean(sesion.data?.es_superadministrador);
-  // Hasta saber con qué empresa se trabaja, las pantallas no piden datos (irían sin X-Notiasis-Empresa).
-  if (cargando) return <p className="cargando">Cargando…</p>;
+  // Hasta saber con qué empresa y tienda se trabaja, las pantallas no piden datos (irían sin sus cabeceras).
+  if (cargando || cargandoTienda) return <p className="cargando">Cargando…</p>;
   const necesitaEmpresa = !SIN_EMPRESA.some((ruta) => pathname.startsWith(ruta));
   if (!empresa && necesitaEmpresa) {
     const sinEmpresas = empresas.length === 0 && superadministrador;
@@ -65,6 +95,7 @@ export function Cascaron() {
               ) : (
                 empresa && <span className="persona">{empresa.nombre}</span>
               )}
+              {empresa && <SelectorDeTienda />}
               <Avisos empresa={empresa?.id ?? null} />
               <NavLink className="boton-claro" to="/app/cuenta" aria-label={`Mi cuenta (${sesion.data?.nombre ?? ''})`}>
                 👤
@@ -98,8 +129,8 @@ export function Cascaron() {
         ) : (
           <>
             {pausa.tipo === 'proxima' && <AvisoDePausa inicio={pausa.inicio} fin={pausa.fin} ahora={pausa.ahora} />}
-            {/* Al cambiar de empresa, las pantallas se montan de nuevo y piden todo con la nueva. */}
-            <Outlet key={empresa?.id ?? 'sin-empresa'} context={{ puede }} />
+            {/* Al cambiar de empresa o de tienda, las pantallas se montan de nuevo y piden todo con la nueva. */}
+            <Outlet key={`${empresa?.id ?? 'sin-empresa'}:${tienda?.id ?? 'todas'}`} context={{ puede }} />
           </>
         )}
       </main>

@@ -11,13 +11,14 @@ Sigue la plantilla de [`envios`](../envios/README.md): capas, reglas y cómo agr
 | | |
 |---|---|
 | Esquema | `fuente` (una por cuenta de Dropi, con su país), `estado_externo` (por país, con su grupo), `pedido`, `linea`, `historial_estado`, `retencion` (hasta qué día se borraron los pedidos de la empresa) |
-| Funciones | `pedidos.buscar` (`SECURITY DEFINER`, siempre dentro de `nucleo.empresa_actual()`, [ADR 0010](../../../docs/decisiones/0010-jit-off-y-busqueda-security-definer.md)); triggers que copian el grupo del estado al pedido y lo propagan cuando cambia |
-| Fachada (`api.rs`) | `registrar` (una página de pedidos), `para_gestion` y `en_seguimiento` (los pedidos en novedad u oficina, con desde cuándo están en su grupo: GES-18, GES-19), `retirar_ausentes` (regla del 70 %), `guardados_por_dia`, `crear_fuente`, `renombrar_fuente`, `ubicar` y `relacionar_producto` (PED-08, cuando cambia el catálogo); para el [borrado mensual](../../../docs/borrado-mensual.md), `para_borrar`, `borrar` y `borrados_hasta`; y `direcciones_con` (ENV-09): las direcciones con una frase («reclama en oficina»), agrupadas con su lugar, transportadora, cuántos pedidos y el último, para que `envios` cuente los usos de sus oficinas y proponga otras. Corren en la transacción de quien llama EMP-19: `exportar` (fuentes, estados, pedidos, líneas, historial y retención en CSV). |
-| Casos de uso | `aplicacion/mod.rs`: buscar, listar por páginas y exportar (PED-10, PED-11), ficha (con el historial del cliente, CLI-02: cuántos pedidos tiene por grupo y los 20 más recientes, reconocido por su celular), estados y su grupo, productos sin catálogo |
+| Funciones | `pedidos.buscar(texto, límite, fuente)` (`SECURITY DEFINER`, siempre dentro de `nucleo.empresa_actual()`, [ADR 0010](../../../docs/decisiones/0010-jit-off-y-busqueda-security-definer.md); con una fuente, solo sus pedidos); triggers que copian el grupo del estado al pedido y lo propagan cuando cambia |
+| Vistas publicadas | Para `reportes` y `cortes`, sin datos personales: `v_pedido`, `v_linea`, `v_historial_estado`, `v_resumen_cliente` y, para la tienda de trabajo, `v_fuente` (las tiendas) y `v_fuente_del_pedido` (la tienda de cada pedido, también de los retirados) |
+| Fachada (`api.rs`) | Corren en la transacción de quien llama. Para `dropi`: `registrar` (una página de pedidos), `retirar_ausentes` (regla del 70 %), `guardados_por_dia` (la conciliación, DRO-08), `crear_fuente` y `renombrar_fuente`. Para `gestion`: `fuentes` (las tiendas, por país y nombre), `de_la_fuente` (de unos pedidos, los de una tienda: la tienda de trabajo), `pendientes`, `para_gestion`, `para_gestionar` (bloquea el pedido mientras se registra la gestión), `de_los_clientes` (GES-14), `en_seguimiento` (los pedidos en novedad u oficina, con desde cuándo están en su grupo: GES-18, GES-19), `historial` y `ultima_salida_de_pendiente` (GES-08). Para `productos` y `envios`: `ubicar`, `relacionar_producto` (PED-08, cuando cambia el catálogo) y `direcciones_con` (ENV-09: las direcciones con una frase, «reclama en oficina», agrupadas con su lugar, transportadora, cuántos pedidos y el último, para que `envios` cuente los usos de sus oficinas y proponga otras). Para el [borrado mensual](../../../docs/borrado-mensual.md): `para_borrar`, `borrar` y `borrados_hasta`. Para la operación: `creados_por_empresa` (OPS-03). EMP-19: `exportar` (fuentes, estados, pedidos, líneas, historial y retención en CSV). |
+| Casos de uso | `aplicacion/mod.rs`: buscar, listar por páginas y exportar (PED-10, PED-11), ficha (con el historial del cliente, CLI-02: cuántos pedidos tiene por grupo y los 20 más recientes, reconocido por su celular), estados y su grupo, productos sin catálogo, las tiendas de la empresa (EMP-22) |
 | Dominio | `dominio/exportacion.rs`: el CSV y el XLSX de la descarga (un ZIP mínimo con `flate2`, sin dependencias de hojas de cálculo) |
 | Otros módulos | La zona de la empresa para la hora de cada pedido en la descarga (`configuracion::api::zona_horaria`) |
-| Rutas | `GET /pedidos?q=&grupos=&desde=&hasta=&cursor=` · `GET /pedidos/exportacion.csv` · `GET /pedidos/exportacion.xlsx` · `GET /pedidos/{id}` · `GET /pedidos/productos-sin-catalogo` · `GET /estados-dropi` · `PUT /estados-dropi/{id}` |
-| Pantalla | `frontend/src/modulos/pedidos/`: búsqueda y ficha en `/app/pedidos` (quien gestiona pedidos abre también la ficha de gestión, que pone la app para no depender de `gestion`), la lista de una tarjeta del tablero con su descarga (`ListaDePedidos` y `FichaPedido` se exportan para `reportes`), estados en `/app/estados`, productos sin catálogo en `/app/productos` |
+| Rutas | `GET /pedidos?q=&grupos=&desde=&hasta=&cursor=` · `GET /pedidos/exportacion.csv` · `GET /pedidos/exportacion.xlsx` · `GET /pedidos/{id}` · `GET /pedidos/productos-sin-catalogo` · `GET /estados-dropi` · `PUT /estados-dropi/{id}` · `GET /tiendas` |
+| Pantalla | `frontend/src/modulos/pedidos/`: búsqueda y ficha en `/app/pedidos` (quien gestiona pedidos abre también la ficha de gestión, que pone la app para no depender de `gestion`), la lista de una tarjeta del tablero con su descarga (`ListaDePedidos` y `FichaPedido` se exportan para `reportes`), estados en `/app/estados`, productos sin catálogo en `/app/productos` (con «Agregar» y «Agregar todos al catálogo», que guarda `productos`) |
 
 Quién puede qué:
 
@@ -27,6 +28,7 @@ Quién puede qué:
 - **`ver_valores`**: además ve los montos.
 - **Administrador**: decide el grupo de cada estado.
 - **`gestionar_productos`**: ve los productos sin catálogo.
+- **Cualquier miembro**: ve las tiendas de la empresa (para elegir la de trabajo).
 
 ## Reglas propias
 
@@ -63,6 +65,9 @@ Quién puede qué:
      `+`, `-`, `@`, tabulador o retorno (inyección de fórmulas, OWASP); en el XLSX todo el texto va como texto;
    - cada descarga queda en la auditoría con el filtro y cuántos pedidos, sin el texto buscado (puede ser un
      nombre o un celular).
+9. **La tienda de trabajo** (EMP-22): con una tienda elegida (`X-Notiasis-Tienda`, en el `ActorDeEmpresa`), la
+   búsqueda, las listas, sus descargas (la auditoría dice de qué tienda) y los productos sin catálogo son solo de
+   ella. La ficha de un pedido, con el historial del cliente, y los estados no cambian con la tienda.
 
 ## Pruebas
 
@@ -71,4 +76,5 @@ cargo test -p pedidos                   # grupos sugeridos, líneas, regla del 7
 cargo test -p app --test pedidos        # con PostgreSQL: registro, historial, grupos de los estados, retiro,
                                         # búsqueda aislada por empresa, listas por páginas, descargas y
                                         # productos sin catálogo
+cargo test -p app --test tiendas        # la tienda de trabajo en todas las pantallas y en el borrado mensual
 ```

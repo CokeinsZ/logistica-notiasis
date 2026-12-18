@@ -40,8 +40,11 @@ pub(crate) struct NuevoCorte {
     pub(crate) tomado_en: Timestamp,
     pub(crate) tomado_por: Option<IdUsuario>,
     pub(crate) plataforma: Plataforma,
-    /// Solo en los de gestión.
+    /// Solo en los de gestión: las de todas las tiendas o, al leer con una tienda, las de esa tienda (vacías en un
+    /// corte de antes del 17/12/2026, que no las tiene).
     pub(crate) filas: Vec<(Fila, Cuentas)>,
+    /// Solo al guardar uno de gestión: las filas de cada tienda de la empresa.
+    pub(crate) por_tienda: Vec<(i64, Vec<(Fila, Cuentas)>)>,
 }
 
 /// Un corte guardado.
@@ -80,6 +83,9 @@ pub(crate) trait RepositorioCortes<C: Send>: Send + Sync + fmt::Debug {
         fecha: Date,
     ) -> Result<Option<Timestamp>, ErrorPersistencia>;
 
+    /// Las tiendas de la empresa (las fuentes de `pedidos`), por id.
+    async fn tiendas(&self, c: &mut C, empresa: IdEmpresa) -> Result<Vec<i64>, ErrorPersistencia>;
+
     /// Los pedidos de la empresa en este momento, con `hoy` como el día del corte.
     async fn pedidos_ahora(
         &self,
@@ -114,13 +120,15 @@ pub(crate) trait RepositorioCortes<C: Send>: Send + Sync + fmt::Debug {
         corte: &NuevoCorte,
     ) -> Result<Option<i64>, ErrorPersistencia>;
 
-    /// Los cortes tomados entre esos días, del más nuevo al más viejo.
+    /// Los cortes tomados entre esos días, del más nuevo al más viejo, con las filas de todas las tiendas (`None`) o
+    /// las de una.
     async fn cortes(
         &self,
         c: &mut C,
         empresa: IdEmpresa,
         desde: Date,
         hasta: Date,
+        tienda: Option<i64>,
     ) -> Result<Vec<Corte>, ErrorPersistencia>;
 }
 

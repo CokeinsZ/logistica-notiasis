@@ -40,6 +40,8 @@ pub(crate) struct Prueba {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Cuenta {
     pub(crate) id: i64,
+    /// Su fuente de pedidos en `pedidos`: la tienda.
+    pub(crate) fuente: i64,
     pub(crate) nombre: String,
     pub(crate) pais: String,
     pub(crate) moneda: String,

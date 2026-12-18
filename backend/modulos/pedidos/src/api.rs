@@ -187,6 +187,16 @@ pub async fn fuentes(
     para_gestion::fuentes(c, empresa).await
 }
 
+/// De unos pedidos de la empresa, los de una fuente (la tienda de trabajo), por id.
+pub async fn de_la_fuente(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    fuente: i64,
+    ids: &[i64],
+) -> Result<Vec<i64>, ErrorPersistencia> {
+    para_gestion::de_la_fuente(c, empresa, fuente, ids).await
+}
+
 pub async fn renombrar_fuente(
     c: &mut UnidadDeTrabajo,
     empresa: IdEmpresa,

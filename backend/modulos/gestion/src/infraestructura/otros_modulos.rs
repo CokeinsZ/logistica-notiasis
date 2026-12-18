@@ -341,6 +341,16 @@ impl OtrosModulos<UnidadDeTrabajo> for OtrosModulosPg {
             .collect())
     }
 
+    async fn de_la_cuenta(
+        &self,
+        c: &mut UnidadDeTrabajo,
+        empresa: IdEmpresa,
+        cuenta: i64,
+        ids: &[i64],
+    ) -> Result<Vec<i64>, ErrorPersistencia> {
+        pedidos::api::de_la_fuente(c, empresa, cuenta, ids).await
+    }
+
     async fn pedidos_de_clientes(
         &self,
         c: &mut UnidadDeTrabajo,

@@ -11,7 +11,7 @@ use plataforma::base_datos::{UnidadDeTrabajo, a_error_persistencia};
 
 use crate::aplicacion::puertos::{
     Anticipo, Atribucion, Etiqueta, Motivo, Nota, NotasDelPedido, NuevaGestion, NuevaNota,
-    RepositorioGestion, Resultados,
+    RepositorioGestion, ResultadoDelDia,
 };
 use crate::dominio::anticipo::{DatosAnticipo, MedioDePago};
 use crate::dominio::motivo::DatosMotivo;
@@ -486,21 +486,17 @@ impl RepositorioGestion<UnidadDeTrabajo> for GestionPg {
         empresa: IdEmpresa,
         fecha: Date,
         usuario: Option<IdUsuario>,
-    ) -> Result<Resultados, ErrorPersistencia> {
+    ) -> Result<Vec<(i64, ResultadoDelDia)>, ErrorPersistencia> {
         // Uno por pedido: confirmado gana a cancelado y este a gestionado (como `gestion.v_resultado_diario`).
-        let filas: Vec<(String, i64)> = sqlx::query_as(
-            "SELECT r.resultado, count(*) FROM ( \
-                 SELECT DISTINCT ON (g.pedido_id) g.pedido_id, \
-                        CASE g.resultado WHEN 'confirmado' THEN 'confirmado' WHEN 'cancelado' THEN 'cancelado' \
-                             ELSE 'gestionado' END AS resultado \
-                 FROM gestion.gestion g \
-                 WHERE g.empresa_id = $1 AND g.fecha_operacion = $2 AND g.anulada_en IS NULL \
-                   AND g.proceso = 'confirmacion' \
-                   AND ($3::bigint IS NULL OR g.usuario_id = $3) \
-                 ORDER BY g.pedido_id, \
-                          CASE g.resultado WHEN 'confirmado' THEN 3 WHEN 'cancelado' THEN 2 ELSE 1 END DESC, \
-                          g.registrada_en DESC \
-             ) r GROUP BY r.resultado",
+        let filas: Vec<(i64, String)> = sqlx::query_as(
+            "SELECT DISTINCT ON (g.pedido_id) g.pedido_id, g.resultado::text \
+             FROM gestion.gestion g \
+             WHERE g.empresa_id = $1 AND g.fecha_operacion = $2 AND g.anulada_en IS NULL \
+               AND g.proceso = 'confirmacion' \
+               AND ($3::bigint IS NULL OR g.usuario_id = $3) \
+             ORDER BY g.pedido_id, \
+                      CASE g.resultado WHEN 'confirmado' THEN 3 WHEN 'cancelado' THEN 2 ELSE 1 END DESC, \
+                      g.registrada_en DESC",
         )
         .bind(empresa.valor())
         .bind(fecha.to_sqlx())
@@ -508,15 +504,17 @@ impl RepositorioGestion<UnidadDeTrabajo> for GestionPg {
         .fetch_all(c.conexion())
         .await
         .map_err(a_error_persistencia)?;
-        let mut r = Resultados::default();
-        for (resultado, n) in filas {
-            match resultado.as_str() {
-                "confirmado" => r.confirmados = contar(n),
-                "cancelado" => r.cancelados = contar(n),
-                _ => r.gestionados = contar(n),
-            }
-        }
-        Ok(r)
+        Ok(filas
+            .into_iter()
+            .map(|(pedido, resultado)| {
+                let resultado = match resultado.as_str() {
+                    "confirmado" => ResultadoDelDia::Confirmado,
+                    "cancelado" => ResultadoDelDia::Cancelado,
+                    _ => ResultadoDelDia::Gestionado,
+                };
+                (pedido, resultado)
+            })
+            .collect())
     }
 
     async fn marcados_el_dia(

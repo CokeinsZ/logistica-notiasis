@@ -1995,6 +1995,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tiendas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Las tiendas de la empresa, por país y nombre, para elegir con cuál se trabaja. Con una tienda en
+         *     `X-Notiasis-Tienda`, Mi día, «Por pasar a Dropi», «Novedades y oficina», el reparto, los pedidos (búsqueda, listas
+         *     y descargas), los productos sin catálogo, el tablero, el desempeño, los cortes y la sincronización muestran solo lo
+         *     de esa tienda. Cualquier miembro las ve.
+         */
+        get: operations["tiendas"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/yo/contrasena": {
         parameters: {
             query?: never;
@@ -4880,6 +4902,24 @@ export interface components {
             programado_para_hoy: boolean;
             /** @description En el Mi día de una persona, otra lo está gestionando (va al final de su color). */
             tomado_por_otra: boolean;
+        };
+        /** @description Una tienda de la empresa (una cuenta de Dropi). */
+        TiendaRespuesta: {
+            /**
+             * Format: int64
+             * @description Va en `X-Notiasis-Tienda` para trabajar solo con ella.
+             */
+            id: number;
+            /**
+             * @description El nombre de la cuenta de Dropi.
+             * @example Tienda Colombia
+             */
+            nombre: string;
+            /**
+             * @description ISO 3166-1 alfa-2.
+             * @example CO
+             */
+            pais: string;
         };
         /**
          * @description Qué sincronización se pide.
@@ -10340,6 +10380,26 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    tiendas: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Correcto */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TiendaRespuesta"][];
                 };
             };
         };

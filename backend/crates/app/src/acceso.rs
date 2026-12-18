@@ -1,6 +1,7 @@
 //! *Middleware* de acceso: en cada petición a `/api/v1` resuelve la cookie de sesión (API de
 //! `identidad`) y la empresa pedida en `X-Notiasis-Empresa` (API de `empresas`) y deja un
-//! `ContextoDeAcceso` para los extractores de `plataforma::http` (ADR 0012).
+//! `ContextoDeAcceso` para los extractores de `plataforma::http` (ADR 0012), con la tienda de trabajo de
+//! `X-Notiasis-Tienda` (sin consultar la base: lo de una tienda que no es de la empresa no se ve).
 //!
 //! La empresa también puede llegar en `?empresa=` solo en `/api/v1/eventos`: `EventSource` no
 //! envía cabeceras.
@@ -18,7 +19,7 @@ use empresas::api::AccesoAEmpresa;
 use identidad::ModuloIdentidad;
 use nucleo::IdEmpresa;
 use plataforma::configuracion::Secreto;
-use plataforma::http::acceso::{CABECERA_EMPRESA, ip_del_cliente};
+use plataforma::http::acceso::{CABECERA_EMPRESA, CABECERA_TIENDA, TiendaPedida, ip_del_cliente};
 use plataforma::http::cookies::{leer_cookie, nombre_cookie};
 use plataforma::http::{ContextoDeAcceso, EmpresaPedida, ErrorHttp};
 use plataforma::limitador::Limitador;
@@ -128,12 +129,19 @@ pub async fn resolver_acceso(
         }
         (EmpresaEnPeticion::Valida(_) | EmpresaEnPeticion::MalFormada, _) => EmpresaPedida::NoEncontrada,
     };
+    let tienda = TiendaPedida::de_cabecera(
+        peticion
+            .headers()
+            .get(CABECERA_TIENDA)
+            .map(|v| v.to_str().unwrap_or("")),
+    );
     peticion.extensions_mut().insert(ContextoDeAcceso {
         ip,
         https: estado.https,
         token_sesion: token.map(Secreto::nuevo),
         sesion,
         empresa,
+        tienda,
     });
     siguiente.run(peticion).await
 }

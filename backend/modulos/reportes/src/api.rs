@@ -78,23 +78,29 @@ pub struct Huella {
     efectividad: Vec<ConfirmadosDe>,
 }
 
-/// Retención · La [`Huella`] de los reportes de la empresa. Si los totales se guardaron bien, es la misma antes y
-/// después de borrar.
-pub async fn huella(c: &mut UnidadDeTrabajo, empresa: IdEmpresa) -> Result<Huella, ErrorPersistencia> {
+/// Retención · La [`Huella`] de los reportes de la empresa (o de una de sus tiendas: una fuente de `pedidos`). Si los
+/// totales se guardaron bien, es la misma antes y después de borrar.
+pub async fn huella(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    tienda: Option<i64>,
+) -> Result<Huella, ErrorPersistencia> {
     let todo = Periodo {
         desde: date(2000, 1, 1),
         hasta: date(2999, 12, 31),
     };
-    let mut resultados = ReportesPg.resultados(c, empresa, todo).await?;
+    let mut resultados = ReportesPg.resultados(c, empresa, todo, tienda).await?;
     resultados.sort_by_key(|f| (f.fecha, f.usuario.map(IdUsuario::valor), f.resultado, f.franja));
     Ok(Huella {
-        por_grupo: ReportesPg.por_grupo(c, empresa, None, None).await?,
-        agregados: ReportesPg.agregados(c, empresa, todo).await?,
+        por_grupo: ReportesPg.por_grupo(c, empresa, None, None, tienda).await?,
+        agregados: ReportesPg.agregados(c, empresa, todo, tienda).await?,
         resultados,
-        sin_marcar: ReportesPg.sin_marcar(c, empresa, todo).await?,
-        cancelados: ReportesPg.cancelados(c, empresa, todo).await?,
-        cruces: ReportesPg.cruces(c, empresa, todo).await?,
-        efectividad: ReportesPg.confirmados_por_persona(c, empresa, todo).await?,
+        sin_marcar: ReportesPg.sin_marcar(c, empresa, todo, tienda).await?,
+        cancelados: ReportesPg.cancelados(c, empresa, todo, tienda).await?,
+        cruces: ReportesPg.cruces(c, empresa, todo, tienda).await?,
+        efectividad: ReportesPg
+            .confirmados_por_persona(c, empresa, todo, tienda)
+            .await?,
     })
 }
 

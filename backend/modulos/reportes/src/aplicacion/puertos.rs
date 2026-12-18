@@ -114,6 +114,8 @@ pub(crate) struct SinMarcar {
     pub(crate) cancelados: u32,
 }
 
+/// Todas reciben la tienda de trabajo (`tienda`: una fuente de `pedidos`, una cuenta de Dropi): con ella, solo lo de
+/// sus pedidos; sin ella, toda la empresa.
 #[async_trait]
 pub(crate) trait RepositorioReportes<C: Send>: Send + Sync + fmt::Debug {
     /// REP-01 · Cuántos pedidos (sin retirar) hay en cada grupo, de los creados entre `desde` y `hasta` (cada uno,
@@ -124,6 +126,7 @@ pub(crate) trait RepositorioReportes<C: Send>: Send + Sync + fmt::Debug {
         empresa: IdEmpresa,
         desde: Option<Date>,
         hasta: Option<Date>,
+        tienda: Option<i64>,
     ) -> Result<PorGrupo, ErrorPersistencia>;
 
     /// REP-02 a REP-04 · Los pedidos creados en el periodo, en cada tabla.
@@ -132,6 +135,7 @@ pub(crate) trait RepositorioReportes<C: Send>: Send + Sync + fmt::Debug {
         c: &mut C,
         empresa: IdEmpresa,
         periodo: Periodo,
+        tienda: Option<i64>,
     ) -> Result<Agregados, ErrorPersistencia>;
 
     /// CLI-03 · Los clientes con más de un pedido creado en el periodo (hasta `limite` en la lista).
@@ -141,6 +145,7 @@ pub(crate) trait RepositorioReportes<C: Send>: Send + Sync + fmt::Debug {
         empresa: IdEmpresa,
         periodo: Periodo,
         limite: u32,
+        tienda: Option<i64>,
     ) -> Result<Duplicados, ErrorPersistencia>;
 
     /// REP-05 · Un resultado por pedido, día y persona (y por pedido y día para el equipo), de las gestiones de
@@ -150,6 +155,7 @@ pub(crate) trait RepositorioReportes<C: Send>: Send + Sync + fmt::Debug {
         c: &mut C,
         empresa: IdEmpresa,
         periodo: Periodo,
+        tienda: Option<i64>,
     ) -> Result<Vec<FilaDeResultados>, ErrorPersistencia>;
 
     /// REP-05 · Las salidas de pendiente sin marcar de cada día del periodo (solo los días que tienen).
@@ -158,6 +164,7 @@ pub(crate) trait RepositorioReportes<C: Send>: Send + Sync + fmt::Debug {
         c: &mut C,
         empresa: IdEmpresa,
         periodo: Periodo,
+        tienda: Option<i64>,
     ) -> Result<Vec<(Date, SinMarcar)>, ErrorPersistencia>;
 
     /// REP-07 · Los pedidos que el equipo canceló en el periodo (uno por pedido y día, como en `resultados`), por
@@ -167,6 +174,7 @@ pub(crate) trait RepositorioReportes<C: Send>: Send + Sync + fmt::Debug {
         c: &mut C,
         empresa: IdEmpresa,
         periodo: Periodo,
+        tienda: Option<i64>,
     ) -> Result<Vec<FilaDeCancelados>, ErrorPersistencia>;
 
     /// REP-06 · Los pedidos (sin retirar) cuya última salida confirmada de pendiente fue en el periodo, por quien
@@ -176,6 +184,7 @@ pub(crate) trait RepositorioReportes<C: Send>: Send + Sync + fmt::Debug {
         c: &mut C,
         empresa: IdEmpresa,
         periodo: Periodo,
+        tienda: Option<i64>,
     ) -> Result<Vec<ConfirmadosDe>, ErrorPersistencia>;
 
     /// ENV-10 · Los pedidos creados en el periodo que ya recogió cada transportadora en cada ciudad (en camino, en
@@ -185,6 +194,7 @@ pub(crate) trait RepositorioReportes<C: Send>: Send + Sync + fmt::Debug {
         c: &mut C,
         empresa: IdEmpresa,
         periodo: Periodo,
+        tienda: Option<i64>,
     ) -> Result<Vec<Cruce>, ErrorPersistencia>;
 
     /// ENV-10 · Cuánto tardó cada transportadora en entregar en cada ciudad, de los pedidos creados en el periodo
@@ -194,6 +204,7 @@ pub(crate) trait RepositorioReportes<C: Send>: Send + Sync + fmt::Debug {
         c: &mut C,
         empresa: IdEmpresa,
         periodo: Periodo,
+        tienda: Option<i64>,
     ) -> Result<Vec<TiempoDeEntrega>, ErrorPersistencia>;
 }
 

@@ -9,7 +9,7 @@ Sigue la plantilla de [`envios`](../envios/README.md): capas, reglas y cómo agr
 | | |
 |---|---|
 | Esquema | `cliente` (celular único dentro de cada empresa) y `marca` (CLI-04, migración `20261212100000_clientes__marcas`). `solicitud_titular` (CLI-06) llega en la fase 9 |
-| Fachada (`api.rs`) | `identificar`: la sincronización le pasa los celulares de una página de pedidos y recibe el ID de cada cliente. Crea los que no existían y les deja el nombre con que llegaron. `celulares`: para el WhatsApp. `marcas_vigentes`: para las alertas de `gestion` (GES-14). `borrar`: los clientes que se quedaron sin pedidos, con sus marcas, en el [borrado mensual](../../../docs/borrado-mensual.md). `Equipo`: los nombres de las personas (los da `app`) EMP-19: `exportar` (clientes y marcas en CSV, para la exportación de la empresa). |
+| Fachada (`api.rs`) | `identificar`: la sincronización le pasa los celulares de una página de pedidos y recibe el ID de cada cliente. Crea los que no existían y les deja el nombre con que llegaron. `celulares`: para el WhatsApp. `marcas_vigentes`: para las alertas de `gestion` (GES-14). `borrar`: los clientes que se quedaron sin pedidos, con sus marcas, en el [borrado mensual](../../../docs/borrado-mensual.md). `Equipo`: los nombres de las personas (los da `app`). EMP-19: `exportar` (clientes y marcas en CSV, para la exportación de la empresa). |
 | Casos de uso | `aplicacion/marcas.rs`: ver, poner y quitar las marcas de un cliente |
 | Rutas | `GET·POST /clientes/{id}/marcas` · `DELETE /clientes/{cliente}/marcas/{id}` |
 | Pantalla | `frontend/src/modulos/clientes/`: «Marcas del cliente» en la ficha de gestión; las alertas, en `gestion` |

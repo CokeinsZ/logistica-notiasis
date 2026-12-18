@@ -143,6 +143,7 @@ impl<C: Send> CasosDeUso<C> {
         let (momento, ajustes) = self.momento(&mut c, empresa).await?;
         let hoy = momento.hoy;
         let mut todos = self.otros.en_seguimiento(&mut c, empresa).await?;
+        todos.retain(|(p, _)| actor.ve_tienda(p.fuente));
         // La cartera reparte también el seguimiento, solo entre quienes la tienen.
         let mut atiende = None;
         if !actor.es_administrador() {

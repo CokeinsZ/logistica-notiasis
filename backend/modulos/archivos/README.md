@@ -11,7 +11,7 @@ Sigue la plantilla de [`envios`](../envios/README.md): capas, reglas y cómo agr
 |---|---|
 | Esquema | `archivo` (tipo, tamaño, SHA-256, ruta, nombre para mostrar, quién lo subió). El contenido va en disco, no en la base |
 | Disco | `NOTIASIS_DIRECTORIO_ARCHIVOS` (`/datos/archivos` en la imagen, volumen `archivos` de Compose): `{empresa}/{32 hex}`. Se escribe en `.parcial` y se renombra |
-| Fachada (`api.rs`) | `Enlaces::ver`: el archivo con su enlace firmado, para la ficha de gestión (lo usa `gestion`). Para el [borrado mensual](../../../docs/borrado-mensual.md): `borrar_viejos` (los de los anticipos borrados y los subidos hasta ese día que nadie usa) y `borrar_del_disco`, después de confirmar la transacción EMP-19: `exportar` (la lista de los comprobantes, sin su ruta en el disco), `guardados` y `leer` (su contenido, para el ZIP). |
+| Fachada (`api.rs`) | `Enlaces::ver`: el archivo con su enlace firmado, para la ficha de gestión (lo usa `gestion`). Para el [borrado mensual](../../../docs/borrado-mensual.md): `borrar_viejos` (los de los anticipos borrados y los subidos hasta ese día que nadie usa) y `borrar_del_disco`, después de confirmar la transacción. EMP-19: `exportar` (la lista de los comprobantes, sin su ruta en el disco), `guardados` y `leer` (su contenido, para el ZIP). |
 | Casos de uso | `aplicacion/mod.rs`: subir y descargar |
 | Rutas | `POST /archivos?nombre=` (cuerpo crudo, hasta 10 MB) · `GET /archivos/{empresa}/{id}?vence=&firma=` (sin sesión) |
 | Pantalla | El formulario de anticipo de la ficha de gestión (`frontend/src/modulos/gestion/SeccionAnticipo.tsx`) |

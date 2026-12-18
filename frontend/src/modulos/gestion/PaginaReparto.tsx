@@ -4,6 +4,7 @@ import { useCambio } from '@compartido/api/cambio';
 import { mensajeDeError } from '@compartido/api/cliente';
 import { nombreDelPais } from '@compartido/formato/pais';
 import { Desplazable, Dialogo, Mensaje } from '@compartido/ui';
+import { useTienda } from '@modulos/cascaron';
 
 import { guardarCartera, quitarReparto, repartir, useReparto, type PersonaEnReparto, type Reparto } from './consultas';
 
@@ -91,10 +92,13 @@ function EditorDeCartera({ persona, reparto, alCerrar }: { persona: PersonaEnRep
  * Fase 8 · Quién trabaja cada pedido. Las cuentas de la empresa con quién las atiende; cada persona que confirma
  * con su cartera (países o cuentas) y su carga; «Repartir» (GES-16) da los pendientes libres de la ruta a quienes
  * confirman (cada cliente vuelve a quien lo gestionó la última vez) y «Quitar el reparto» los devuelve. Solo
- * administradores. Es un reparto del trabajo: la búsqueda de pedidos sigue siendo de toda la empresa.
+ * administradores. Es un reparto del trabajo: la búsqueda de pedidos no depende de las carteras. Con una tienda
+ * elegida arriba, los pendientes, la carga, «Repartir» y «Quitar el reparto» son solo de esa tienda; las carteras
+ * se siguen eligiendo entre todas las cuentas.
  */
 export function PaginaReparto() {
   const reparto = useReparto();
+  const { tienda } = useTienda();
   const [editando, setEditando] = useState<number | null>(null);
   const repartido = useCambio(repartir, RECARGAR);
   const quitado = useCambio(quitarReparto, RECARGAR);
@@ -111,14 +115,22 @@ export function PaginaReparto() {
   const nombre = (id: number) => r.personas.find((p) => p.id === id)?.nombre ?? `Persona ${id}`;
   const persona = r.personas.find((p) => p.id === editando);
   const porRepartir = r.libres - r.sin_quien;
+  // Con una tienda elegida, las otras cuentas no tienen pendientes aquí: no se listan.
+  const cuentas = tienda ? r.cuentas.filter((c) => c.id === tienda.id) : r.cuentas;
 
   return (
     <section aria-labelledby="titulo-reparto" className="reparto">
       <h2 id="titulo-reparto">Reparto</h2>
       <p className="pequeno">
         Elige qué cuentas o países atiende cada persona: en su Mi día ve solo esos pedidos. Las cuentas que nadie tiene a
-        cargo las atienden quienes no tienen ninguna. La búsqueda de pedidos sigue mostrando todos.
+        cargo las atienden quienes no tienen ninguna. La búsqueda de pedidos no depende de las carteras.
       </p>
+      {tienda && (
+        <p className="pequeno">
+          Con la tienda <strong>{tienda.nombre}</strong> elegida arriba, los pendientes y «Repartir» son solo de esa
+          tienda.
+        </p>
+      )}
 
       <section aria-labelledby="titulo-repartir" className="tarjeta">
         <h3 id="titulo-repartir">Repartir los pendientes</h3>
@@ -197,7 +209,7 @@ export function PaginaReparto() {
 
       <section aria-labelledby="titulo-cuentas">
         <h3 id="titulo-cuentas">Cuentas</h3>
-        {r.cuentas.length === 0 ? (
+        {cuentas.length === 0 ? (
           <p className="vacio">La empresa no tiene cuentas de Dropi conectadas.</p>
         ) : (
           <Desplazable etiqueta="Cuentas" clase="tarjeta">
@@ -214,7 +226,7 @@ export function PaginaReparto() {
                 </tr>
               </thead>
               <tbody>
-                {r.cuentas.map((c) => (
+                {cuentas.map((c) => (
                   <tr key={c.id}>
                     <th scope="row">{c.nombre}</th>
                     <td>{nombreDelPais(c.pais)}</td>

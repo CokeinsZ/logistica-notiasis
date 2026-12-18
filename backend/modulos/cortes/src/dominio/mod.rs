@@ -195,6 +195,8 @@ pub(crate) struct GestionDelDia {
     pub(crate) esperando_anticipo: bool,
     /// Se registró después del corte de gestión anterior de hoy.
     pub(crate) en_corte: bool,
+    /// La tienda del pedido (su fuente).
+    pub(crate) tienda: Option<i64>,
 }
 
 /// Una salida de pendiente de hoy (un pedido que pasó a confirmado o cancelado).
@@ -205,6 +207,8 @@ pub(crate) struct SalidaDelDia {
     pub(crate) confirmado: bool,
     /// Se supo después del corte de gestión anterior de hoy.
     pub(crate) en_corte: bool,
+    /// La tienda del pedido (su fuente).
+    pub(crate) tienda: Option<i64>,
 }
 
 /// De quién es una fila del corte de gestión.
@@ -388,6 +392,7 @@ mod pruebas {
             resultado: resultado.to_owned(),
             esperando_anticipo: anticipo,
             en_corte,
+            tienda: None,
         }
     }
 
@@ -404,16 +409,19 @@ mod pruebas {
                 usuario: Some(DALIA),
                 confirmado: true,
                 en_corte: true,
+                tienda: None,
             },
             SalidaDelDia {
                 usuario: Some(DALIA),
                 confirmado: false,
                 en_corte: false,
+                tienda: None,
             },
             SalidaDelDia {
                 usuario: None,
                 confirmado: true,
                 en_corte: false,
+                tienda: None,
             },
         ];
         let filas = filas_de_gestion(&[EVA, DALIA], &gestiones, &salidas);

@@ -5,7 +5,7 @@ import { RouterProvider } from 'react-router/dom';
 import { ErrorApi } from '@compartido/api/cliente';
 import { PaginaEnlace, PaginaEntrar, PaginaUnirse } from '@modulos/acceso';
 import { PaginaAuditoria } from '@modulos/auditoria';
-import { Cascaron, Inicio, NoEncontrada, PaginaElegirEmpresa, Permitida, ProveedorEmpresa, RequiereSesion } from '@modulos/cascaron';
+import { Cascaron, Inicio, NoEncontrada, PaginaElegirEmpresa, Permitida, ProveedorEmpresa, ProveedorTienda, RequiereSesion } from '@modulos/cascaron';
 import { PaginaAjustes } from '@modulos/configuracion';
 import { PaginaCuenta } from '@modulos/cuenta';
 import { PaginaDropi } from '@modulos/dropi';
@@ -48,7 +48,9 @@ const enrutador = createBrowserRouter([
     element: (
       <RequiereSesion>
         <ProveedorEmpresa>
-          <Outlet />
+          <ProveedorTienda>
+            <Outlet />
+          </ProveedorTienda>
         </ProveedorEmpresa>
       </RequiereSesion>
     ),

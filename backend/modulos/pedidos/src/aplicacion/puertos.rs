@@ -135,6 +135,17 @@ pub(crate) struct FiltroDeLista {
     pub(crate) hasta: Option<Date>,
     /// Ya validado: de 3 a 100 letras o números.
     pub(crate) texto: Option<String>,
+    /// La tienda de trabajo (una fuente): solo sus pedidos. La pone el caso de uso con la del actor.
+    pub(crate) tienda: Option<i64>,
+}
+
+/// Una tienda de la empresa: una fuente de pedidos (una cuenta de Dropi), con su país.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Tienda {
+    pub(crate) id: i64,
+    pub(crate) nombre: String,
+    /// ISO 3166-1 alfa-2 (`CO`).
+    pub(crate) pais: String,
 }
 
 /// Dónde sigue una lista: el último pedido de la página anterior (las listas van del más nuevo al más viejo, por
@@ -156,14 +167,18 @@ impl Cursor {
 
 #[async_trait]
 pub(crate) trait RepositorioPedidos<C: Send>: Send + Sync + fmt::Debug {
-    /// PED-07 · Los pedidos (sin retirar) que coinciden, del más nuevo al más viejo.
+    /// PED-07 · Los pedidos (sin retirar) que coinciden, del más nuevo al más viejo; con una tienda, solo los suyos.
     async fn buscar(
         &self,
         c: &mut C,
         empresa: IdEmpresa,
         texto: &str,
+        tienda: Option<i64>,
         limite: u32,
     ) -> Result<Vec<PedidoResumen>, ErrorPersistencia>;
+
+    /// Las tiendas de la empresa (sus fuentes), por país y nombre.
+    async fn tiendas(&self, c: &mut C, empresa: IdEmpresa) -> Result<Vec<Tienda>, ErrorPersistencia>;
 
     /// PED-10 · Los pedidos (sin retirar) del filtro, del más nuevo al más viejo: los `limite` que siguen al
     /// cursor.
@@ -225,9 +240,11 @@ pub(crate) trait RepositorioPedidos<C: Send>: Send + Sync + fmt::Debug {
         por: IdUsuario,
     ) -> Result<bool, ErrorPersistencia>;
 
+    /// PED-09 · Con una tienda, solo lo que llega en sus pedidos.
     async fn productos_sin_catalogo(
         &self,
         c: &mut C,
         empresa: IdEmpresa,
+        tienda: Option<i64>,
     ) -> Result<Vec<ProductoSinCatalogo>, ErrorPersistencia>;
 }

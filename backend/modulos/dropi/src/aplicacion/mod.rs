@@ -421,11 +421,13 @@ impl<C: Send> CasosDeUso<C> {
         Ok(())
     }
 
-    /// DRO-09 · Cómo va la sincronización de cada cuenta y las conciliaciones de los últimos días.
+    /// DRO-09 · Cómo va la sincronización de cada cuenta y las conciliaciones de los últimos días (con una tienda
+    /// elegida, solo las de su cuenta).
     pub(crate) async fn estado(&self, actor: &ActorDeEmpresa) -> Result<EstadoDeSincronizacion, ErrorDropi> {
         exigir_pedidos(actor)?;
         let mut c = self.transacciones.iniciar(actor.alcance()).await?;
-        let cuentas = self.repositorio.cuentas(&mut c, actor.empresa).await?;
+        let mut cuentas = self.repositorio.cuentas(&mut c, actor.empresa).await?;
+        cuentas.retain(|x| actor.ve_tienda(x.fuente));
         let hoy = ZONA_HORARIA.to_datetime(self.reloj.ahora()).date();
         let conciliaciones = self
             .repositorio
@@ -436,6 +438,10 @@ impl<C: Send> CasosDeUso<C> {
             )
             .await?;
         self.transacciones.confirmar(c).await?;
+        let conciliaciones = conciliaciones
+            .into_iter()
+            .filter(|k| cuentas.iter().any(|x| x.id == k.cuenta))
+            .collect();
         Ok(EstadoDeSincronizacion {
             cuentas,
             conciliaciones,
@@ -460,7 +466,8 @@ impl<C: Send> CasosDeUso<C> {
 
     /// DRO-06, DRO-08 y DRO-10 · Pide una sincronización sin quedarse esperando: la anota en la cuenta y
     /// adelanta su trabajo. «Traer de Dropi» lo puede pedir quien ve o gestiona pedidos; conciliar y recargar
-    /// el historial, solo un administrador. Sin `cuenta`, todas las que sincronizan. Devuelve cuántas cuentas.
+    /// el historial, solo un administrador. Sin `cuenta`, todas las que sincronizan (con una tienda elegida, la
+    /// suya). Devuelve cuántas cuentas.
     pub(crate) async fn sincronizar(
         &self,
         actor: &ActorDeEmpresa,
@@ -476,6 +483,9 @@ impl<C: Send> CasosDeUso<C> {
         let ahora = self.reloj.ahora();
         let mut c = self.transacciones.iniciar(actor.alcance()).await?;
         let mut cuentas = self.repositorio.cuentas(&mut c, actor.empresa).await?;
+        if cuenta.is_none() {
+            cuentas.retain(|x| actor.ve_tienda(x.fuente));
+        }
         if let Some(id) = cuenta {
             cuentas.retain(|x| x.id == id);
             let elegida = cuentas.first().ok_or(ErrorDropi::CuentaNoEncontrada)?;

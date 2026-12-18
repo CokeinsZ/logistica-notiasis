@@ -13,8 +13,8 @@ Sigue la plantilla de [`envios`](../envios/README.md): capas, reglas y cómo agr
 
 | | |
 |---|---|
-| Esquema | `reportes`: `pedidos_borrados`, `productos_borrados`, `resultados_borrados`, `sin_marcar_borrados`, `cancelaciones_borradas`, `cancelaciones_por_producto_borradas` y `efectividad_borrada`, los totales de lo que borró el [borrado mensual](../../../docs/borrado-mensual.md), sin datos personales. Lee `pedidos.v_pedido`, `v_linea`, `gestion.v_gestion`, `v_atribucion` y `v_motivo` (sin datos personales, con la RLS de quien consulta) |
-| Fachada (`api.rs`) | El puerto `Equipo` (nombres de las personas y quiénes confirman), que implementa `crates/app/src/reacciones.rs` con `empresas`. Para el borrado mensual (`crates/app/src/borrado.rs`): `guardar_totales` de los pedidos que se van a borrar y `huella`, todo lo que muestran los reportes, para comparar antes y después EMP-19: `exportar` (los totales de lo borrado en CSV). |
+| Esquema | `reportes`: `pedidos_borrados`, `productos_borrados`, `resultados_borrados`, `sin_marcar_borrados`, `cancelaciones_borradas`, `cancelaciones_por_producto_borradas` y `efectividad_borrada`, los totales de lo que borró el [borrado mensual](../../../docs/borrado-mensual.md), sin datos personales. Cada total lleva su tienda (`fuente_id`; nulo en lo borrado antes del 17/12/2026). Lee `pedidos.v_pedido`, `v_linea`, `v_fuente_del_pedido` (la tienda de cada pedido), `gestion.v_gestion`, `v_atribucion` y `v_motivo` (sin datos personales, con la RLS de quien consulta) |
+| Fachada (`api.rs`) | El puerto `Equipo` (nombres de las personas y quiénes confirman), que implementa `crates/app/src/reacciones.rs` con `empresas`. Para el borrado mensual (`crates/app/src/borrado.rs`): `guardar_totales` de los pedidos que se van a borrar (con su tienda) y `huella`, todo lo que muestran los reportes de la empresa o de una tienda, para comparar antes y después. EMP-19: `exportar` (los totales de lo borrado en CSV). |
 | Casos de uso | `aplicacion/tablero.rs` (ahora mismo, el periodo y las transportadoras por ciudad; sus reglas, en `dominio/rendimiento.rs`), `aplicacion/desempeno.rs` (hoy, día por día, los motivos de cancelación y la efectividad real; sus reglas, en `dominio/cancelaciones.rs` y `dominio/efectividad.rs`) |
 | Otros módulos | La zona horaria de la empresa, con `configuracion::api::zona_horaria` (`infraestructura/otros_modulos.rs`) |
 | Rutas | `GET /tablero/ahora?desde=&hasta=` · `GET /tablero/periodo?desde=&hasta=` · `GET /tablero/transportadoras-por-ciudad?desde=&hasta=` · `GET /desempeno/hoy` · `GET /desempeno?desde=&hasta=` · `GET /desempeno/motivos?desde=&hasta=` · `GET /desempeno/efectividad?desde=&hasta=` |
@@ -37,7 +37,8 @@ Son las del sistema anterior (`dropiMetricas_` y `desempeno_`), con las diferenc
    - los días, solo los que tienen pedidos, del más viejo al más nuevo;
    - las transportadoras, de más a menos pedidos (sin transportadora: «Sin transportadora»);
    - las 60 ciudades con más pedidos, con su municipio si se reconoció;
-   - los estados de más a menos pedidos (los de varios países con el mismo nombre van juntos).
+   - los estados de más a menos pedidos (los de varios países con el mismo nombre van juntos). Desde el 13/12/2026 el
+     tablero no muestra esta tabla (lo pidió el dueño); la API la sigue dando porque la usa la prueba de paridad.
 4. **Periodo** del tablero: sin fechas, hoy; una sola fecha, ese día; hasta dos años. Las fechas al revés son un
    error (422).
 5. **Duplicados** (CLI-03): por cliente reconocido por su celular, los pedidos de más (Σ pedidos − 1), cuántos
@@ -75,6 +76,12 @@ Son las del sistema anterior (`dropiMetricas_` y `desempeno_`), con las diferenc
     salida. **Efectividad** = entregados ÷ terminados (entregados, devueltos, perdidos y cancelados después de
     confirmarlos); lo demás va en curso. Sin los retirados. Usa los días del desempeño (la regla 9). Lo borrado
     guarda el día de esa salida, la persona y el grupo en que quedó el pedido.
+14. **La tienda de trabajo** (EMP-22): con una tienda elegida arriba (`X-Notiasis-Tienda`, en el
+    `ActorDeEmpresa`), cada consulta del tablero y del desempeño cuenta solo sus pedidos: los de `v_pedido` por su
+    fuente y las gestiones y atribuciones por la de su pedido (`v_fuente_del_pedido`, que también tiene los
+    retirados: las tiendas suman lo mismo que «Todas»). Lo borrado se guarda con su tienda; lo borrado antes del
+    17/12/2026 no la tiene y solo cuenta con «Todas las tiendas». El borrado mensual compara la huella de la
+    empresa y la de cada tienda.
 
 ## Pruebas
 
@@ -86,6 +93,7 @@ cargo test -p app --test motivos            # con PostgreSQL: los motivos de can
 cargo test -p app --test transportadoras_por_ciudad   # ENV-10, con el historial de la sincronización
 cargo test -p app --test efectividad_real   # REP-06, con las salidas de pendiente que atribuye la sincronización
 cargo test -p app --test borrado            # el borrado mensual: los reportes dan lo mismo antes y después
+cargo test -p app --test tiendas            # con una tienda, el tablero y el desempeño son solo suyos, también tras borrar
 cargo test -p app --test matriz_de_acceso   # cada ruta con y sin sesión y que no se vea nada de otra empresa
-make e2e                                    # e2e/pruebas/tablero.spec.ts, paridad.spec.ts y motivos.spec.ts
+make e2e                                    # e2e/pruebas/tablero.spec.ts, paridad.spec.ts, motivos.spec.ts y tiendas.spec.ts
 ```

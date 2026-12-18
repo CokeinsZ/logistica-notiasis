@@ -1136,7 +1136,7 @@ async fn las_descargas_salen_sin_formulas_segun_permiso_y_quedan_en_la_auditoria
         descargas[0]["despues"],
         json!({
             "formato": "xlsx", "grupos": [], "desde": null, "hasta": null, "con_texto": true,
-            "pedidos": 208, "con_datos_de_clientes": true, "con_valores": true
+            "pedidos": 208, "con_datos_de_clientes": true, "con_valores": true, "tienda": null
         })
     );
     assert_eq!(descargas[1]["despues"]["pedidos"], 3);

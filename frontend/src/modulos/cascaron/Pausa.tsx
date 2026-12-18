@@ -96,6 +96,22 @@ export function usePausaActiva(empresa: MiEmpresa | null): EstadoDePausa & { aho
   return { tipo: 'ninguna', ahora };
 }
 
+/** EMP-21 · Si ya empezó la pausa activa de quien confirma en la empresa, según su reloj: mientras dura, la API no le
+ * responde. Para lo que se pide fuera de las pantallas (las tiendas de la empresa); al empezar, vuelve a mirar. Termina
+ * cuando el servidor deja de mandarla (lo pregunta `usePausaActiva`). */
+export function usePausaEmpezada(empresa: MiEmpresa | null): boolean {
+  const inicio = empresa?.pausa ? Date.parse(empresa.pausa.inicio) : null;
+  const [, setAhora] = useState(0);
+  useEffect(() => {
+    if (inicio === null) return;
+    const falta = inicio - Date.now();
+    if (falta <= 0) return;
+    const reloj = window.setTimeout(() => setAhora(Date.now()), Math.min(falta, ESPERA_MAXIMA_MS));
+    return () => window.clearTimeout(reloj);
+  }, [inicio]);
+  return inicio !== null && Date.now() >= inicio;
+}
+
 /** El aviso de que viene una pausa activa (desde 15 minutos antes). */
 export function AvisoDePausa({ inicio, fin, ahora }: { inicio: number; fin: number; ahora: number }) {
   const minutos = Math.max(1, Math.ceil((inicio - ahora) / 60_000));

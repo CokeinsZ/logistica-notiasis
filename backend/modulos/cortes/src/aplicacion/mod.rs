@@ -213,8 +213,8 @@ impl<C: Send> CasosDeUso<C> {
         Ok(nuevas.into())
     }
 
-    /// COR-02 · Tomar un corte ahora (administradores): el de gestión y el de plataforma a la vez. Devuelve los
-    /// dos cortes tomados.
+    /// COR-02 · Tomar un corte ahora (administradores): el de gestión y el de plataforma a la vez, de todas las
+    /// tiendas y de cada una. Devuelve los dos cortes tomados (con una tienda elegida, con las filas de esa tienda).
     pub(crate) async fn tomar_ahora(
         &self,
         actor: &ActorDeEmpresa,
@@ -254,7 +254,7 @@ impl<C: Send> CasosDeUso<C> {
         self.avisar(&mut c, empresa).await?;
         let cortes: Vec<Corte> = self
             .repositorio
-            .cortes(&mut c, empresa, hoy, hoy)
+            .cortes(&mut c, empresa, hoy, hoy, actor.tienda())
             .await?
             .into_iter()
             .filter(|corte| ids.contains(&corte.id))
@@ -272,7 +272,7 @@ impl<C: Send> CasosDeUso<C> {
     }
 
     /// COR-03 · Los cortes de un periodo: por omisión los últimos 7 días; si empieza más de 120 días antes de
-    /// `hasta`, empieza 120 días antes.
+    /// `hasta`, empieza 120 días antes. Con una tienda elegida, las filas son las de esa tienda.
     pub(crate) async fn cortes(
         &self,
         actor: &ActorDeEmpresa,
@@ -290,7 +290,10 @@ impl<C: Send> CasosDeUso<C> {
             return Err(ErrorDeCampo::nuevo("desde", "La fecha inicial va antes de la final.").into());
         }
         let desde = desde.max(hasta.checked_sub(MAXIMO_DIAS.days()).unwrap_or(hasta));
-        let cortes = self.repositorio.cortes(&mut c, empresa, desde, hasta).await?;
+        let cortes = self
+            .repositorio
+            .cortes(&mut c, empresa, desde, hasta, actor.tienda())
+            .await?;
         let nombres = self.nombres(&mut c, empresa, &cortes).await?;
         self.transacciones.confirmar(c).await?;
         Ok(CortesDelPeriodo {

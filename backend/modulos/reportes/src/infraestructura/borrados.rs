@@ -1,6 +1,8 @@
 //! Los totales de los pedidos que se borran por la retención de 3 meses, sin datos personales, en el esquema propio
 //! del módulo (`reportes.*_borrados`). Se calculan de las mismas vistas y con las mismas reglas que los reportes, y se
-//! suman a lo que ya había: cada pedido se borra una sola vez, así que nada se cuenta dos veces.
+//! suman a lo que ya había: cada pedido se borra una sola vez, así que nada se cuenta dos veces. Van por tienda (la
+//! fuente del pedido, `fuente_id`), para los reportes de una tienda; las gestiones y las atribuciones la toman de
+//! `pedidos.v_fuente_del_pedido`, que trae también los retirados.
 
 use nucleo::{ErrorPersistencia, IdEmpresa};
 use plataforma::base_datos::{UnidadDeTrabajo, a_error_persistencia};
@@ -31,11 +33,13 @@ pub(crate) async fn guardar(
     ejecutar(
         c,
         "INSERT INTO reportes.pedidos_borrados AS t \
-           (empresa_id, fecha, grupo, estado, transportadora, departamento, ciudad, municipio_id, moneda, pedidos, total) \
-         SELECT empresa_id, fecha_creacion, grupo, estado, transportadora, departamento, ciudad, municipio_id, moneda, \
-                count(*), coalesce(sum(total), 0) \
+           (empresa_id, fecha, fuente_id, grupo, estado, transportadora, departamento, ciudad, municipio_id, moneda, \
+            pedidos, total) \
+         SELECT empresa_id, fecha_creacion, fuente_id, grupo, estado, transportadora, departamento, ciudad, \
+                municipio_id, moneda, count(*), coalesce(sum(total), 0) \
          FROM pedidos.v_pedido WHERE empresa_id = $1 AND id = ANY($2) \
-         GROUP BY empresa_id, fecha_creacion, grupo, estado, transportadora, departamento, ciudad, municipio_id, moneda \
+         GROUP BY empresa_id, fecha_creacion, fuente_id, grupo, estado, transportadora, departamento, ciudad, \
+                  municipio_id, moneda \
          ON CONFLICT ON CONSTRAINT pedidos_borrados_uk \
          DO UPDATE SET pedidos = t.pedidos + EXCLUDED.pedidos, total = t.total + EXCLUDED.total",
         empresa,
@@ -46,12 +50,12 @@ pub(crate) async fn guardar(
     ejecutar(
         c,
         "INSERT INTO reportes.productos_borrados AS t \
-           (empresa_id, fecha, grupo, producto_id, producto_id_externo, nombre_producto, pedidos, unidades) \
-         SELECT l.empresa_id, l.fecha_creacion, p.grupo, l.producto_id, l.producto_id_externo, l.nombre_producto, \
-                count(DISTINCT l.pedido_id), sum(l.cantidad) \
+           (empresa_id, fecha, fuente_id, grupo, producto_id, producto_id_externo, nombre_producto, pedidos, unidades) \
+         SELECT l.empresa_id, l.fecha_creacion, p.fuente_id, p.grupo, l.producto_id, l.producto_id_externo, \
+                l.nombre_producto, count(DISTINCT l.pedido_id), sum(l.cantidad) \
          FROM pedidos.v_linea l JOIN pedidos.v_pedido p ON p.id = l.pedido_id AND p.empresa_id = l.empresa_id \
          WHERE l.empresa_id = $1 AND l.pedido_id = ANY($2) \
-         GROUP BY 1, 2, 3, 4, 5, 6 \
+         GROUP BY 1, 2, 3, 4, 5, 6, 7 \
          ON CONFLICT ON CONSTRAINT productos_borrados_uk \
          DO UPDATE SET pedidos = t.pedidos + EXCLUDED.pedidos, unidades = t.unidades + EXCLUDED.unidades",
         empresa,
@@ -63,25 +67,28 @@ pub(crate) async fn guardar(
     ejecutar(
         c,
         "WITH g AS ( \
-           SELECT id, empresa_id, pedido_id, usuario_id, fecha_operacion, hora_operacion, registrada_en, \
-                  CASE resultado WHEN 'confirmado' THEN 'confirmado' WHEN 'cancelado' THEN 'cancelado' \
+           SELECT g.id, g.empresa_id, g.pedido_id, f.fuente_id, g.usuario_id, g.fecha_operacion, g.hora_operacion, \
+                  g.registrada_en, \
+                  CASE g.resultado WHEN 'confirmado' THEN 'confirmado' WHEN 'cancelado' THEN 'cancelado' \
                        ELSE 'gestionado' END AS resultado, \
-                  CASE resultado WHEN 'confirmado' THEN 3 WHEN 'cancelado' THEN 2 ELSE 1 END AS prioridad \
-           FROM gestion.v_gestion \
-           WHERE empresa_id = $1 AND proceso = 'confirmacion' AND pedido_id = ANY($2)), \
+                  CASE g.resultado WHEN 'confirmado' THEN 3 WHEN 'cancelado' THEN 2 ELSE 1 END AS prioridad \
+           FROM gestion.v_gestion g \
+           LEFT JOIN pedidos.v_fuente_del_pedido f ON f.empresa_id = g.empresa_id AND f.id = g.pedido_id \
+           WHERE g.empresa_id = $1 AND g.proceso = 'confirmacion' AND g.pedido_id = ANY($2)), \
          persona AS ( \
            SELECT DISTINCT ON (fecha_operacion, usuario_id, pedido_id) \
-                  empresa_id, fecha_operacion, usuario_id, resultado, hora_operacion \
+                  empresa_id, fecha_operacion, fuente_id, usuario_id, resultado, hora_operacion \
            FROM g ORDER BY fecha_operacion, usuario_id, pedido_id, prioridad DESC, registrada_en DESC, id DESC), \
          equipo AS ( \
            SELECT DISTINCT ON (fecha_operacion, pedido_id) \
-                  empresa_id, fecha_operacion, NULL::bigint AS usuario_id, resultado, hora_operacion \
+                  empresa_id, fecha_operacion, fuente_id, NULL::bigint AS usuario_id, resultado, hora_operacion \
            FROM g ORDER BY fecha_operacion, pedido_id, prioridad DESC, registrada_en DESC, id DESC) \
-         INSERT INTO reportes.resultados_borrados AS t (empresa_id, fecha, usuario_id, resultado, franja, pedidos) \
-         SELECT empresa_id, fecha_operacion, usuario_id, resultado, \
+         INSERT INTO reportes.resultados_borrados AS t \
+           (empresa_id, fecha, fuente_id, usuario_id, resultado, franja, pedidos) \
+         SELECT empresa_id, fecha_operacion, fuente_id, usuario_id, resultado, \
                 CASE WHEN hora_operacion < '12:00' THEN 0 WHEN hora_operacion < '18:00' THEN 1 ELSE 2 END, count(*) \
          FROM (SELECT * FROM persona UNION ALL SELECT * FROM equipo) r \
-         GROUP BY 1, 2, 3, 4, 5 \
+         GROUP BY 1, 2, 3, 4, 5, 6 \
          ON CONFLICT ON CONSTRAINT resultados_borrados_uk DO UPDATE SET pedidos = t.pedidos + EXCLUDED.pedidos",
         empresa,
         pedidos,
@@ -92,18 +99,20 @@ pub(crate) async fn guardar(
     ejecutar(
         c,
         "WITH g AS ( \
-           SELECT id, empresa_id, pedido_id, fecha_operacion, registrada_en, resultado, motivo_id, \
-                  CASE resultado WHEN 'confirmado' THEN 3 WHEN 'cancelado' THEN 2 ELSE 1 END AS prioridad \
-           FROM gestion.v_gestion \
-           WHERE empresa_id = $1 AND proceso = 'confirmacion' AND pedido_id = ANY($2)), \
+           SELECT g.id, g.empresa_id, g.pedido_id, f.fuente_id, g.fecha_operacion, g.registrada_en, g.resultado, \
+                  g.motivo_id, CASE g.resultado WHEN 'confirmado' THEN 3 WHEN 'cancelado' THEN 2 ELSE 1 END AS prioridad \
+           FROM gestion.v_gestion g \
+           LEFT JOIN pedidos.v_fuente_del_pedido f ON f.empresa_id = g.empresa_id AND f.id = g.pedido_id \
+           WHERE g.empresa_id = $1 AND g.proceso = 'confirmacion' AND g.pedido_id = ANY($2)), \
          equipo AS ( \
-           SELECT DISTINCT ON (fecha_operacion, pedido_id) empresa_id, fecha_operacion, pedido_id, resultado, motivo_id \
+           SELECT DISTINCT ON (fecha_operacion, pedido_id) \
+                  empresa_id, fecha_operacion, pedido_id, fuente_id, resultado, motivo_id \
            FROM g ORDER BY fecha_operacion, pedido_id, prioridad DESC, registrada_en DESC, id DESC) \
-         INSERT INTO reportes.cancelaciones_borradas AS t (empresa_id, fecha, motivo, pedidos) \
-         SELECT e.empresa_id, e.fecha_operacion, m.nombre, count(*) \
+         INSERT INTO reportes.cancelaciones_borradas AS t (empresa_id, fecha, fuente_id, motivo, pedidos) \
+         SELECT e.empresa_id, e.fecha_operacion, e.fuente_id, m.nombre, count(*) \
          FROM equipo e LEFT JOIN gestion.v_motivo m ON m.empresa_id = e.empresa_id AND m.id = e.motivo_id \
          WHERE e.resultado = 'cancelado' \
-         GROUP BY 1, 2, 3 \
+         GROUP BY 1, 2, 3, 4 \
          ON CONFLICT ON CONSTRAINT cancelaciones_borradas_uk DO UPDATE SET pedidos = t.pedidos + EXCLUDED.pedidos",
         empresa,
         pedidos,
@@ -112,24 +121,26 @@ pub(crate) async fn guardar(
     ejecutar(
         c,
         "WITH g AS ( \
-           SELECT id, empresa_id, pedido_id, fecha_operacion, registrada_en, resultado, motivo_id, \
-                  CASE resultado WHEN 'confirmado' THEN 3 WHEN 'cancelado' THEN 2 ELSE 1 END AS prioridad \
-           FROM gestion.v_gestion \
-           WHERE empresa_id = $1 AND proceso = 'confirmacion' AND pedido_id = ANY($2)), \
+           SELECT g.id, g.empresa_id, g.pedido_id, f.fuente_id, g.fecha_operacion, g.registrada_en, g.resultado, \
+                  g.motivo_id, CASE g.resultado WHEN 'confirmado' THEN 3 WHEN 'cancelado' THEN 2 ELSE 1 END AS prioridad \
+           FROM gestion.v_gestion g \
+           LEFT JOIN pedidos.v_fuente_del_pedido f ON f.empresa_id = g.empresa_id AND f.id = g.pedido_id \
+           WHERE g.empresa_id = $1 AND g.proceso = 'confirmacion' AND g.pedido_id = ANY($2)), \
          equipo AS ( \
-           SELECT DISTINCT ON (fecha_operacion, pedido_id) empresa_id, fecha_operacion, pedido_id, resultado, motivo_id \
+           SELECT DISTINCT ON (fecha_operacion, pedido_id) \
+                  empresa_id, fecha_operacion, pedido_id, fuente_id, resultado, motivo_id \
            FROM g ORDER BY fecha_operacion, pedido_id, prioridad DESC, registrada_en DESC, id DESC), \
          productos AS ( \
-           SELECT DISTINCT e.empresa_id, e.fecha_operacion, e.pedido_id, m.nombre AS motivo, l.producto_id_externo, \
-                  l.nombre_producto \
+           SELECT DISTINCT e.empresa_id, e.fecha_operacion, e.fuente_id, e.pedido_id, m.nombre AS motivo, \
+                  l.producto_id_externo, l.nombre_producto \
            FROM equipo e \
            LEFT JOIN gestion.v_motivo m ON m.empresa_id = e.empresa_id AND m.id = e.motivo_id \
            JOIN pedidos.v_linea l ON l.empresa_id = e.empresa_id AND l.pedido_id = e.pedido_id \
            WHERE e.resultado = 'cancelado') \
          INSERT INTO reportes.cancelaciones_por_producto_borradas AS t \
-           (empresa_id, fecha, motivo, producto_id_externo, nombre_producto, pedidos) \
-         SELECT empresa_id, fecha_operacion, motivo, producto_id_externo, nombre_producto, count(*) \
-         FROM productos GROUP BY 1, 2, 3, 4, 5 \
+           (empresa_id, fecha, fuente_id, motivo, producto_id_externo, nombre_producto, pedidos) \
+         SELECT empresa_id, fecha_operacion, fuente_id, motivo, producto_id_externo, nombre_producto, count(*) \
+         FROM productos GROUP BY 1, 2, 3, 4, 5, 6 \
          ON CONFLICT ON CONSTRAINT cancelaciones_por_producto_borradas_uk \
          DO UPDATE SET pedidos = t.pedidos + EXCLUDED.pedidos",
         empresa,
@@ -145,10 +156,10 @@ pub(crate) async fn guardar(
            FROM gestion.v_atribucion \
            WHERE empresa_id = $1 AND resultado = 'confirmado' AND pedido_id = ANY($2) \
            ORDER BY pedido_id, ocurrido_en DESC, historial_estado_id DESC) \
-         INSERT INTO reportes.efectividad_borrada AS t (empresa_id, fecha, usuario_id, grupo, pedidos) \
-         SELECT u.empresa_id, u.fecha_operacion, u.usuario_id, p.grupo, count(*) \
+         INSERT INTO reportes.efectividad_borrada AS t (empresa_id, fecha, fuente_id, usuario_id, grupo, pedidos) \
+         SELECT u.empresa_id, u.fecha_operacion, p.fuente_id, u.usuario_id, p.grupo, count(*) \
          FROM ultima u JOIN pedidos.v_pedido p ON p.empresa_id = u.empresa_id AND p.id = u.pedido_id \
-         GROUP BY 1, 2, 3, 4 \
+         GROUP BY 1, 2, 3, 4, 5 \
          ON CONFLICT ON CONSTRAINT efectividad_borrada_uk DO UPDATE SET pedidos = t.pedidos + EXCLUDED.pedidos",
         empresa,
         pedidos,
@@ -157,13 +168,14 @@ pub(crate) async fn guardar(
     // Las salidas de pendiente que nadie marcó.
     ejecutar(
         c,
-        "INSERT INTO reportes.sin_marcar_borrados AS t (empresa_id, fecha, confirmados, cancelados) \
-         SELECT empresa_id, fecha_operacion, count(*) FILTER (WHERE resultado = 'confirmado'), \
-                count(*) FILTER (WHERE resultado = 'cancelado') \
-         FROM gestion.v_atribucion \
-         WHERE empresa_id = $1 AND usuario_id IS NULL AND pedido_id = ANY($2) \
-         GROUP BY empresa_id, fecha_operacion \
-         ON CONFLICT (empresa_id, fecha) DO UPDATE \
+        "INSERT INTO reportes.sin_marcar_borrados AS t (empresa_id, fecha, fuente_id, confirmados, cancelados) \
+         SELECT a.empresa_id, a.fecha_operacion, f.fuente_id, count(*) FILTER (WHERE a.resultado = 'confirmado'), \
+                count(*) FILTER (WHERE a.resultado = 'cancelado') \
+         FROM gestion.v_atribucion a \
+         LEFT JOIN pedidos.v_fuente_del_pedido f ON f.empresa_id = a.empresa_id AND f.id = a.pedido_id \
+         WHERE a.empresa_id = $1 AND a.usuario_id IS NULL AND a.pedido_id = ANY($2) \
+         GROUP BY a.empresa_id, a.fecha_operacion, f.fuente_id \
+         ON CONFLICT ON CONSTRAINT sin_marcar_borrados_uk DO UPDATE \
          SET confirmados = t.confirmados + EXCLUDED.confirmados, cancelados = t.cancelados + EXCLUDED.cancelados",
         empresa,
         pedidos,

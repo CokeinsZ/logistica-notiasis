@@ -151,6 +151,7 @@ pub async fn exportar(
                 ),
                 ("empresa/perfiles.csv", "empresas.perfil", &[]),
                 ("empresa/invitaciones.csv", "empresas.invitacion", &["token_hash"]),
+                ("empresa/pausas_activas.csv", "empresas.pausa", &[]),
             ],
         )
         .await?,

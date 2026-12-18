@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 
-import { api, datos, empresaElegida, ErrorApi, mensajeDeError } from '@compartido/api/cliente';
+import { ambito, api, datos, ErrorApi, mensajeDeError } from '@compartido/api/cliente';
 import type { components } from '@compartido/api/esquema';
 
 export type MiDia = components['schemas']['MiDiaRespuesta'];
@@ -54,7 +54,7 @@ export interface ConsultaMiDia {
 /** GES-01 a GES-04 · Mi día: la ruta, los conteos, el progreso y hasta 300 tarjetas. */
 export function useMiDia(consulta: ConsultaMiDia) {
   return useQuery({
-    queryKey: ['mi-dia', empresaElegida(), consulta],
+    queryKey: ['mi-dia', ambito(), consulta],
     queryFn: async () => datos(await api.GET('/api/v1/mi-dia', { params: { query: consulta } })),
     placeholderData: keepPreviousData,
   });
@@ -63,7 +63,7 @@ export function useMiDia(consulta: ConsultaMiDia) {
 /** GES-20 · Lo marcado que Dropi aún muestra pendiente. */
 export function usePorPasar() {
   return useQuery({
-    queryKey: ['por-pasar', empresaElegida()],
+    queryKey: ['por-pasar', ambito()],
     queryFn: async () => datos(await api.GET('/api/v1/por-pasar-a-dropi')),
   });
 }
@@ -71,7 +71,7 @@ export function usePorPasar() {
 /** GES-11 · La ficha de gestión de un pedido, con su línea de tiempo. */
 export function useFichaGestion(id: number) {
   return useQuery({
-    queryKey: ['gestion', empresaElegida(), 'ficha', id],
+    queryKey: ['gestion', ambito(), 'ficha', id],
     queryFn: async () => datos(await api.GET('/api/v1/pedidos/{id}/gestion', { params: { path: { id } } })),
   });
 }
@@ -90,7 +90,7 @@ export interface ParaWhatsApp {
  * oficina se sigue viendo lo anterior. */
 export function useWhatsApp(id: number, { aviso, anticipo, proceso, oficina }: ParaWhatsApp = {}) {
   return useQuery({
-    queryKey: ['gestion', empresaElegida(), 'whatsapp', id, aviso ?? null, anticipo ?? null, proceso ?? null, oficina ?? null],
+    queryKey: ['gestion', ambito(), 'whatsapp', id, aviso ?? null, anticipo ?? null, proceso ?? null, oficina ?? null],
     queryFn: async () =>
       datos(await api.GET('/api/v1/pedidos/{id}/whatsapp', { params: { path: { id }, query: { aviso, anticipo, proceso, oficina } } })),
     placeholderData: keepPreviousData,
@@ -100,7 +100,7 @@ export function useWhatsApp(id: number, { aviso, anticipo, proceso, oficina }: P
 /** GES-18 y GES-19 · Los pedidos en novedad o en oficina, en su turno, con los conteos de los dos procesos. */
 export function useSeguimiento(proceso: Proceso, q?: string) {
   return useQuery({
-    queryKey: ['seguimiento', empresaElegida(), proceso, q ?? null],
+    queryKey: ['seguimiento', ambito(), proceso, q ?? null],
     queryFn: async () => datos(await api.GET('/api/v1/seguimiento', { params: { query: { proceso, q } } })),
     placeholderData: keepPreviousData,
   });
@@ -113,7 +113,7 @@ export const registrarSeguimiento = async (pedido: number, cuerpo: SeguimientoPe
 /** CFG-03 · Las etiquetas de las notas (para escribir una nota se usan las activas). */
 export function useEtiquetas() {
   return useQuery({
-    queryKey: ['etiquetas', empresaElegida()],
+    queryKey: ['etiquetas', ambito()],
     queryFn: async () => datos(await api.GET('/api/v1/etiquetas')),
   });
 }
@@ -122,7 +122,7 @@ export function useEtiquetas() {
  * (quien solo ve pedidos no los puede pedir). */
 export function useMotivos(habilitada = true) {
   return useQuery({
-    queryKey: ['motivos', empresaElegida()],
+    queryKey: ['motivos', ambito()],
     queryFn: async () => datos(await api.GET('/api/v1/motivos')),
     enabled: habilitada,
   });
@@ -131,7 +131,7 @@ export function useMotivos(habilitada = true) {
 /** Quién atiende qué cuentas y cuántos pendientes tiene cada persona (solo administradores). */
 export function useReparto() {
   return useQuery({
-    queryKey: ['reparto', empresaElegida()],
+    queryKey: ['reparto', ambito()],
     queryFn: async () => datos(await api.GET('/api/v1/reparto')),
   });
 }

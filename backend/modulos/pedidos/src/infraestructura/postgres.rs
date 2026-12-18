@@ -11,7 +11,7 @@ use sqlx::{Arguments, Encode, Type};
 
 use crate::aplicacion::puertos::{
     CambioDeGrupo, Cursor, DatosDelCliente, EstadoExterno, FichaPedido, FiltroDeLista, HistorialDelCliente,
-    LineaDelPedido, PedidoResumen, ProductoSinCatalogo, RepositorioPedidos, Valores,
+    LineaDelPedido, PedidoResumen, ProductoSinCatalogo, RepositorioPedidos, Tienda, Valores,
 };
 use crate::dominio::Grupo;
 
@@ -241,6 +241,10 @@ fn condiciones_de_lista(
         let marcador = parametros.agregar(hasta.to_sqlx())?;
         sql.push_str(&format!(" AND p.fecha_creacion <= {marcador}"));
     }
+    if let Some(tienda) = filtro.tienda {
+        let marcador = parametros.agregar(tienda)?;
+        sql.push_str(&format!(" AND p.fuente_id = {marcador}"));
+    }
     if let Some(texto) = filtro.texto.as_deref() {
         let marcador = parametros.agregar(texto)?;
         let mut alternativas = vec![format!(
@@ -271,19 +275,21 @@ impl RepositorioPedidos<UnidadDeTrabajo> for PedidosPg {
         c: &mut UnidadDeTrabajo,
         empresa: IdEmpresa,
         texto: &str,
+        tienda: Option<i64>,
         limite: u32,
     ) -> Result<Vec<PedidoResumen>, ErrorPersistencia> {
-        // `pedidos.buscar` usa los índices de trigramas y devuelve los IDs (ADR 0010); los datos se leen
-        // aquí, con la RLS.
+        // `pedidos.buscar` usa los índices de trigramas y devuelve los IDs (ADR 0010), ya de la tienda antes del
+        // límite; los datos se leen aquí, con la RLS.
         let consulta = sqlx::AssertSqlSafe(format!(
             "SELECT {COLUMNAS_RESUMEN} {DESDE_PEDIDO} \
-             WHERE p.empresa_id = $1 AND p.id = ANY(ARRAY(SELECT pedidos.buscar($2, $3))) \
+             WHERE p.empresa_id = $1 AND p.id = ANY(ARRAY(SELECT pedidos.buscar($2, $3, $4))) \
              ORDER BY p.creado_en_origen DESC, p.id DESC"
         ));
         let filas: Vec<FilaResumen> = sqlx::query_as(consulta)
             .bind(empresa.valor())
             .bind(texto)
             .bind(i32::try_from(limite).unwrap_or(i32::MAX))
+            .bind(tienda)
             .fetch_all(c.conexion())
             .await
             .map_err(a_error_persistencia)?;
@@ -328,6 +334,22 @@ impl RepositorioPedidos<UnidadDeTrabajo> for PedidosPg {
             .await
             .map_err(a_error_persistencia)?;
         conteo(pedidos, "pedidos de la lista")
+    }
+
+    async fn tiendas(
+        &self,
+        c: &mut UnidadDeTrabajo,
+        empresa: IdEmpresa,
+    ) -> Result<Vec<Tienda>, ErrorPersistencia> {
+        Ok(super::para_gestion::fuentes(c, empresa)
+            .await?
+            .into_iter()
+            .map(|f| Tienda {
+                id: f.id,
+                nombre: f.nombre,
+                pais: f.pais,
+            })
+            .collect())
     }
 
     async fn zona(&self, c: &mut UnidadDeTrabajo, empresa: IdEmpresa) -> Result<TimeZone, ErrorPersistencia> {
@@ -512,6 +534,7 @@ impl RepositorioPedidos<UnidadDeTrabajo> for PedidosPg {
         &self,
         c: &mut UnidadDeTrabajo,
         empresa: IdEmpresa,
+        tienda: Option<i64>,
     ) -> Result<Vec<ProductoSinCatalogo>, ErrorPersistencia> {
         // Un producto de Dropi puede llegar con nombres distintos: se agrupa por país y por su ID y, sin él,
         // por el nombre (el mismo ID puede ser otro producto en otro país). Se muestra el nombre del pedido más
@@ -524,11 +547,13 @@ impl RepositorioPedidos<UnidadDeTrabajo> for PedidosPg {
              JOIN pedidos.pedido p ON p.empresa_id = l.empresa_id AND p.id = l.pedido_id \
              JOIN pedidos.fuente f ON f.empresa_id = p.empresa_id AND f.id = p.fuente_id \
              WHERE l.empresa_id = $1 AND l.producto_id IS NULL AND p.retirado_en IS NULL \
+               AND ($3::bigint IS NULL OR p.fuente_id = $3) \
              GROUP BY f.pais, coalesce('id:' || l.producto_id_externo, 'nombre:' || nucleo.normalizar(l.nombre_producto)) \
              ORDER BY pedidos DESC, ultimo_pedido_en DESC LIMIT $2",
         )
         .bind(empresa.valor())
         .bind(LIMITE_SIN_CATALOGO)
+        .bind(tienda)
         .fetch_all(c.conexion())
         .await
         .map_err(a_error_persistencia)?;

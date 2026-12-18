@@ -17,9 +17,9 @@ Sigue la plantilla de [`envios`](../envios/README.md): capas, reglas y cómo agr
 | | |
 |---|---|
 | Esquema | `gestion` (la de confirmación: aviso 1, aviso 2, programado, confirmado, cancelado; la de seguimiento, con `proceso` `novedad` u `oficina`: contactado, sin respuesta, programado, solucionado, devolución pedida y, en oficina, aviso 1 y 2), `atribucion` (una por salida de pendiente), `nota` y `nota_etiqueta`, `etiqueta`, `anticipo`, `cartera` (un país o una cuenta por fila), `asignacion` (una por pedido: toma, reparto o manual), `motivo` (los de cancelación, con `version`). Vistas publicadas para `reportes`: `v_gestion`, `v_atribucion` y `v_motivo` |
-| Fachada (`api.rs`) | `atribuir`: la llama `pedidos::api::registrar` (por el puerto `AlCambiarEstado` que arma `crates/app/src/reacciones.rs`) en la misma transacción en que llega una salida de pendiente; también quita las asignaciones de esos pedidos. `avisar`: el trabajo `gestion.avisos` del worker. Para el [borrado mensual](../../../docs/borrado-mensual.md): `borrar_de_pedidos` (gestiones, notas, anticipos, atribuciones y asignaciones de esos pedidos) y `comprobantes_en_uso` EMP-19: `exportar` (motivos, etiquetas, gestiones, notas, atribuciones, anticipos, carteras y asignaciones en CSV). |
+| Fachada (`api.rs`) | `atribuir`: la llama `pedidos::api::registrar` (por el puerto `AlCambiarEstado` que arma `crates/app/src/reacciones.rs`) en la misma transacción en que llega una salida de pendiente; también quita las asignaciones de esos pedidos. `avisar`: el trabajo `gestion.avisos` del worker. Para el [borrado mensual](../../../docs/borrado-mensual.md): `borrar_de_pedidos` (gestiones, notas, anticipos, atribuciones y asignaciones de esos pedidos) y `comprobantes_en_uso`. EMP-19: `exportar` (motivos, etiquetas, gestiones, notas, atribuciones, anticipos, carteras y asignaciones en CSV). |
 | Casos de uso | `aplicacion/mi_dia.rs` (Mi día y la bandeja), `gestiones.rs` (registrar y anular), `atribucion.rs`, `ficha.rs` (ficha y WhatsApp), `seguimiento.rs` (la lista de novedades y oficina, registrar y anular; las reglas, en `dominio/seguimiento.rs`), `notas.rs` (notas y etiquetas), `motivos.rs` (los motivos y el que pide cancelar), `anticipos.rs`, `avisos.rs`, `reparto.rs` (carteras, toma, reparto y asignación a mano; las reglas, en `dominio/asignacion.rs`) |
-| Otros módulos | Por sus `api.rs` (`infraestructura/otros_modulos.rs`): pedidos (también sus fuentes: las cuentas de la cartera, y los pedidos en novedad u oficina con desde cuándo), productos (precio vigente), clientes (celular), configuración (ajustes y zona), notificaciones (plantillas de cada proceso y avisos) y envíos (las oficinas de la ciudad del pedido). Los nombres del equipo, por el puerto `Equipo` (empresas); el enlace del comprobante, por `archivos::api::Enlaces` |
+| Otros módulos | Por sus `api.rs` (`infraestructura/otros_modulos.rs`): pedidos (también sus fuentes: las cuentas de la cartera, los pedidos de una tienda con `de_la_fuente`, y los pedidos en novedad u oficina con desde cuándo), productos (precio vigente), clientes (celular), configuración (ajustes y zona), notificaciones (plantillas de cada proceso y avisos) y envíos (las oficinas de la ciudad del pedido). Los nombres del equipo, por el puerto `Equipo` (empresas); el enlace del comprobante, por `archivos::api::Enlaces` |
 | Worker | `gestion.avisos` cada 5 minutos (clave por bloque de 5 minutos): recorre las empresas activas, cada una en su transacción; si una falla, sigue con las demás |
 | Rutas | `GET /mi-dia?ver=&filtro=&color=&producto=&q=` · `GET /por-pasar-a-dropi` · `POST /pedidos/{id}/gestiones` · `DELETE /gestiones/{id}` · `GET /pedidos/{id}/gestion` · `GET /pedidos/{id}/whatsapp?aviso=&anticipo=&proceso=&oficina=` · `GET /seguimiento?proceso=&q=` · `POST /pedidos/{id}/seguimientos` · `POST /pedidos/{id}/notas` · `DELETE /notas/{id}` · `GET·POST /etiquetas` · `PUT·DELETE /etiquetas/{id}` · `GET·POST /motivos` · `PUT·DELETE /motivos/{id}` · `POST /pedidos/{id}/anticipos` · `DELETE /anticipos/{id}` · `GET·POST·DELETE /reparto` · `PUT /reparto/carteras/{usuario}` · `POST·DELETE /pedidos/{id}/toma` · `PUT /pedidos/{id}/asignacion` |
 | Pantalla | `frontend/src/modulos/gestion/`: Mi día en `/app/mi-dia` (la de entrada de quien gestiona pedidos), «Por pasar a Dropi» en `/app/por-pasar`, la ficha de gestión (también desde la búsqueda de `/app/pedidos`), las etiquetas en `/app/etiquetas`, los motivos en `/app/motivos`, el reparto en `/app/reparto` y «Novedades y oficina» en `/app/seguimiento` (la de entrada de quien solo sigue novedades) |
@@ -72,8 +72,8 @@ Quién puede qué:
    el orden de las etiquetas.
 9. **Anticipos** (GES-17): uno vigente por pedido; monto de 1 a 10.000.000 en la unidad menor de la moneda;
    medio de pago de una lista; el comprobante debe ser un archivo de la misma empresa (si no, `422`).
-10. **WhatsApp** (NOT-02, NOT-03): las plantillas activas del producto del pedido primero y luego las
-    generales, rellenas con sus datos; `{anticipo}` es el del anticipo vigente o el de los ajustes. Viene
+10. **WhatsApp** (NOT-02, NOT-03): primero las plantillas activas de alguno de los productos del pedido (los del
+    catálogo que eligió la plantilla, desde el 13/12/2026) y luego las generales, rellenas con sus datos; `{anticipo}` es el del anticipo vigente o el de los ajustes. Viene
     elegida la única que sirve para el aviso en que va el pedido (y si se pidió anticipo).
 11. La línea de tiempo va de lo más nuevo a lo más viejo e incluye la llegada del pedido.
 12. **Cartera** (fase 8): países enteros (también las cuentas que se conecten después) o cuentas sueltas por
@@ -81,7 +81,8 @@ Quién puede qué:
     cartera; sin ninguna cartera, todos atienden todo, como antes. Solo cuentan las carteras de quienes confirman
     hoy (activas, con `gestionar_pedidos`, sin ser administradoras): la de alguien que se fue no le quita cuentas
     a nadie. Se guarda la cartera entera de una persona con la `version` de todas (`409 registro_cambiado`).
-    **Es un reparto del trabajo, no un permiso**: la búsqueda y la ficha siguen siendo de toda la empresa.
+    **Es un reparto del trabajo, no un permiso**: la búsqueda y la ficha siguen siendo de toda la empresa (o de
+    la tienda de trabajo, regla 27).
 13. **Qué ve cada persona en Mi día y en la bandeja**: lo que le asignaron o tomó; lo libre de sus cuentas; lo
     que otra está gestionando (al final de su color, con quién lo tiene), y lo que marcó ella. No ve lo repartido
     o asignado a otra ni lo de cuentas que no atiende. Sus conteos, su ruta y su progreso son de eso. El equipo
@@ -139,6 +140,12 @@ Quién puede qué:
     van con otra allí, una línea por grupo de productos (con sus nombres) y la de la ciudad para «los demás»
     (`dominio/recomendada.rs`). Avisa que Dropi lo tiene con otra solo si hay una sola línea y la transportadora del
     pedido no es ni la recomendada ni la alterna.
+27. **La tienda de trabajo** (EMP-22): con una tienda elegida arriba (`X-Notiasis-Tienda`, en el
+    `ActorDeEmpresa`), son solo de ella los pendientes de Mi día (y sus conteos, ruta y avance), los resultados de
+    hoy y los marcados (por `pedidos::api::de_la_fuente`), «Por pasar a Dropi», novedades y oficina, y el reparto:
+    los pendientes, la carga de cada persona, «Repartir» y «Quitar el reparto» (la auditoría dice la tienda). Las
+    cuentas del reparto siguen siendo todas: con ellas se arman las carteras. La ficha, la toma y la asignación a
+    mano no cambian con la tienda.
 
 ## Pruebas
 
@@ -150,5 +157,6 @@ cargo test -p app --test motivos            # con PostgreSQL: motivos, cancelar 
 cargo test -p app --test marcas             # con PostgreSQL: marcas del cliente y alertas de Mi día y la ficha
 cargo test -p app --test seguimiento        # con PostgreSQL: novedades y oficina, turnos, 409, anular, oficinas, WhatsApp
 cargo test -p app --test matriz_de_acceso   # cada ruta con y sin permiso, y con recursos de otra empresa
-make e2e                                    # e2e/pruebas/gestion.spec.ts (recorrido en el celular), reparto.spec.ts, motivos.spec.ts, alertas.spec.ts, seguimiento.spec.ts y carga.spec.ts
+cargo test -p app --test tiendas            # con PostgreSQL: con una tienda, Mi día, la bandeja y el reparto son solo suyos
+make e2e                                    # e2e/pruebas/gestion.spec.ts (recorrido en el celular), reparto.spec.ts, motivos.spec.ts, alertas.spec.ts, seguimiento.spec.ts, tiendas.spec.ts y carga.spec.ts
 ```

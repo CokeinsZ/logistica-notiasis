@@ -1,7 +1,8 @@
 //! Quién hace la petición. El *middleware* de acceso de `app` resuelve la cookie de sesión y la
 //! cabecera `X-Notiasis-Empresa` (con las API de `identidad` y `empresas`) y deja un [`ContextoDeAcceso`]
 //! en la petición; los módulos piden lo que necesitan con estos extractores, sin conocer a esos
-//! módulos (`docs/decisiones/0012-acceso-sesiones-y-actor-de-empresa.md`).
+//! módulos (`docs/decisiones/0012-acceso-sesiones-y-actor-de-empresa.md`). La tienda de trabajo
+//! (`X-Notiasis-Tienda`) va en el actor que entrega [`ConEmpresa`].
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
@@ -15,6 +16,31 @@ use crate::configuracion::Secreto;
 
 /// Cabecera con la empresa de trabajo.
 pub const CABECERA_EMPRESA: &str = "x-notiasis-empresa";
+
+/// Cabecera con la tienda de trabajo: una fuente de pedidos de la empresa (una cuenta de Dropi). Sin ella, todas.
+pub const CABECERA_TIENDA: &str = "x-notiasis-tienda";
+
+/// La tienda que pidió la petición en `X-Notiasis-Tienda`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TiendaPedida {
+    /// No llegó: todas las tiendas de la empresa.
+    #[default]
+    Todas,
+    Una(i64),
+    /// Llegó, pero no es un id positivo: 404, como una empresa que no existe.
+    MalFormada,
+}
+
+impl TiendaPedida {
+    /// El valor de la cabecera, si llegó.
+    pub fn de_cabecera(valor: Option<&str>) -> Self {
+        match valor.map(|v| v.trim().parse::<i64>()) {
+            None => Self::Todas,
+            Some(Ok(id)) if id > 0 => Self::Una(id),
+            Some(_) => Self::MalFormada,
+        }
+    }
+}
 
 /// La empresa que pidió la petición.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +64,7 @@ pub struct ContextoDeAcceso {
     pub token_sesion: Option<Secreto>,
     pub sesion: Option<SesionActiva>,
     pub empresa: EmpresaPedida,
+    pub tienda: TiendaPedida,
 }
 
 impl ContextoDeAcceso {
@@ -49,6 +76,7 @@ impl ContextoDeAcceso {
             token_sesion: None,
             sesion: None,
             empresa: EmpresaPedida::Ninguna,
+            tienda: TiendaPedida::Todas,
         }
     }
 }
@@ -90,7 +118,8 @@ impl<S: Send + Sync> FromRequestParts<S> for ConSesion {
     }
 }
 
-/// Exige un miembro activo de una empresa activa (cabecera `X-Notiasis-Empresa`).
+/// Exige un miembro activo de una empresa activa (cabecera `X-Notiasis-Empresa`). El actor lleva la tienda de
+/// trabajo de `X-Notiasis-Tienda`, si llegó; una que no es un id da 404 `tienda_no_encontrada`.
 #[derive(Debug, Clone)]
 pub struct ConEmpresa(pub ActorDeEmpresa);
 
@@ -106,7 +135,15 @@ impl<S: Send + Sync> FromRequestParts<S> for ConEmpresa {
             return Err(sin_sesion());
         }
         match &contexto.empresa {
-            EmpresaPedida::Actor(actor) => Ok(Self(actor.clone())),
+            EmpresaPedida::Actor(actor) => match contexto.tienda {
+                TiendaPedida::Todas => Ok(Self(actor.clone())),
+                TiendaPedida::Una(tienda) => Ok(Self(actor.clone().con_tienda(Some(tienda)))),
+                TiendaPedida::MalFormada => Err(ErrorHttp::nuevo(
+                    StatusCode::NOT_FOUND,
+                    "tienda_no_encontrada",
+                    "Esa tienda no existe. Elige otra arriba.",
+                )),
+            },
             EmpresaPedida::Ninguna => Err(ErrorHttp::nuevo(
                 StatusCode::BAD_REQUEST,
                 "empresa_requerida",
@@ -240,6 +277,54 @@ mod pruebas {
             cabeceras.insert(*nombre, HeaderValue::from_static(valor));
         }
         cabeceras
+    }
+
+    #[test]
+    fn la_tienda_llega_como_un_id_positivo_o_no_existe() {
+        for (valor, esperada) in [
+            (None, TiendaPedida::Todas),
+            (Some(" 7 "), TiendaPedida::Una(7)),
+            (Some("siete"), TiendaPedida::MalFormada),
+            (Some(""), TiendaPedida::MalFormada),
+            (Some("0"), TiendaPedida::MalFormada),
+            (Some("-3"), TiendaPedida::MalFormada),
+        ] {
+            assert_eq!(TiendaPedida::de_cabecera(valor), esperada, "{valor:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn con_empresa_entrega_el_actor_con_su_tienda() {
+        use contratos::acceso::Rol;
+        use nucleo::{IdEmpresa, IdUsuario};
+
+        let actor = ActorDeEmpresa::nuevo(
+            IdEmpresa::nuevo(1),
+            IdUsuario::nuevo(2),
+            Rol::Confirmador,
+            false,
+            [],
+        );
+        let pedir = |tienda: TiendaPedida| {
+            let mut contexto = ContextoDeAcceso::anonimo();
+            contexto.sesion = Some(SesionActiva {
+                sesion: 1,
+                usuario: IdUsuario::nuevo(2),
+                nombre: "Ana".into(),
+                es_superadministrador: false,
+            });
+            contexto.empresa = EmpresaPedida::Actor(actor.clone());
+            contexto.tienda = tienda;
+            let (mut partes, ()) = axum::http::Request::new(()).into_parts();
+            partes.extensions.insert(contexto);
+            async move { ConEmpresa::from_request_parts(&mut partes, &()).await }
+        };
+        let todas = pedir(TiendaPedida::Todas).await.unwrap().0;
+        assert_eq!(todas.tienda(), None);
+        let una = pedir(TiendaPedida::Una(9)).await.unwrap().0;
+        assert_eq!(una.tienda(), Some(9));
+        let error = pedir(TiendaPedida::MalFormada).await.unwrap_err();
+        assert_eq!(error.codigo(), "tienda_no_encontrada");
     }
 
     #[test]

@@ -178,6 +178,15 @@ pub(crate) trait OtrosModulos<C: Send>: Send + Sync + fmt::Debug {
     /// Las cuentas de pedidos de la empresa (las fuentes de `pedidos`), por país y nombre.
     async fn cuentas(&self, c: &mut C, empresa: IdEmpresa) -> Result<Vec<Cuenta>, ErrorPersistencia>;
 
+    /// De unos pedidos, los de una cuenta (la tienda de trabajo).
+    async fn de_la_cuenta(
+        &self,
+        c: &mut C,
+        empresa: IdEmpresa,
+        cuenta: i64,
+        ids: &[i64],
+    ) -> Result<Vec<i64>, ErrorPersistencia>;
+
     /// GES-14 · Los pedidos (sin retirar) de unos clientes: los de cada uno, del más nuevo al más viejo.
     async fn pedidos_de_clientes(
         &self,
@@ -259,8 +268,16 @@ pub(crate) struct Atribucion {
     pub(crate) fecha: Date,
 }
 
-/// Cuántos pedidos tuvieron cada resultado en un día (uno por pedido: confirmado gana a cancelado y este a
-/// gestionado).
+/// El resultado de un pedido en un día: confirmado gana a cancelado y este a gestionado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ResultadoDelDia {
+    Confirmado,
+    Cancelado,
+    /// Con un aviso o un programado, sin marca ese día.
+    Gestionado,
+}
+
+/// Cuántos pedidos tuvieron cada resultado en un día (uno por pedido).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Resultados {
     pub(crate) confirmados: u32,
@@ -272,6 +289,18 @@ pub(crate) struct Resultados {
 impl Resultados {
     pub(crate) fn total(self) -> u32 {
         self.confirmados + self.cancelados + self.gestionados
+    }
+
+    pub(crate) fn de(resultados: impl IntoIterator<Item = ResultadoDelDia>) -> Self {
+        let mut r = Self::default();
+        for resultado in resultados {
+            match resultado {
+                ResultadoDelDia::Confirmado => r.confirmados += 1,
+                ResultadoDelDia::Cancelado => r.cancelados += 1,
+                ResultadoDelDia::Gestionado => r.gestionados += 1,
+            }
+        }
+        r
     }
 }
 
@@ -381,14 +410,14 @@ pub(crate) trait RepositorioGestion<C: Send>: Send + Sync + fmt::Debug {
         fecha: Date,
     ) -> Result<Vec<(i64, IdUsuario)>, ErrorPersistencia>;
 
-    /// Los resultados de un día, de una persona o del equipo (`None`).
+    /// Los resultados de un día, de una persona o del equipo (`None`): uno por pedido, por id.
     async fn resultados(
         &self,
         c: &mut C,
         empresa: IdEmpresa,
         fecha: Date,
         usuario: Option<IdUsuario>,
-    ) -> Result<Resultados, ErrorPersistencia>;
+    ) -> Result<Vec<(i64, ResultadoDelDia)>, ErrorPersistencia>;
 
     /// Los pedidos con una marca vigente registrada ese día (de cualquier persona).
     async fn marcados_el_dia(
@@ -710,6 +739,12 @@ pub(crate) trait RepositorioAsignacion<C: Send>: Send + Sync + fmt::Debug {
     /// Quita las asignaciones de unos pedidos, de cualquier origen. Devuelve cuántas quitó.
     async fn quitar(&self, c: &mut C, empresa: IdEmpresa, pedidos: &[i64]) -> Result<u64, ErrorPersistencia>;
 
-    /// Quita lo repartido (no lo asignado a mano ni las tomas). Devuelve cuántas quitó.
-    async fn quitar_reparto(&self, c: &mut C, empresa: IdEmpresa) -> Result<u64, ErrorPersistencia>;
+    /// Quita lo repartido (no lo asignado a mano ni las tomas): todo, o solo lo de unos pedidos. Devuelve cuántas
+    /// quitó.
+    async fn quitar_reparto(
+        &self,
+        c: &mut C,
+        empresa: IdEmpresa,
+        pedidos: Option<&[i64]>,
+    ) -> Result<u64, ErrorPersistencia>;
 }

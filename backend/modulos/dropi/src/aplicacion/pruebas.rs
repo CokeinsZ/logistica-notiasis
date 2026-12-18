@@ -45,6 +45,7 @@ struct Memoria {
 fn cuenta(id: i64, nombre: &str) -> Cuenta {
     Cuenta {
         id,
+        fuente: 100 + id,
         nombre: nombre.into(),
         pais: "CO".into(),
         moneda: "COP".into(),
@@ -715,5 +716,35 @@ async fn el_estado_lo_ve_quien_ve_o_gestiona_pedidos() {
     assert!(matches!(
         e.casos.ejecuciones(&confirmador([]), None).await,
         Err(ErrorDropi::SinPermiso)
+    ));
+}
+
+#[tokio::test]
+async fn con_una_tienda_elegida_el_estado_y_traer_de_dropi_son_de_su_cuenta() {
+    // La cuenta 1 es de la tienda 101; la 2 (en pausa), de la 102.
+    let e = entorno();
+    let en = |tienda| confirmador([Permiso::VerPedidos]).con_tienda(Some(tienda));
+    let estado = e.casos.estado(&en(102)).await.unwrap();
+    assert_eq!(estado.cuentas.iter().map(|c| c.id).collect::<Vec<_>>(), [2]);
+    assert!(estado.conciliaciones.iter().all(|k| k.cuenta == 2));
+    assert!(matches!(
+        e.casos
+            .sincronizar(&en(102), TipoDeSincronizacion::Rapida, None)
+            .await,
+        Err(ErrorDropi::SinCuentas)
+    ));
+    assert_eq!(
+        e.casos
+            .sincronizar(&en(101), TipoDeSincronizacion::Rapida, None)
+            .await
+            .unwrap(),
+        1
+    );
+    // Una cuenta pedida por su id no depende de la tienda.
+    assert!(matches!(
+        e.casos
+            .sincronizar(&en(101), TipoDeSincronizacion::Rapida, Some(2))
+            .await,
+        Err(ErrorDropi::CuentaDetenida(_))
     ));
 }

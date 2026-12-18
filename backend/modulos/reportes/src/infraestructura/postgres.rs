@@ -1,6 +1,10 @@
 //! Los reportes con SQLx, sobre las vistas publicadas de `pedidos` y `gestion` (sin datos personales), siempre con la
 //! RLS de la empresa y el filtro explícito por `empresa_id`. A lo de las vistas se suman los totales de los pedidos
 //! que ya se borraron (`reportes.*_borrados`, retención de 3 meses): los días borrados dan los mismos números.
+//!
+//! Con una tienda (`tienda`: una fuente de `pedidos`), solo lo de sus pedidos: los de `v_pedido` por su `fuente_id`;
+//! las gestiones y las atribuciones, por la fuente de su pedido en `pedidos.v_fuente_del_pedido` (también los
+//! retirados); lo borrado, por su `fuente_id` (lo guardado antes del 17/12/2026 no tiene: solo cuenta sin tienda).
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -91,22 +95,25 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
         empresa: IdEmpresa,
         desde: Option<Date>,
         hasta: Option<Date>,
+        tienda: Option<i64>,
     ) -> Result<PorGrupo, ErrorPersistencia> {
         let filas: Vec<(String, i64)> = sqlx::query_as(
             "SELECT grupo, sum(n)::bigint FROM ( \
                SELECT grupo::text AS grupo, count(*) AS n FROM pedidos.v_pedido \
                WHERE empresa_id = $1 AND ($2::date IS NULL OR fecha_creacion >= $2) \
-                 AND ($3::date IS NULL OR fecha_creacion <= $3) \
+                 AND ($3::date IS NULL OR fecha_creacion <= $3) AND ($4::bigint IS NULL OR fuente_id = $4) \
                GROUP BY grupo \
                UNION ALL \
                SELECT grupo::text, sum(pedidos) FROM reportes.pedidos_borrados \
                WHERE empresa_id = $1 AND ($2::date IS NULL OR fecha >= $2) AND ($3::date IS NULL OR fecha <= $3) \
+                 AND ($4::bigint IS NULL OR fuente_id = $4) \
                GROUP BY grupo \
              ) t GROUP BY grupo",
         )
         .bind(empresa.valor())
         .bind(desde.map(ToSqlx::to_sqlx))
         .bind(hasta.map(ToSqlx::to_sqlx))
+        .bind(tienda)
         .fetch_all(c.conexion())
         .await
         .map_err(a_error_persistencia)?;
@@ -122,6 +129,7 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
         c: &mut UnidadDeTrabajo,
         empresa: IdEmpresa,
         periodo: Periodo,
+        tienda: Option<i64>,
     ) -> Result<Agregados, ErrorPersistencia> {
         // Una sola lectura de los pedidos del periodo para todas las tablas. GROUPING dice a qué conjunto
         // pertenece cada fila (un bit por columna que no agrupa).
@@ -135,12 +143,12 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
                SELECT fecha_creacion, coalesce(nullif(transportadora, ''), 'Sin transportadora') AS transportadora, \
                       departamento, ciudad, municipio_id, estado, moneda, grupo, 1 AS pedidos, total::bigint AS total \
                FROM pedidos.v_pedido \
-               WHERE empresa_id = $1 AND fecha_creacion BETWEEN $2 AND $3 \
+               WHERE empresa_id = $1 AND fecha_creacion BETWEEN $2 AND $3 AND ($4::bigint IS NULL OR fuente_id = $4) \
                UNION ALL \
                SELECT fecha, coalesce(nullif(transportadora, ''), 'Sin transportadora'), \
                       departamento, ciudad, municipio_id, estado, moneda, grupo, pedidos, total \
                FROM reportes.pedidos_borrados \
-               WHERE empresa_id = $1 AND fecha BETWEEN $2 AND $3 \
+               WHERE empresa_id = $1 AND fecha BETWEEN $2 AND $3 AND ($4::bigint IS NULL OR fuente_id = $4) \
              ) p \
              GROUP BY GROUPING SETS ((grupo), (fecha_creacion, grupo), (transportadora, grupo), \
                                      (departamento, ciudad, grupo), (estado, grupo), (moneda, grupo))",
@@ -148,6 +156,7 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
         .bind(empresa.valor())
         .bind(periodo.desde.to_sqlx())
         .bind(periodo.hasta.to_sqlx())
+        .bind(tienda)
         .fetch_all(c.conexion())
         .await
         .map_err(a_error_persistencia)?;
@@ -241,6 +250,7 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
         c: &mut UnidadDeTrabajo,
         empresa: IdEmpresa,
         periodo: Periodo,
+        tienda: Option<i64>,
     ) -> Result<Vec<ConfirmadosDe>, ErrorPersistencia> {
         // La última salida confirmada de cada pedido que salió confirmado en el periodo: si esa última cae fuera,
         // el pedido cuenta en otro periodo. La vista de pedidos no trae los retirados.
@@ -256,16 +266,18 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
              SELECT usuario_id, grupo, sum(pedidos)::bigint FROM ( \
                SELECT u.usuario_id, p.grupo::text AS grupo, count(*) AS pedidos \
                FROM ultima u JOIN pedidos.v_pedido p ON p.empresa_id = $1 AND p.id = u.pedido_id \
-               WHERE u.fecha_operacion BETWEEN $2 AND $3 \
+               WHERE u.fecha_operacion BETWEEN $2 AND $3 AND ($4::bigint IS NULL OR p.fuente_id = $4) \
                GROUP BY 1, 2 \
                UNION ALL \
                SELECT usuario_id, grupo::text, sum(pedidos) FROM reportes.efectividad_borrada \
-               WHERE empresa_id = $1 AND fecha BETWEEN $2 AND $3 GROUP BY 1, 2 \
+               WHERE empresa_id = $1 AND fecha BETWEEN $2 AND $3 AND ($4::bigint IS NULL OR fuente_id = $4) \
+               GROUP BY 1, 2 \
              ) t GROUP BY 1, 2 ORDER BY 1 NULLS LAST, 2",
         )
         .bind(empresa.valor())
         .bind(periodo.desde.to_sqlx())
         .bind(periodo.hasta.to_sqlx())
+        .bind(tienda)
         .fetch_all(c.conexion())
         .await
         .map_err(a_error_persistencia)?;
@@ -290,6 +302,7 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
         c: &mut UnidadDeTrabajo,
         empresa: IdEmpresa,
         periodo: Periodo,
+        tienda: Option<i64>,
     ) -> Result<Vec<Cruce>, ErrorPersistencia> {
         // Como la tabla de ciudades: la ciudad y la transportadora como las escribe el origen, y lo borrado con
         // sus totales (que guardan las dos juntas).
@@ -302,17 +315,20 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
                       coalesce(nullif(transportadora, ''), 'Sin transportadora') AS transportadora, grupo, 1 AS pedidos \
                FROM pedidos.v_pedido \
                WHERE empresa_id = $1 AND fecha_creacion BETWEEN $2 AND $3 AND grupo IN {DESPACHADOS} \
+                 AND ($4::bigint IS NULL OR fuente_id = $4) \
                UNION ALL \
                SELECT ciudad, departamento, municipio_id, coalesce(nullif(transportadora, ''), 'Sin transportadora'), \
                       grupo, pedidos \
                FROM reportes.pedidos_borrados \
                WHERE empresa_id = $1 AND fecha BETWEEN $2 AND $3 AND grupo IN {DESPACHADOS} \
+                 AND ($4::bigint IS NULL OR fuente_id = $4) \
              ) p \
              GROUP BY ciudad, departamento, transportadora, grupo"
         )))
         .bind(empresa.valor())
         .bind(periodo.desde.to_sqlx())
         .bind(periodo.hasta.to_sqlx())
+        .bind(tienda)
         .fetch_all(c.conexion())
         .await
         .map_err(a_error_persistencia)?;
@@ -343,6 +359,7 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
         c: &mut UnidadDeTrabajo,
         empresa: IdEmpresa,
         periodo: Periodo,
+        tienda: Option<i64>,
     ) -> Result<Vec<TiempoDeEntrega>, ErrorPersistencia> {
         // Desde el primer cambio a en camino, en oficina o novedad hasta el primero a entregado (el historial
         // guarda los cambios de grupo con la hora en que ocurrieron).
@@ -360,12 +377,13 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
                WHERE h.empresa_id = p.empresa_id AND h.pedido_id = p.id \
              ) t \
              WHERE p.empresa_id = $1 AND p.fecha_creacion BETWEEN $2 AND $3 AND p.grupo = 'entregado' \
-               AND t.llego >= t.salio \
+               AND t.llego >= t.salio AND ($4::bigint IS NULL OR p.fuente_id = $4) \
              GROUP BY 1, 2, 3",
         )
         .bind(empresa.valor())
         .bind(periodo.desde.to_sqlx())
         .bind(periodo.hasta.to_sqlx())
+        .bind(tienda)
         .fetch_all(c.conexion())
         .await
         .map_err(a_error_persistencia)?;
@@ -387,12 +405,14 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
         empresa: IdEmpresa,
         periodo: Periodo,
         limite: u32,
+        tienda: Option<i64>,
     ) -> Result<Duplicados, ErrorPersistencia> {
-        // El cliente es el que reconoció `clientes` por su celular; sin él no se puede comparar.
+        // El cliente es el que reconoció `clientes` por su celular; sin él no se puede comparar. Con una tienda, los
+        // clientes con más de un pedido en ella.
         let (sin_telefono, pedidos, clientes): (i64, i64, i64) = sqlx::query_as(
             "WITH p AS ( \
                SELECT cliente_id FROM pedidos.v_pedido \
-               WHERE empresa_id = $1 AND fecha_creacion BETWEEN $2 AND $3), \
+               WHERE empresa_id = $1 AND fecha_creacion BETWEEN $2 AND $3 AND ($4::bigint IS NULL OR fuente_id = $4)), \
              d AS (SELECT count(*) AS n FROM p WHERE cliente_id IS NOT NULL GROUP BY cliente_id HAVING count(*) > 1) \
              SELECT (SELECT count(*) FROM p WHERE cliente_id IS NULL), \
                     (SELECT coalesce(sum(n - 1), 0)::bigint FROM d), (SELECT count(*) FROM d)",
@@ -400,6 +420,7 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
         .bind(empresa.valor())
         .bind(periodo.desde.to_sqlx())
         .bind(periodo.hasta.to_sqlx())
+        .bind(tienda)
         .fetch_one(c.conexion())
         .await
         .map_err(a_error_persistencia)?;
@@ -422,7 +443,8 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
                SELECT id, id_externo, creado_en_origen, estado, grupo, resumen_productos, ciudad, departamento, \
                       cliente_id \
                FROM pedidos.v_pedido \
-               WHERE empresa_id = $1 AND fecha_creacion BETWEEN $2 AND $3 AND cliente_id IS NOT NULL), \
+               WHERE empresa_id = $1 AND fecha_creacion BETWEEN $2 AND $3 AND cliente_id IS NOT NULL \
+                 AND ($5::bigint IS NULL OR fuente_id = $5)), \
              d AS ( \
                SELECT cliente_id, min(creado_en_origen) AS primero FROM p \
                GROUP BY cliente_id HAVING count(*) > 1 \
@@ -436,6 +458,7 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
         .bind(periodo.desde.to_sqlx())
         .bind(periodo.hasta.to_sqlx())
         .bind(i64::from(limite))
+        .bind(tienda)
         .fetch_all(c.conexion())
         .await
         .map_err(a_error_persistencia)?;
@@ -477,6 +500,7 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
         c: &mut UnidadDeTrabajo,
         empresa: IdEmpresa,
         periodo: Periodo,
+        tienda: Option<i64>,
     ) -> Result<Vec<FilaDeResultados>, ErrorPersistencia> {
         // Como `gestion.v_resultado_diario` y `v_resultado_diario_equipo`, en una sola lectura.
         let filas: Vec<(jiff_sqlx::Date, Option<i64>, String, i32, i64)> = sqlx::query_as(
@@ -486,7 +510,9 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
                            ELSE 'gestionado' END AS resultado, \
                       CASE resultado WHEN 'confirmado' THEN 3 WHEN 'cancelado' THEN 2 ELSE 1 END AS prioridad \
                FROM gestion.v_gestion \
-               WHERE empresa_id = $1 AND proceso = 'confirmacion' AND fecha_operacion BETWEEN $2 AND $3), \
+               WHERE empresa_id = $1 AND proceso = 'confirmacion' AND fecha_operacion BETWEEN $2 AND $3 \
+                 AND ($4::bigint IS NULL OR EXISTS (SELECT 1 FROM pedidos.v_fuente_del_pedido f \
+                      WHERE f.empresa_id = $1 AND f.id = v_gestion.pedido_id AND f.fuente_id = $4))), \
              persona AS ( \
                SELECT DISTINCT ON (fecha_operacion, usuario_id, pedido_id) \
                       fecha_operacion, usuario_id, resultado, hora_operacion \
@@ -506,11 +532,13 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
                UNION ALL \
                SELECT fecha, usuario_id, resultado, franja::integer, pedidos \
                FROM reportes.resultados_borrados WHERE empresa_id = $1 AND fecha BETWEEN $2 AND $3 \
+                 AND ($4::bigint IS NULL OR fuente_id = $4) \
              ) t GROUP BY 1, 2, 3, 4",
         )
         .bind(empresa.valor())
         .bind(periodo.desde.to_sqlx())
         .bind(periodo.hasta.to_sqlx())
+        .bind(tienda)
         .fetch_all(c.conexion())
         .await
         .map_err(a_error_persistencia)?;
@@ -533,6 +561,7 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
         c: &mut UnidadDeTrabajo,
         empresa: IdEmpresa,
         periodo: Periodo,
+        tienda: Option<i64>,
     ) -> Result<Vec<(Date, SinMarcar)>, ErrorPersistencia> {
         let filas: Vec<(jiff_sqlx::Date, i64, i64)> = sqlx::query_as(
             "SELECT fecha, sum(confirmados)::bigint, sum(cancelados)::bigint FROM ( \
@@ -540,15 +569,18 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
                       count(*) FILTER (WHERE resultado = 'cancelado') AS cancelados \
                FROM gestion.v_atribucion \
                WHERE empresa_id = $1 AND usuario_id IS NULL AND fecha_operacion BETWEEN $2 AND $3 \
+                 AND ($4::bigint IS NULL OR EXISTS (SELECT 1 FROM pedidos.v_fuente_del_pedido f \
+                      WHERE f.empresa_id = $1 AND f.id = v_atribucion.pedido_id AND f.fuente_id = $4)) \
                GROUP BY fecha_operacion \
                UNION ALL \
                SELECT fecha, confirmados, cancelados FROM reportes.sin_marcar_borrados \
-               WHERE empresa_id = $1 AND fecha BETWEEN $2 AND $3 \
+               WHERE empresa_id = $1 AND fecha BETWEEN $2 AND $3 AND ($4::bigint IS NULL OR fuente_id = $4) \
              ) t GROUP BY fecha ORDER BY fecha",
         )
         .bind(empresa.valor())
         .bind(periodo.desde.to_sqlx())
         .bind(periodo.hasta.to_sqlx())
+        .bind(tienda)
         .fetch_all(c.conexion())
         .await
         .map_err(a_error_persistencia)?;
@@ -571,6 +603,7 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
         c: &mut UnidadDeTrabajo,
         empresa: IdEmpresa,
         periodo: Periodo,
+        tienda: Option<i64>,
     ) -> Result<Vec<FilaDeCancelados>, ErrorPersistencia> {
         // El resultado que gana en cada pedido y día para el equipo, como en `resultados`; si es un cancelado, su
         // motivo (el del último cancelado de ese día). Un pedido cuenta una vez en cada producto que lleva.
@@ -579,7 +612,9 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
                SELECT id, pedido_id, fecha_operacion, registrada_en, resultado, motivo_id, \
                       CASE resultado WHEN 'confirmado' THEN 3 WHEN 'cancelado' THEN 2 ELSE 1 END AS prioridad \
                FROM gestion.v_gestion \
-               WHERE empresa_id = $1 AND proceso = 'confirmacion' AND fecha_operacion BETWEEN $2 AND $3), \
+               WHERE empresa_id = $1 AND proceso = 'confirmacion' AND fecha_operacion BETWEEN $2 AND $3 \
+                 AND ($4::bigint IS NULL OR EXISTS (SELECT 1 FROM pedidos.v_fuente_del_pedido f \
+                      WHERE f.empresa_id = $1 AND f.id = v_gestion.pedido_id AND f.fuente_id = $4))), \
              equipo AS ( \
                SELECT DISTINCT ON (fecha_operacion, pedido_id) fecha_operacion, pedido_id, resultado, motivo_id \
                FROM g ORDER BY fecha_operacion, pedido_id, prioridad DESC, registrada_en DESC, id DESC), \
@@ -599,16 +634,19 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
                FROM productos GROUP BY producto_id_externo, nombre_producto, motivo \
                UNION ALL \
                SELECT false, NULL, NULL, motivo, sum(pedidos) FROM reportes.cancelaciones_borradas \
-               WHERE empresa_id = $1 AND fecha BETWEEN $2 AND $3 GROUP BY motivo \
+               WHERE empresa_id = $1 AND fecha BETWEEN $2 AND $3 AND ($4::bigint IS NULL OR fuente_id = $4) \
+               GROUP BY motivo \
                UNION ALL \
                SELECT true, producto_id_externo, nombre_producto, motivo, sum(pedidos) \
                FROM reportes.cancelaciones_por_producto_borradas \
-               WHERE empresa_id = $1 AND fecha BETWEEN $2 AND $3 GROUP BY producto_id_externo, nombre_producto, motivo \
+               WHERE empresa_id = $1 AND fecha BETWEEN $2 AND $3 AND ($4::bigint IS NULL OR fuente_id = $4) \
+               GROUP BY producto_id_externo, nombre_producto, motivo \
              ) t GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4",
         )
         .bind(empresa.valor())
         .bind(periodo.desde.to_sqlx())
         .bind(periodo.hasta.to_sqlx())
+        .bind(tienda)
         .fetch_all(c.conexion())
         .await
         .map_err(a_error_persistencia)?;

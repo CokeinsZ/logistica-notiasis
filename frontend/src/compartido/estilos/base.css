@@ -56,6 +56,9 @@ a {
   align-items: center;
   gap: 8px;
   font-size: 14px;
+  /* Con la empresa y la tienda, en un celular no cabe todo en una línea. */
+  flex-wrap: wrap;
+  row-gap: 6px;
 }
 
 .boton-claro {
@@ -226,6 +229,10 @@ h2 {
 @media (max-width: 640px) {
   .encabezado h1 {
     font-size: 18px;
+  }
+
+  .encabezado .persona select {
+    max-width: 150px;
   }
 }
 

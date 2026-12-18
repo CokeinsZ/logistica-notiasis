@@ -5,8 +5,8 @@ import { useEmpresa } from '@modulos/cascaron';
 
 import { pedirSincronizacion } from './consultas';
 
-/** DRO-06 · «Traer de Dropi»: adelanta la sincronización de todas las cuentas sin quedarse esperando; los
- * pedidos llegan en vivo. Para quien ve o gestiona pedidos. */
+/** DRO-06 · «Traer de Dropi»: adelanta la sincronización de todas las cuentas (o, con una tienda elegida arriba,
+ * la de esa tienda) sin quedarse esperando; los pedidos llegan en vivo. Para quien ve o gestiona pedidos. */
 export function TraerDeDropi() {
   const { puede } = useEmpresa();
   const traer = useMutation({ mutationFn: () => pedirSincronizacion({ tipo: 'rapida' }) });

@@ -4,6 +4,7 @@ import { useCambio } from '@compartido/api/cambio';
 import { ErrorApi, mensajeDeError } from '@compartido/api/cliente';
 import { dia } from '@compartido/formato/fecha';
 import { Campo, Desplazable, Mensaje } from '@compartido/ui';
+import { useTienda } from '@modulos/cascaron';
 
 import { cambiarHoras, tomarCorte, useHorasDeCortes, type Corte, type FilaDeCorte, type HorasDeCortes } from './consultas';
 import { numero } from './formato';
@@ -48,6 +49,19 @@ function TablaDeCortes({ cortes }: { cortes: Corte[] }) {
         </thead>
         {cortes.map((c) => (
           <tbody key={c.id}>
+            {c.filas.length === 0 && (
+              // Con una tienda elegida: los cortes de antes del 17/12/2026 (o de antes de conectar la tienda) solo
+              // guardaron los números de todas.
+              <tr>
+                <th scope="row">
+                  <CuandoDelCorte corte={c} />
+                </th>
+                <td colSpan={4} className="pequeno">
+                  Sin números de esta tienda: el corte se tomó antes de que se guardaran por tienda. Elige «Todas las
+                  tiendas» arriba para verlo.
+                </td>
+              </tr>
+            )}
             {c.filas.map((f, i) => (
               <tr key={`${f.fila}-${f.usuario_id ?? f.nombre}`} className={f.fila === 'equipo' ? 'total' : undefined}>
                 {i === 0 && (
@@ -70,8 +84,10 @@ function TablaDeCortes({ cortes }: { cortes: Corte[] }) {
 
 /** COR-01 a COR-03 · Los cortes del periodo (una fila por persona) y, para administradores, «Tomar corte ahora».
  * Solo se muestran los de gestión: los de la plataforma (la foto de los números de Dropi a esa hora, como en el
- * sistema anterior) se siguen tomando, pero no se muestran. */
+ * sistema anterior) se siguen tomando, pero no se muestran. Con una tienda elegida arriba, las filas son las de esa
+ * tienda: cada corte de gestión las guarda para todas y para cada tienda desde el 17/12/2026. */
 export function Cortes({ cortes, administrador }: { cortes: Corte[]; administrador: boolean }) {
+  const { tienda } = useTienda();
   const tomar = useCambio(tomarCorte, ['cortes']);
   const tomado = tomar.data?.cortes[0];
   return (
@@ -96,6 +112,7 @@ export function Cortes({ cortes, administrador }: { cortes: Corte[]; administrad
         Cada corte cuenta lo de cada persona desde el corte anterior del mismo día. <strong>Gestionados</strong> = pedidos
         con aviso o programado registrado con el botón. <strong>Confirmados</strong> y <strong>Cancelados</strong> =
         salieron de pendiente en Dropi; se le asignan a quien tocó el botón, y si nadie lo tocó salen como «Sin marcar».
+        {tienda && ` Son solo los pedidos de ${tienda.nombre}.`}
       </p>
       <TablaDeCortes cortes={cortes.filter((c) => c.tipo === 'gestion')} />
     </details>

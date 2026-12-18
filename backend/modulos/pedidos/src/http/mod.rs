@@ -4,11 +4,15 @@
 //! - `pedidos`: búsqueda y ficha (PED-07), listas por grupos y fechas (PED-10) y su descarga (PED-11), y
 //!   productos que llegan sin catálogo (PED-09).
 //! - `estados`: los estados de Dropi y su grupo (PED-04).
+//! - `tiendas`: las tiendas de la empresa (sus fuentes, una por cuenta de Dropi), para elegir la de trabajo.
 //!
-//! Los datos del cliente salen solo con `ver_clientes` y los montos solo con `ver_valores` (si no, `null`).
+//! Los datos del cliente salen solo con `ver_clientes` y los montos solo con `ver_valores` (si no, `null`). La
+//! búsqueda, las listas, sus descargas y los productos sin catálogo son de la tienda de trabajo
+//! (`X-Notiasis-Tienda`), si se eligió una.
 
 mod estados;
 mod pedidos;
+mod tiendas;
 
 use std::sync::Arc;
 
@@ -35,6 +39,7 @@ pub(crate) fn enrutador() -> OpenApiRouter<Estado> {
         .routes(routes!(pedidos::productos_sin_catalogo))
         .routes(routes!(estados::estados_dropi))
         .routes(routes!(estados::asignar_grupo_a_estado))
+        .routes(routes!(tiendas::tiendas))
 }
 
 #[derive(OpenApi)]

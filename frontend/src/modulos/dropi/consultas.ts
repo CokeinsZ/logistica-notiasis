@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 
-import { api, datos, empresaElegida } from '@compartido/api/cliente';
+import { ambito, api, datos } from '@compartido/api/cliente';
 import type { components } from '@compartido/api/esquema';
 
 export type Pais = components['schemas']['PaisDropiRespuesta'];
@@ -28,7 +28,7 @@ export const CONFIGURACION_INICIAL: ConfiguracionDeCuenta = {
 /** Los países donde se puede conectar una cuenta (solo administradores). */
 export function usePaises(activo: boolean) {
   return useQuery({
-    queryKey: ['dropi', empresaElegida(), 'paises'],
+    queryKey: ['dropi', ambito(), 'paises'],
     queryFn: async () => datos(await api.GET('/api/v1/dropi/paises')),
     enabled: activo,
     staleTime: Infinity,
@@ -39,7 +39,7 @@ export function usePaises(activo: boolean) {
  * `esperando`, se pregunta cada 2 s (la prueba del token tarda segundos). */
 export function useCuentas(activo: boolean, esperando = false) {
   return useQuery({
-    queryKey: ['dropi', empresaElegida(), 'cuentas'],
+    queryKey: ['dropi', ambito(), 'cuentas'],
     queryFn: async () => datos(await api.GET('/api/v1/dropi/cuentas')),
     enabled: activo,
     refetchInterval: esperando ? 2_000 : 180_000,
@@ -49,7 +49,7 @@ export function useCuentas(activo: boolean, esperando = false) {
 /** DRO-09 · El estado de la sincronización de cada cuenta y la conciliación de los últimos días. */
 export function useEstadoDeSincronizacion() {
   return useQuery({
-    queryKey: ['dropi', empresaElegida(), 'estado'],
+    queryKey: ['dropi', ambito(), 'estado'],
     queryFn: async () => datos(await api.GET('/api/v1/dropi/estado')),
   });
 }
@@ -57,7 +57,7 @@ export function useEstadoDeSincronizacion() {
 /** DRO-09 · Las últimas vueltas (de una cuenta o de todas). */
 export function useEjecuciones(cuenta: number | null) {
   return useQuery({
-    queryKey: ['dropi', empresaElegida(), 'ejecuciones', cuenta],
+    queryKey: ['dropi', ambito(), 'ejecuciones', cuenta],
     queryFn: async () =>
       datos(await api.GET('/api/v1/dropi/ejecuciones', { params: { query: cuenta === null ? {} : { cuenta } } })),
   });

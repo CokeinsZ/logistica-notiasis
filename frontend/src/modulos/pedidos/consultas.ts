@@ -1,6 +1,6 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 
-import { api, datos, empresaElegida } from '@compartido/api/cliente';
+import { ambito, api, datos } from '@compartido/api/cliente';
 import { guardarDescarga } from '@compartido/api/descarga';
 import type { components } from '@compartido/api/esquema';
 
@@ -18,7 +18,7 @@ export const LARGO_MINIMO = 3;
 export function useBusqueda(texto: string) {
   const q = texto.trim();
   return useQuery({
-    queryKey: ['pedidos', empresaElegida(), 'busqueda', q],
+    queryKey: ['pedidos', ambito(), 'busqueda', q],
     queryFn: async () => datos(await api.GET('/api/v1/pedidos', { params: { query: { q } } })),
     enabled: q.length >= LARGO_MINIMO,
     placeholderData: keepPreviousData,
@@ -48,7 +48,7 @@ function consultaDeLista(filtro: FiltroDeLista, texto: string) {
 export function useListaDePedidos(filtro: FiltroDeLista, texto: string) {
   const consulta = consultaDeLista(filtro, texto);
   return useInfiniteQuery({
-    queryKey: ['pedidos', empresaElegida(), 'lista', consulta],
+    queryKey: ['pedidos', ambito(), 'lista', consulta],
     queryFn: async ({ pageParam }) =>
       datos(await api.GET('/api/v1/pedidos', { params: { query: { ...consulta, cursor: pageParam } } })),
     initialPageParam: undefined as string | undefined,
@@ -70,7 +70,7 @@ export async function descargarLista(filtro: FiltroDeLista, texto: string, forma
 /** PED-05 · La ficha de un pedido con sus productos y su historial de grupos. */
 export function useFicha(id: number) {
   return useQuery({
-    queryKey: ['pedidos', empresaElegida(), 'ficha', id],
+    queryKey: ['pedidos', ambito(), 'ficha', id],
     queryFn: async () => datos(await api.GET('/api/v1/pedidos/{id}', { params: { path: { id } } })),
   });
 }
@@ -78,7 +78,7 @@ export function useFicha(id: number) {
 /** PED-04 · Los estados de Dropi de la empresa con su grupo (solo administradores). */
 export function useEstadosDropi() {
   return useQuery({
-    queryKey: ['estados-dropi', empresaElegida()],
+    queryKey: ['estados-dropi', ambito()],
     queryFn: async () => datos(await api.GET('/api/v1/estados-dropi')),
   });
 }
@@ -86,7 +86,7 @@ export function useEstadosDropi() {
 /** PED-08 · Productos que llegan en los pedidos y no están en el catálogo (quien gestiona productos). */
 export function useProductosSinCatalogo(activo: boolean) {
   return useQuery({
-    queryKey: ['productos-sin-catalogo', empresaElegida()],
+    queryKey: ['productos-sin-catalogo', ambito()],
     queryFn: async () => datos(await api.GET('/api/v1/pedidos/productos-sin-catalogo')),
     enabled: activo,
   });

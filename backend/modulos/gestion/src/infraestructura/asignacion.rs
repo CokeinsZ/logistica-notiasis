@@ -257,12 +257,17 @@ impl RepositorioAsignacion<UnidadDeTrabajo> for AsignacionPg {
         &self,
         c: &mut UnidadDeTrabajo,
         empresa: IdEmpresa,
+        pedidos: Option<&[i64]>,
     ) -> Result<u64, ErrorPersistencia> {
-        let r = sqlx::query("DELETE FROM gestion.asignacion WHERE empresa_id = $1 AND origen = 'reparto'")
-            .bind(empresa.valor())
-            .execute(c.conexion())
-            .await
-            .map_err(a_error_persistencia)?;
+        let r = sqlx::query(
+            "DELETE FROM gestion.asignacion WHERE empresa_id = $1 AND origen = 'reparto' \
+               AND ($2::bigint[] IS NULL OR pedido_id = ANY($2))",
+        )
+        .bind(empresa.valor())
+        .bind(pedidos)
+        .execute(c.conexion())
+        .await
+        .map_err(a_error_persistencia)?;
         Ok(r.rows_affected())
     }
 }

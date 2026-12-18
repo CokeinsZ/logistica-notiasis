@@ -8,6 +8,9 @@
 //!
 //! Es un reparto del trabajo, no un permiso: la búsqueda y la ficha siguen siendo de toda la empresa, y quien gestiona
 //! puede registrar una gestión en un pedido de otra persona (la pantalla le dice de quién es).
+//!
+//! Con una tienda de trabajo elegida, la pantalla cuenta solo los pendientes de esa tienda y «Repartir» y «Quitar el
+//! reparto» tocan solo los suyos. Las carteras son de la empresa: se ven y se editan con todas las cuentas.
 
 use std::collections::{BTreeSet, HashMap};
 use std::net::IpAddr;
@@ -213,7 +216,9 @@ impl<C: Send> CasosDeUso<C> {
         let empresa = actor.empresa;
         let mut c = self.transacciones.iniciar(actor.alcance()).await?;
         let (momento, _) = self.momento(&mut c, empresa).await?;
-        let pendientes = self.pendientes(&mut c, empresa, momento.hoy).await?;
+        let pendientes = self
+            .pendientes(&mut c, empresa, actor.tienda(), momento.hoy)
+            .await?;
         let ids: Vec<i64> = pendientes.iter().map(|p| p.pedido.id).collect();
         let todas = self.asignaciones.carteras(&mut c, empresa).await?;
         let mut cuentas = self.otros.cuentas(&mut c, empresa).await?;
@@ -392,10 +397,13 @@ impl<C: Send> CasosDeUso<C> {
         let empresa = actor.empresa;
         let mut c = self.transacciones.iniciar(actor.alcance()).await?;
         let (momento, _) = self.momento(&mut c, empresa).await?;
-        let pendientes = self.pendientes(&mut c, empresa, momento.hoy).await?;
+        let pendientes = self
+            .pendientes(&mut c, empresa, actor.tienda(), momento.hoy)
+            .await?;
         let ids: Vec<i64> = pendientes.iter().map(|p| p.pedido.id).collect();
         let asignados = self.asignados(&mut c, empresa, &ids, momento.ahora).await?;
         // En el orden de la ruta: por color, primero lo que no tiene gestión.
+        // Con una tienda, se reparte solo lo suyo y se equilibra con lo que cada persona ya tiene de ella.
         let (en_orden, _) = seleccionar(&pendientes, &Criterios::default(), momento.hoy, usize::MAX);
         let mut ya_tienen: HashMap<IdUsuario, usize> = HashMap::new();
         let mut por_repartir: Vec<PorRepartir<'_>> = Vec::new();
@@ -439,6 +447,7 @@ impl<C: Send> CasosDeUso<C> {
                 "repartidos": repartidos,
                 "sin_quien": reparto.sin_quien,
                 "por_persona": por_persona,
+                "tienda": actor.tienda(),
             }));
         self.auditar(&mut c, entrada).await?;
         self.avisar_cambio(&mut c, empresa, TEMA).await?;
@@ -450,7 +459,7 @@ impl<C: Send> CasosDeUso<C> {
     }
 
     /// Quita lo repartido: esos pedidos vuelven a ser de quienes atienden su cuenta. Lo asignado a mano y las tomas
-    /// siguen. Devuelve cuántos quitó.
+    /// siguen. Con una tienda elegida, solo lo de sus pendientes. Devuelve cuántos quitó.
     pub(crate) async fn quitar_reparto(
         &self,
         actor: &ActorDeEmpresa,
@@ -459,13 +468,26 @@ impl<C: Send> CasosDeUso<C> {
         Self::exigir_administrador(actor)?;
         let empresa = actor.empresa;
         let mut c = self.transacciones.iniciar(actor.alcance()).await?;
-        let quitados = self.asignaciones.quitar_reparto(&mut c, empresa).await?;
+        let de_la_tienda = match actor.tienda() {
+            Some(tienda) => {
+                let (momento, _) = self.momento(&mut c, empresa).await?;
+                let pendientes = self
+                    .pendientes(&mut c, empresa, Some(tienda), momento.hoy)
+                    .await?;
+                Some(pendientes.iter().map(|p| p.pedido.id).collect::<Vec<i64>>())
+            }
+            None => None,
+        };
+        let quitados = self
+            .asignaciones
+            .quitar_reparto(&mut c, empresa, de_la_tienda.as_deref())
+            .await?;
         if quitados > 0 {
             let entrada = EntradaAuditoria::nueva(MODULO, "reparto.quitado", "empresa", empresa.valor())
                 .en_empresa(empresa)
                 .por(actor.usuario)
                 .desde(ip)
-                .antes(json!({ "repartidos": quitados }));
+                .antes(json!({ "repartidos": quitados, "tienda": actor.tienda() }));
             self.auditar(&mut c, entrada).await?;
             self.avisar_cambio(&mut c, empresa, TEMA).await?;
         }

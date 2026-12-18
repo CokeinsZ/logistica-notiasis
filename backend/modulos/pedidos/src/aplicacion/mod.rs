@@ -24,7 +24,8 @@ use nucleo::{ErrorDeCampo, Transacciones};
 
 pub(crate) use self::errores::ErrorPedidos;
 use self::puertos::{
-    Cursor, EstadoExterno, FichaPedido, FiltroDeLista, PedidoResumen, ProductoSinCatalogo, RepositorioPedidos,
+    Cursor, EstadoExterno, FichaPedido, FiltroDeLista, PedidoResumen, ProductoSinCatalogo,
+    RepositorioPedidos, Tienda,
 };
 use crate::dominio::Grupo;
 use crate::dominio::exportacion::{self, Celda};
@@ -174,7 +175,7 @@ impl<C: Send> CasosDeUso<C> {
         let mut c = self.transacciones.iniciar(actor.alcance()).await?;
         let mut pedidos = self
             .repositorio
-            .buscar(&mut c, actor.empresa, texto, LIMITE_BUSQUEDA + 1)
+            .buscar(&mut c, actor.empresa, texto, actor.tienda(), LIMITE_BUSQUEDA + 1)
             .await?;
         self.transacciones.confirmar(c).await?;
         let hay_mas = pedidos.len() > LIMITE_BUSQUEDA as usize;
@@ -194,7 +195,10 @@ impl<C: Send> CasosDeUso<C> {
         despues_de: Option<Cursor>,
     ) -> Result<Lista, ErrorPedidos> {
         let vista = Self::exigir_ver(actor)?;
-        let filtro = filtro_valido(filtro)?;
+        let filtro = FiltroDeLista {
+            tienda: actor.tienda(),
+            ..filtro_valido(filtro)?
+        };
         let mut c = self.transacciones.iniciar(actor.alcance()).await?;
         let mut pedidos = self
             .repositorio
@@ -235,7 +239,10 @@ impl<C: Send> CasosDeUso<C> {
         if !actor.puede(Permiso::Exportar) {
             return Err(ErrorPedidos::SinPermiso);
         }
-        let filtro = filtro_valido(filtro)?;
+        let filtro = FiltroDeLista {
+            tienda: actor.tienda(),
+            ..filtro_valido(filtro)?
+        };
         let mut c = self.transacciones.iniciar(actor.alcance()).await?;
         let total = self.repositorio.contar(&mut c, actor.empresa, &filtro).await?;
         if total > LIMITE_EXPORTACION {
@@ -259,6 +266,7 @@ impl<C: Send> CasosDeUso<C> {
                 "desde": filtro.desde.map(|d| d.to_string()),
                 "hasta": filtro.hasta.map(|d| d.to_string()),
                 "con_texto": filtro.texto.is_some(),
+                "tienda": filtro.tienda,
                 "pedidos": pedidos.len(),
                 "con_datos_de_clientes": vista.clientes,
                 "con_valores": vista.valores,
@@ -370,10 +378,19 @@ impl<C: Send> CasosDeUso<C> {
         let mut c = self.transacciones.iniciar(actor.alcance()).await?;
         let productos = self
             .repositorio
-            .productos_sin_catalogo(&mut c, actor.empresa)
+            .productos_sin_catalogo(&mut c, actor.empresa, actor.tienda())
             .await?;
         self.transacciones.confirmar(c).await?;
         Ok(productos)
+    }
+
+    /// Las tiendas de la empresa (una por cuenta de Dropi), para elegir con cuál se trabaja. Las ve cualquier
+    /// miembro: sin ellas no puede elegir.
+    pub(crate) async fn tiendas(&self, actor: &ActorDeEmpresa) -> Result<Vec<Tienda>, ErrorPedidos> {
+        let mut c = self.transacciones.iniciar(actor.alcance()).await?;
+        let tiendas = self.repositorio.tiendas(&mut c, actor.empresa).await?;
+        self.transacciones.confirmar(c).await?;
+        Ok(tiendas)
     }
 }
 

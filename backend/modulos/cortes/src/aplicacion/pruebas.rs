@@ -47,6 +47,7 @@ struct Datos {
     /// Con el instante en que se supo.
     salidas: Vec<(SalidaDelDia, Timestamp)>,
     pedidos: PedidosAhora,
+    tiendas: Vec<i64>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -67,6 +68,7 @@ impl Doble {
                 resultado: resultado.to_owned(),
                 esperando_anticipo: false,
                 en_corte: false,
+                tienda: None,
             },
             registrada,
         ));
@@ -78,6 +80,7 @@ impl Doble {
                 usuario,
                 confirmado,
                 en_corte: false,
+                tienda: None,
             },
             sabida,
         ));
@@ -130,6 +133,10 @@ impl RepositorioCortes<()> for Doble {
             .filter(|c| c.datos.fecha == fecha && c.datos.tipo == Tipo::Gestion)
             .map(|c| c.datos.tomado_en)
             .max())
+    }
+
+    async fn tiendas(&self, _c: &mut (), _empresa: IdEmpresa) -> Result<Vec<i64>, ErrorPersistencia> {
+        Ok(self.0.lock().unwrap().tiendas.clone())
     }
 
     async fn pedidos_ahora(
@@ -211,11 +218,25 @@ impl RepositorioCortes<()> for Doble {
         _empresa: IdEmpresa,
         desde: Date,
         hasta: Date,
+        tienda: Option<i64>,
     ) -> Result<Vec<Corte>, ErrorPersistencia> {
         let mut cortes: Vec<Corte> = self
             .cortes()
             .into_iter()
             .filter(|c| c.datos.fecha >= desde && c.datos.fecha <= hasta)
+            .map(|mut c| {
+                if let Some(tienda) = tienda {
+                    c.datos.filas = c
+                        .datos
+                        .por_tienda
+                        .iter()
+                        .find(|(t, _)| *t == tienda)
+                        .map(|(_, filas)| filas.clone())
+                        .unwrap_or_default();
+                }
+                c.datos.por_tienda.clear();
+                c
+            })
             .collect();
         cortes.sort_by(|a, b| b.datos.tomado_en.cmp(&a.datos.tomado_en).then(b.id.cmp(&a.id)));
         Ok(cortes)
@@ -512,5 +533,72 @@ async fn los_cortes_se_consultan_por_periodo() {
             .unwrap()
             .cortes
             .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn el_corte_de_gestion_guarda_las_filas_de_cada_tienda() {
+    let e = entorno(a_las(12, 0));
+    e.doble.0.lock().unwrap().tiendas = vec![10, 11];
+    e.doble.gestion(DALIA, 1, "aviso_1", a_las(9, 0));
+    e.doble.gestion(EVA, 2, "programado", a_las(10, 0));
+    e.doble.salida(Some(EVA), true, a_las(10, 30));
+    e.doble.salida(None, false, a_las(11, 0));
+    {
+        // El 1 y lo sin marcar son de la tienda 10; lo de Eva, de la 11.
+        let mut datos = e.doble.0.lock().unwrap();
+        datos.gestiones[0].0.tienda = Some(10);
+        datos.gestiones[1].0.tienda = Some(11);
+        datos.salidas[0].0.tienda = Some(11);
+        datos.salidas[1].0.tienda = Some(10);
+    }
+    e.casos.tomar_ahora(&administrador(), IP).await.unwrap();
+    let gestion = |tienda: Option<i64>| {
+        let actor = con(&[Permiso::VerDesempeno]).con_tienda(tienda);
+        let casos = &e.casos;
+        async move {
+            let p = casos.cortes(&actor, None, None).await.unwrap();
+            let corte = p
+                .cortes
+                .into_iter()
+                .find(|c| c.datos.tipo == Tipo::Gestion)
+                .unwrap();
+            corte
+                .datos
+                .filas
+                .into_iter()
+                .map(|(fila, c)| (fila, c.gestionados_dia, c.confirmados_dia, c.cancelados_dia))
+                .collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(
+        gestion(None).await,
+        [
+            (Fila::Persona(DALIA), 1, 0, 0),
+            (Fila::Persona(EVA), 1, 1, 0),
+            (Fila::SinMarcar, 0, 0, 1),
+            (Fila::Equipo, 2, 1, 1),
+        ]
+    );
+    assert_eq!(
+        gestion(Some(10)).await,
+        [
+            (Fila::Persona(DALIA), 1, 0, 0),
+            (Fila::Persona(EVA), 0, 0, 0),
+            (Fila::SinMarcar, 0, 0, 1),
+            (Fila::Equipo, 1, 0, 1),
+        ]
+    );
+    assert_eq!(
+        gestion(Some(11)).await,
+        [
+            (Fila::Persona(DALIA), 0, 0, 0),
+            (Fila::Persona(EVA), 1, 1, 0),
+            (Fila::Equipo, 1, 1, 0),
+        ]
+    );
+    assert!(
+        gestion(Some(12)).await.is_empty(),
+        "una tienda sin filas en ese corte"
     );
 }

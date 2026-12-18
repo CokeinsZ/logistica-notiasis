@@ -143,6 +143,26 @@ pub(crate) async fn fuentes(
         .collect())
 }
 
+pub(crate) async fn de_la_fuente(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    fuente: i64,
+    ids: &[i64],
+) -> Result<Vec<i64>, ErrorPersistencia> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    sqlx::query_scalar(
+        "SELECT id FROM pedidos.pedido WHERE empresa_id = $1 AND fuente_id = $2 AND id = ANY($3) ORDER BY id",
+    )
+    .bind(empresa.valor())
+    .bind(fuente)
+    .bind(ids)
+    .fetch_all(c.conexion())
+    .await
+    .map_err(a_error_persistencia)
+}
+
 pub(crate) async fn pendientes(
     c: &mut UnidadDeTrabajo,
     empresa: IdEmpresa,

@@ -4,7 +4,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -24,7 +24,8 @@ use super::mi_dia::{ConsultaMiDia, Ver};
 use super::puertos::{
     Ajustes, Anticipo, Atribucion, CambioDeEstado, Comprobante, Comprobantes, Equipo, Etiqueta, Motivo, Nota,
     NotasDelPedido, NuevaGestion, NuevaNota, NuevoSeguimiento, OficinaSugerida, OtrosModulos,
-    ProductoDelPedido, RepositorioAsignacion, RepositorioGestion, RepositorioSeguimiento, Resultados, Salida,
+    ProductoDelPedido, RepositorioAsignacion, RepositorioGestion, RepositorioSeguimiento, ResultadoDelDia,
+    Salida,
 };
 use super::reparto::CarteraEscrita;
 use super::{CasosDeUso, ErrorGestion};
@@ -397,9 +398,9 @@ impl RepositorioGestion<()> for Doble {
         _: IdEmpresa,
         fecha: Date,
         usuario: Option<IdUsuario>,
-    ) -> Result<Resultados, ErrorPersistencia> {
+    ) -> Result<Vec<(i64, ResultadoDelDia)>, ErrorPersistencia> {
         let d = self.datos();
-        let mut mejor: HashMap<i64, u8> = HashMap::new();
+        let mut mejor: BTreeMap<i64, u8> = BTreeMap::new();
         for (g, anulada) in &d.gestiones {
             if *anulada || g.fecha != fecha || usuario.is_some_and(|u| u != g.usuario) {
                 continue;
@@ -412,15 +413,17 @@ impl RepositorioGestion<()> for Doble {
             let actual = mejor.entry(g.pedido).or_default();
             *actual = (*actual).max(valor);
         }
-        let mut r = Resultados::default();
-        for valor in mejor.values() {
-            match valor {
-                3 => r.confirmados += 1,
-                2 => r.cancelados += 1,
-                _ => r.gestionados += 1,
-            }
-        }
-        Ok(r)
+        Ok(mejor
+            .into_iter()
+            .map(|(pedido, valor)| {
+                let resultado = match valor {
+                    3 => ResultadoDelDia::Confirmado,
+                    2 => ResultadoDelDia::Cancelado,
+                    _ => ResultadoDelDia::Gestionado,
+                };
+                (pedido, resultado)
+            })
+            .collect())
     }
 
     async fn marcados_el_dia(
@@ -994,6 +997,25 @@ impl OtrosModulos<()> for Doble {
         Ok(self.datos().cuentas.clone())
     }
 
+    async fn de_la_cuenta(
+        &self,
+        _: &mut (),
+        _: IdEmpresa,
+        cuenta: i64,
+        ids: &[i64],
+    ) -> Result<Vec<i64>, ErrorPersistencia> {
+        let mut de_la_cuenta: Vec<i64> = self
+            .datos()
+            .pedidos
+            .iter()
+            .filter(|p| p.fuente == cuenta && ids.contains(&p.id))
+            .map(|p| p.id)
+            .collect();
+        de_la_cuenta.sort_unstable();
+        de_la_cuenta.dedup();
+        Ok(de_la_cuenta)
+    }
+
     async fn pedidos_de_clientes(
         &self,
         _: &mut (),
@@ -1167,10 +1189,16 @@ impl RepositorioAsignacion<()> for Doble {
         Ok(u64::try_from(antes - d.asignaciones.len()).unwrap())
     }
 
-    async fn quitar_reparto(&self, _: &mut (), _: IdEmpresa) -> Result<u64, ErrorPersistencia> {
+    async fn quitar_reparto(
+        &self,
+        _: &mut (),
+        _: IdEmpresa,
+        pedidos: Option<&[i64]>,
+    ) -> Result<u64, ErrorPersistencia> {
         let mut d = self.datos();
         let antes = d.asignaciones.len();
-        d.asignaciones.retain(|a| a.origen != Origen::Reparto);
+        d.asignaciones
+            .retain(|a| a.origen != Origen::Reparto || pedidos.is_some_and(|p| !p.contains(&a.pedido)));
         Ok(u64::try_from(antes - d.asignaciones.len()).unwrap())
     }
 }
@@ -2721,6 +2749,120 @@ async fn el_reparto_respeta_las_carteras_y_lo_de_quien_ya_no_confirma_queda_libr
             sin_quien: 2
         }
     );
+}
+
+#[tokio::test]
+async fn con_una_tienda_elegida_todo_es_solo_de_esa_tienda() {
+    use super::seguimiento::ConsultaSeguimiento;
+
+    let e = entorno();
+    e.doble.con_pedido_de(1, 1);
+    e.doble.con_pedido_de(2, 2);
+    e.doble.con_pedido_de(3, 1);
+    // El 4 (cuenta 2) lo confirmó Dalia y el 5 (cuenta 1) lo canceló Eva: esperan en «Por pasar a Dropi».
+    e.doble.con_pedido_de(4, 2);
+    e.doble.con_gestion(4, Resultado::Confirmado, DALIA, 1);
+    e.doble.con_pedido_de(5, 1);
+    e.doble.con_gestion(5, Resultado::Cancelado, EVA, 2);
+    let en = |actor: ActorDeEmpresa, tienda| actor.con_tienda(Some(tienda));
+    async fn dia(e: &Entorno, actor: ActorDeEmpresa) -> Result<super::mi_dia::MiDia, ErrorGestion> {
+        e.casos.mi_dia(&actor, ConsultaMiDia::default()).await
+    }
+    async fn por_pasar(e: &Entorno, actor: ActorDeEmpresa) -> Vec<i64> {
+        let bandeja = e.casos.por_pasar(&actor).await.unwrap();
+        bandeja.pedidos.iter().map(|p| p.pedido.id).collect()
+    }
+
+    let todas = dia(&e, administrador()).await.unwrap();
+    assert_eq!(ids_del_dia(&todas), [1, 2, 3]);
+    assert_eq!(
+        (todas.hoy_resultados.confirmados, todas.hoy_resultados.cancelados),
+        (1, 1)
+    );
+
+    let uno = dia(&e, en(administrador(), 1)).await.unwrap();
+    assert_eq!(ids_del_dia(&uno), [1, 3]);
+    assert_eq!((uno.conteos.todos, uno.conteos.por_pasar_a_dropi), (2, 1));
+    assert_eq!(
+        (uno.hoy_resultados.confirmados, uno.hoy_resultados.cancelados),
+        (0, 1)
+    );
+    assert_eq!(
+        (uno.progreso.hechos, uno.progreso.total),
+        (1, 3),
+        "su ruta más lo suyo marcado hoy"
+    );
+    let dos = dia(&e, en(confirmador(DALIA), 2)).await.unwrap();
+    assert_eq!(ids_del_dia(&dos), [2]);
+    assert_eq!(dos.hoy_resultados.confirmados, 1);
+    assert_eq!((dos.progreso.hechos, dos.progreso.total), (1, 2));
+    let dalia_en_uno = dia(&e, en(confirmador(DALIA), 1)).await.unwrap();
+    assert_eq!(
+        dalia_en_uno.hoy_resultados.total(),
+        0,
+        "lo de Dalia hoy es de la otra tienda"
+    );
+
+    assert_eq!(por_pasar(&e, administrador()).await, [5, 4]);
+    assert_eq!(por_pasar(&e, en(administrador(), 2)).await, [4]);
+    assert_eq!(por_pasar(&e, en(confirmador(EVA), 1)).await, [5]);
+
+    // El reparto cuenta y reparte solo lo de la tienda; las cuentas salen todas (para las carteras).
+    let vista = e.casos.reparto(&en(administrador(), 2)).await.unwrap();
+    assert_eq!((vista.libres, vista.repartidos), (1, 0));
+    assert_eq!(vista.cuentas.len(), 2);
+    let repartido = e.casos.repartir(&en(administrador(), 2), IP).await.unwrap();
+    assert_eq!(repartido.repartidos, 1);
+    assert!(e.doble.asignacion(2).is_some());
+    assert!(e.doble.asignacion(1).is_none() && e.doble.asignacion(3).is_none());
+    e.casos.repartir(&administrador(), IP).await.unwrap();
+    assert_eq!(
+        e.casos.quitar_reparto(&en(administrador(), 1), IP).await.unwrap(),
+        2
+    );
+    assert!(
+        e.doble.asignacion(2).is_some(),
+        "lo de la otra tienda sigue repartido"
+    );
+    let auditadas: Vec<serde_json::Value> = e
+        .auditoria
+        .entradas()
+        .iter()
+        .map(|a| a.despues.clone().or(a.antes.clone()).unwrap()["tienda"].clone())
+        .collect();
+    assert_eq!(
+        auditadas,
+        [
+            serde_json::json!(2),
+            serde_json::Value::Null,
+            serde_json::json!(1)
+        ]
+    );
+
+    // «Novedades y oficina».
+    en_grupo(&e, 6, "novedad", 5);
+    en_grupo(&e, 7, "novedad", 5);
+    e.doble
+        .datos()
+        .pedidos
+        .iter_mut()
+        .find(|p| p.id == 7)
+        .unwrap()
+        .fuente = 2;
+    let consulta = || ConsultaSeguimiento {
+        proceso: Proceso::Novedad,
+        texto: String::new(),
+    };
+    let s = e
+        .casos
+        .seguimiento(&en(seguidor(DALIA), 2), consulta())
+        .await
+        .unwrap();
+    let ids: Vec<i64> = s.pedidos.iter().map(|p| p.pedido.id).collect();
+    assert_eq!(ids, [7]);
+    assert_eq!(s.novedades.por_seguir, 1);
+    let s = e.casos.seguimiento(&seguidor(DALIA), consulta()).await.unwrap();
+    assert_eq!(s.pedidos.len(), 2);
 }
 
 #[tokio::test]

@@ -325,6 +325,11 @@ pub const DESCRIPCIONES: &[(&str, &str)] = &[
         "Las invitaciones al equipo, sin su enlace.",
     ),
     (
+        "empresa/pausas_activas.csv",
+        "Las pausas activas de quienes confirman: a quién, desde cuándo, hasta cuándo y quién la programó. Las que se \
+         cancelaron o se terminaron antes de tiempo no están: quedan en auditoria/auditoria.csv.",
+    ),
+    (
         "configuracion/ajustes.csv",
         "Los ajustes de la empresa: zona horaria, monto del anticipo, alertas y demás.",
     ),
@@ -430,7 +435,8 @@ pub const DESCRIPCIONES: &[(&str, &str)] = &[
     ),
     (
         "cortes/cortes_por_persona.csv",
-        "Los números de cada persona en cada corte.",
+        "Los números de cada persona en cada corte: los de todas las tiendas (fuente_id vacío) y, desde el \
+         17/12/2026, también los de cada tienda.",
     ),
     (
         "notificaciones/plantillas.csv",
@@ -447,32 +453,34 @@ pub const DESCRIPCIONES: &[(&str, &str)] = &[
     ),
     (
         "totales_de_lo_borrado/pedidos.csv",
-        "Los pedidos ya borrados (con más de 3 meses), contados por día, estado, transportadora y ciudad, sin datos \
-         de los clientes: con ellos el tablero da los mismos números.",
+        "Los pedidos ya borrados (con más de 3 meses), contados por día, tienda, estado, transportadora y ciudad, \
+         sin datos de los clientes: con ellos el tablero da los mismos números. En todos estos totales, fuente_id es \
+         la tienda; va vacío en lo borrado antes del 17/12/2026, que solo cuenta en «Todas las tiendas».",
     ),
     (
         "totales_de_lo_borrado/productos.csv",
-        "Las unidades de cada producto en los pedidos ya borrados, por día.",
+        "Las unidades de cada producto en los pedidos ya borrados, por día y tienda.",
     ),
     (
         "totales_de_lo_borrado/resultados.csv",
-        "El resultado de las gestiones de los pedidos ya borrados, por día y persona.",
+        "El resultado de las gestiones de los pedidos ya borrados, por día, tienda y persona.",
     ),
     (
         "totales_de_lo_borrado/sin_marcar.csv",
-        "Las salidas de pendiente de los pedidos ya borrados que nadie marcó, por día.",
+        "Las salidas de pendiente de los pedidos ya borrados que nadie marcó, por día y tienda.",
     ),
     (
         "totales_de_lo_borrado/cancelaciones.csv",
-        "Las cancelaciones de los pedidos ya borrados, por día y motivo.",
+        "Las cancelaciones de los pedidos ya borrados, por día, tienda y motivo.",
     ),
     (
         "totales_de_lo_borrado/cancelaciones_por_producto.csv",
-        "Las cancelaciones de los pedidos ya borrados, por día, motivo y producto.",
+        "Las cancelaciones de los pedidos ya borrados, por día, tienda, motivo y producto.",
     ),
     (
         "totales_de_lo_borrado/efectividad.csv",
-        "Cómo terminaron los pedidos ya borrados que salieron confirmados, por día y persona (la efectividad real).",
+        "Cómo terminaron los pedidos ya borrados que salieron confirmados, por día, tienda y persona (la efectividad \
+         real).",
     ),
     (
         "auditoria/auditoria.csv",

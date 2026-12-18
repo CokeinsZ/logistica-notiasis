@@ -103,6 +103,7 @@ impl<C: Send> CasosDeUso<C> {
                     desde: hoy,
                     hasta: hoy,
                 },
+                actor.tienda(),
             )
             .await?;
         let personas = self.personas(&mut c, empresa, usuarios(&filas)).await?;
@@ -143,10 +144,13 @@ impl<C: Send> CasosDeUso<C> {
         let (_, ahora) = self.momento(&mut c, empresa).await?;
         let hoy = ahora.date();
         let periodo = rango_de_desempeno(desde, hasta, hoy)?;
-        let filas = self.repositorio.resultados(&mut c, empresa, periodo).await?;
+        let filas = self
+            .repositorio
+            .resultados(&mut c, empresa, periodo, actor.tienda())
+            .await?;
         let sin_marcar: HashMap<Date, SinMarcar> = self
             .repositorio
-            .sin_marcar(&mut c, empresa, periodo)
+            .sin_marcar(&mut c, empresa, periodo, actor.tienda())
             .await?
             .into_iter()
             .collect();
@@ -209,7 +213,10 @@ impl<C: Send> CasosDeUso<C> {
         let (_, ahora) = self.momento(&mut c, empresa).await?;
         let hoy = ahora.date();
         let periodo = rango_de_desempeno(desde, hasta, hoy)?;
-        let filas = self.repositorio.cancelados(&mut c, empresa, periodo).await?;
+        let filas = self
+            .repositorio
+            .cancelados(&mut c, empresa, periodo, actor.tienda())
+            .await?;
         self.transacciones.confirmar(c).await?;
         Ok(MotivosDeCancelacion {
             hoy,
@@ -235,7 +242,7 @@ impl<C: Send> CasosDeUso<C> {
         let periodo = rango_de_desempeno(desde, hasta, hoy)?;
         let filas = self
             .repositorio
-            .confirmados_por_persona(&mut c, empresa, periodo)
+            .confirmados_por_persona(&mut c, empresa, periodo, actor.tienda())
             .await?;
         let mut sin_marcar = Efectividad::default();
         let mut por_persona: HashMap<IdUsuario, Efectividad> = HashMap::new();

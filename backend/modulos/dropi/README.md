@@ -18,7 +18,7 @@ en [integracion-dropi.md](../../../docs/diseno/integracion-dropi.md).
 | Worker | `infraestructura/planificador.rs` (cada 30 s), `manejadores.rs` (`dropi.sincronizar`, `dropi.probar_cuenta`), `sincronizador.rs` (una vuelta), `limitador.rs`, `cliente.rs` (HTTP) y `traduccion.rs` (JSON de Dropi → `pedidos::api::PedidoRecibido`) |
 | Rutas | `GET /dropi/paises` · `GET·POST /dropi/cuentas` · `PUT /dropi/cuentas/{id}` · `POST /dropi/cuentas/{id}/prueba` · `GET /dropi/estado` · `GET /dropi/ejecuciones` · `POST /dropi/sincronizaciones` · `POST /pedidos/{id}/refresco` |
 | Exportación (EMP-19) | `api::exportar`: las cuentas en CSV, sin el token cifrado ni la versión de su clave. Las vueltas, conciliaciones y refrescos no salen (son registros técnicos) |
-| Pantalla | `frontend/src/modulos/dropi/`, en `/app/dropi` (asistente de conexión, cuentas y estado) y el botón «Traer de Dropi» de `/app/pedidos` |
+| Pantalla | `frontend/src/modulos/dropi/`, en `/app/dropi` (asistente de conexión, cuentas y estado) y el botón «Traer de Dropi» (en Mi día, «Por pasar a Dropi», novedades y oficina, pedidos, el tablero y Dropi) |
 | Simulador | `simulador.rs` (DRO-12): `notiasis simulador-dropi`, el servicio `dropi-simulador` de `make dev` (también en `127.0.0.1:8090`) y las pruebas. `POST /simulador/pedidos/{id}/estado` (no es de Dropi) cambia el estado de un pedido como si alguien lo confirmara en dropi.co: lo usan las E2E de la fase 5 |
 | Consola | `notiasis rotar-clave-dropi` vuelve a cifrar los tokens con una clave nueva ([ADR 0009](../../../docs/decisiones/0009-tokens-dropi-cifrados.md)) |
 
@@ -47,10 +47,14 @@ Quién puede qué:
    - cinco seguidas pausan la cuenta 15 minutos;
    - un `401` la detiene hasta que le pongan otro token;
    - en los dos casos se avisa a los administradores con `notificaciones.avisar`.
-7. **Solo Colombia está habilitado.** Antes de agregar otro país a `dropi.pais`:
-   - confirmar con un token real de ese país su URL, la zona de sus fechas, sus decimales y sus estados;
-   - llevar el país a la llave de `productos.id_externo`, porque los IDs de producto son por país
-     ([ADR 0014](../../../docs/decisiones/0014-varios-paises.md#cómo-quedó-en-la-fase-4)).
+7. **Países habilitados: Colombia y Guatemala** (desde el 09/12/2026, migración `20261209210000_dropi__guatemala`;
+   [ADR 0014](../../../docs/decisiones/0014-varios-paises.md#cómo-quedó-al-habilitar-guatemala)). Antes de agregar
+   otro a `dropi.pais`, confirmar con un token real de ese país su URL, la zona de sus fechas, sus decimales y sus
+   estados. Los productos ya son por país (`productos.id_externo` lleva el país en su llave).
+8. **La tienda de trabajo** (EMP-22): cada cuenta es una tienda (su `fuente_id`). Con una tienda elegida arriba
+   (`X-Notiasis-Tienda`), el estado de la sincronización trae solo su cuenta y sus conciliaciones, y «Traer de
+   Dropi» sin una cuenta pedida trae solo la suya. Las cuentas (para conectarlas y editarlas) y las últimas vueltas
+   de una cuenta pedida no cambian con la tienda.
 
 ## Pruebas
 

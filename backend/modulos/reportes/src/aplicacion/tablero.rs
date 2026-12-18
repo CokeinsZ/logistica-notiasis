@@ -73,7 +73,10 @@ impl<C: Send> CasosDeUso<C> {
         let empresa = actor.empresa;
         let mut c = self.transacciones.iniciar(actor.alcance()).await?;
         let hoy = self.momento(&mut c, empresa).await?.1.date();
-        let grupos = self.repositorio.por_grupo(&mut c, empresa, desde, hasta).await?;
+        let grupos = self
+            .repositorio
+            .por_grupo(&mut c, empresa, desde, hasta, actor.tienda())
+            .await?;
         self.transacciones.confirmar(c).await?;
         Ok(TableroAhora { hoy, grupos })
     }
@@ -99,10 +102,13 @@ impl<C: Send> CasosDeUso<C> {
             MAXIMO_DIAS_TABLERO,
             "El periodo puede ser de hasta dos años.",
         )?;
-        let mut agregados = self.repositorio.agregados(&mut c, empresa, periodo).await?;
+        let mut agregados = self
+            .repositorio
+            .agregados(&mut c, empresa, periodo, actor.tienda())
+            .await?;
         let duplicados = self
             .repositorio
-            .duplicados(&mut c, empresa, periodo, LIMITE_DUPLICADOS)
+            .duplicados(&mut c, empresa, periodo, LIMITE_DUPLICADOS, actor.tienda())
             .await?;
         self.transacciones.confirmar(c).await?;
         agregados.ciudades.truncate(LIMITE_CIUDADES);
@@ -139,10 +145,13 @@ impl<C: Send> CasosDeUso<C> {
             MAXIMO_DIAS_TABLERO,
             "El periodo puede ser de hasta dos años.",
         )?;
-        let cruces = self.repositorio.cruces(&mut c, empresa, periodo).await?;
+        let cruces = self
+            .repositorio
+            .cruces(&mut c, empresa, periodo, actor.tienda())
+            .await?;
         let tiempos = self
             .repositorio
-            .tiempos_de_entrega(&mut c, empresa, periodo)
+            .tiempos_de_entrega(&mut c, empresa, periodo, actor.tienda())
             .await?;
         self.transacciones.confirmar(c).await?;
         Ok(RendimientoDelPeriodo {

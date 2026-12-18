@@ -13,6 +13,8 @@
 //!   pasa el Google Sheets del sistema anterior a una empresa e imprime el informe.
 //! - `notiasis borrar-pedidos-viejos [--empresa <id>] [--simulacro]`: la retención de 3 meses (cada mes; guía en
 //!   `docs/borrado-mensual.md`).
+//! - `notiasis exportar-empresa --empresa <id> --archivo <ruta.zip>` (EMP-19): el ZIP con todos los datos de una
+//!   empresa, para la que ya no puede entrar a descargarlo.
 //! - `notiasis simulador-dropi`: el simulador de la API de Dropi, para desarrollo (DRO-12).
 //! - `notiasis rotar-clave-dropi`: vuelve a cifrar los tokens de Dropi con la clave nueva (ADR 0009).
 

@@ -167,6 +167,18 @@ impl RepositorioCortes<UnidadDeTrabajo> for CortesPg {
         Ok(ultimo.map(|t| t.to_jiff()))
     }
 
+    async fn tiendas(
+        &self,
+        c: &mut UnidadDeTrabajo,
+        empresa: IdEmpresa,
+    ) -> Result<Vec<i64>, ErrorPersistencia> {
+        sqlx::query_scalar("SELECT id FROM pedidos.v_fuente WHERE empresa_id = $1 ORDER BY id")
+            .bind(empresa.valor())
+            .fetch_all(c.conexion())
+            .await
+            .map_err(a_error_persistencia)
+    }
+
     async fn pedidos_ahora(
         &self,
         c: &mut UnidadDeTrabajo,
@@ -232,13 +244,15 @@ impl RepositorioCortes<UnidadDeTrabajo> for CortesPg {
         fecha: Date,
         desde: Option<Timestamp>,
     ) -> Result<Vec<GestionDelDia>, ErrorPersistencia> {
-        let filas: Vec<(i64, i64, String, bool, bool)> = sqlx::query_as(
-            "SELECT usuario_id, pedido_id, resultado::text, esperando_anticipo, \
-                    ($3::timestamptz IS NULL OR registrada_en > $3) \
-             FROM gestion.v_gestion \
-             WHERE empresa_id = $1 AND proceso = 'confirmacion' AND fecha_operacion = $2 \
-               AND resultado NOT IN ('confirmado', 'cancelado') \
-             ORDER BY registrada_en, id",
+        // La tienda, de la fuente del pedido (también si se retiró).
+        let filas: Vec<(i64, i64, String, bool, bool, Option<i64>)> = sqlx::query_as(
+            "SELECT g.usuario_id, g.pedido_id, g.resultado::text, g.esperando_anticipo, \
+                    ($3::timestamptz IS NULL OR g.registrada_en > $3), f.fuente_id \
+             FROM gestion.v_gestion g \
+             LEFT JOIN pedidos.v_fuente_del_pedido f ON f.empresa_id = g.empresa_id AND f.id = g.pedido_id \
+             WHERE g.empresa_id = $1 AND g.proceso = 'confirmacion' AND g.fecha_operacion = $2 \
+               AND g.resultado NOT IN ('confirmado', 'cancelado') \
+             ORDER BY g.registrada_en, g.id",
         )
         .bind(empresa.valor())
         .bind(fecha.to_sqlx())
@@ -249,12 +263,13 @@ impl RepositorioCortes<UnidadDeTrabajo> for CortesPg {
         Ok(filas
             .into_iter()
             .map(
-                |(usuario, pedido, resultado, esperando_anticipo, en_corte)| GestionDelDia {
+                |(usuario, pedido, resultado, esperando_anticipo, en_corte, tienda)| GestionDelDia {
                     usuario: IdUsuario::nuevo(usuario),
                     pedido,
                     resultado,
                     esperando_anticipo,
                     en_corte,
+                    tienda,
                 },
             )
             .collect())
@@ -267,9 +282,11 @@ impl RepositorioCortes<UnidadDeTrabajo> for CortesPg {
         fecha: Date,
         desde: Option<Timestamp>,
     ) -> Result<Vec<SalidaDelDia>, ErrorPersistencia> {
-        let filas: Vec<(Option<i64>, bool, bool)> = sqlx::query_as(
-            "SELECT usuario_id, resultado = 'confirmado', ($3::timestamptz IS NULL OR creado_en > $3) \
-             FROM gestion.v_atribucion WHERE empresa_id = $1 AND fecha_operacion = $2",
+        let filas: Vec<(Option<i64>, bool, bool, Option<i64>)> = sqlx::query_as(
+            "SELECT a.usuario_id, a.resultado = 'confirmado', ($3::timestamptz IS NULL OR a.creado_en > $3), f.fuente_id \
+             FROM gestion.v_atribucion a \
+             LEFT JOIN pedidos.v_fuente_del_pedido f ON f.empresa_id = a.empresa_id AND f.id = a.pedido_id \
+             WHERE a.empresa_id = $1 AND a.fecha_operacion = $2",
         )
         .bind(empresa.valor())
         .bind(fecha.to_sqlx())
@@ -279,10 +296,11 @@ impl RepositorioCortes<UnidadDeTrabajo> for CortesPg {
         .map_err(a_error_persistencia)?;
         Ok(filas
             .into_iter()
-            .map(|(usuario, confirmado, en_corte)| SalidaDelDia {
+            .map(|(usuario, confirmado, en_corte, tienda)| SalidaDelDia {
                 usuario: usuario.map(IdUsuario::nuevo),
                 confirmado,
                 en_corte,
+                tienda,
             })
             .collect())
     }
@@ -332,11 +350,18 @@ impl RepositorioCortes<UnidadDeTrabajo> for CortesPg {
         if corte.filas.is_empty() {
             return Ok(Some(id));
         }
+        let mut tiendas: Vec<Option<i64>> = Vec::new();
         let mut filas: Vec<&str> = Vec::new();
         let mut usuarios: Vec<Option<i64>> = Vec::new();
         let mut columnas: [Vec<i32>; 7] = Default::default();
         let mut resultados: Vec<String> = Vec::new();
-        for (fila, cuentas) in &corte.filas {
+        let todas = corte.filas.iter().map(|f| (None, f));
+        let de_cada_tienda = corte
+            .por_tienda
+            .iter()
+            .flat_map(|(tienda, filas)| filas.iter().map(|f| (Some(*tienda), f)));
+        for (tienda, (fila, cuentas)) in todas.chain(de_cada_tienda) {
+            tiendas.push(tienda);
             let (clave, usuario) = match fila {
                 Fila::Persona(u) => ("persona", Some(u.valor())),
                 Fila::SinMarcar => ("sin_marcar", None),
@@ -361,10 +386,12 @@ impl RepositorioCortes<UnidadDeTrabajo> for CortesPg {
         sqlx::query(
             "INSERT INTO cortes.corte_persona (empresa_id, corte_id, fila, usuario_id, gestionados_corte, \
                     gestionados_dia, registros_dia, confirmados_corte, cancelados_corte, confirmados_dia, \
-                    cancelados_dia, resultados) \
-             SELECT $1, $2, x.fila::cortes.fila, x.usuario, x.gc, x.gd, x.rd, x.cc, x.xc, x.cd, x.xd, x.r::jsonb \
+                    cancelados_dia, resultados, fuente_id) \
+             SELECT $1, $2, x.fila::cortes.fila, x.usuario, x.gc, x.gd, x.rd, x.cc, x.xc, x.cd, x.xd, x.r::jsonb, \
+                    x.tienda \
              FROM unnest($3::text[], $4::bigint[], $5::int[], $6::int[], $7::int[], $8::int[], $9::int[], \
-                         $10::int[], $11::int[], $12::text[]) AS x (fila, usuario, gc, gd, rd, cc, xc, cd, xd, r)",
+                         $10::int[], $11::int[], $12::text[], $13::bigint[]) \
+                  AS x (fila, usuario, gc, gd, rd, cc, xc, cd, xd, r, tienda)",
         )
         .bind(empresa.valor())
         .bind(id)
@@ -378,6 +405,7 @@ impl RepositorioCortes<UnidadDeTrabajo> for CortesPg {
         .bind(&cd)
         .bind(&xd)
         .bind(&resultados)
+        .bind(&tiendas)
         .execute(c.conexion())
         .await
         .map_err(a_error_persistencia)?;
@@ -390,6 +418,7 @@ impl RepositorioCortes<UnidadDeTrabajo> for CortesPg {
         empresa: IdEmpresa,
         desde: Date,
         hasta: Date,
+        tienda: Option<i64>,
     ) -> Result<Vec<Corte>, ErrorPersistencia> {
         let cortes: Vec<FilaCorte> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT id, tipo::text AS tipo, fecha, hora_programada, tomado_en, tomado_por, {PLATAFORMA} \
@@ -406,11 +435,13 @@ impl RepositorioCortes<UnidadDeTrabajo> for CortesPg {
         let personas: Vec<FilaPersona> = sqlx::query_as(
             "SELECT corte_id, fila::text AS fila, usuario_id, gestionados_corte, gestionados_dia, registros_dia, \
                     confirmados_corte, cancelados_corte, confirmados_dia, cancelados_dia, resultados::text AS resultados \
-             FROM cortes.corte_persona WHERE empresa_id = $1 AND corte_id = ANY($2) \
+             FROM cortes.corte_persona \
+             WHERE empresa_id = $1 AND corte_id = ANY($2) AND fuente_id IS NOT DISTINCT FROM $3 \
              ORDER BY corte_id, fila, usuario_id",
         )
         .bind(empresa.valor())
         .bind(&ids)
+        .bind(tienda)
         .fetch_all(c.conexion())
         .await
         .map_err(a_error_persistencia)?;
@@ -470,6 +501,7 @@ impl RepositorioCortes<UnidadDeTrabajo> for CortesPg {
                             cancelados_dia: n(f.cancelados_dia),
                         },
                         filas: filas.remove(&f.id).unwrap_or_default(),
+                        por_tienda: Vec::new(),
                     },
                 })
             })

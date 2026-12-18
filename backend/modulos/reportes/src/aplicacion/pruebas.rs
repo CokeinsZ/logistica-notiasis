@@ -75,6 +75,8 @@ struct Datos {
     agregados: Agregados,
     /// Los periodos de las consultas de resultados.
     consultas: Vec<Periodo>,
+    /// La tienda que se pidió en cada consulta (la base filtra).
+    tiendas: Vec<Option<i64>>,
     /// Los productos de cada pedido (id externo y nombre), como en `pedidos.v_linea`.
     productos: HashMap<i64, Vec<(Option<i64>, &'static str)>>,
     /// ENV-10.
@@ -146,7 +148,9 @@ impl RepositorioReportes<()> for Doble {
         _empresa: IdEmpresa,
         _desde: Option<Date>,
         _hasta: Option<Date>,
+        tienda: Option<i64>,
     ) -> Result<PorGrupo, ErrorPersistencia> {
+        self.0.lock().unwrap().tiendas.push(tienda);
         Ok(self.0.lock().unwrap().agregados.total)
     }
 
@@ -155,7 +159,9 @@ impl RepositorioReportes<()> for Doble {
         _c: &mut (),
         _empresa: IdEmpresa,
         _periodo: Periodo,
+        tienda: Option<i64>,
     ) -> Result<Agregados, ErrorPersistencia> {
+        self.0.lock().unwrap().tiendas.push(tienda);
         Ok(self.0.lock().unwrap().agregados.clone())
     }
 
@@ -165,7 +171,9 @@ impl RepositorioReportes<()> for Doble {
         _empresa: IdEmpresa,
         _periodo: Periodo,
         _limite: u32,
+        tienda: Option<i64>,
     ) -> Result<Duplicados, ErrorPersistencia> {
+        self.0.lock().unwrap().tiendas.push(tienda);
         Ok(Duplicados::default())
     }
 
@@ -174,7 +182,9 @@ impl RepositorioReportes<()> for Doble {
         _c: &mut (),
         _empresa: IdEmpresa,
         periodo: Periodo,
+        tienda: Option<i64>,
     ) -> Result<Vec<FilaDeResultados>, ErrorPersistencia> {
+        self.0.lock().unwrap().tiendas.push(tienda);
         let mut datos = self.0.lock().unwrap();
         datos.consultas.push(periodo);
         let mut filas: BTreeMap<(Date, Option<IdUsuario>, u8, usize), u32> = BTreeMap::new();
@@ -204,7 +214,9 @@ impl RepositorioReportes<()> for Doble {
         _c: &mut (),
         _empresa: IdEmpresa,
         periodo: Periodo,
+        tienda: Option<i64>,
     ) -> Result<Vec<(Date, SinMarcar)>, ErrorPersistencia> {
+        self.0.lock().unwrap().tiendas.push(tienda);
         Ok(self
             .0
             .lock()
@@ -221,7 +233,9 @@ impl RepositorioReportes<()> for Doble {
         _c: &mut (),
         _empresa: IdEmpresa,
         periodo: Periodo,
+        tienda: Option<i64>,
     ) -> Result<Vec<FilaDeCancelados>, ErrorPersistencia> {
+        self.0.lock().unwrap().tiendas.push(tienda);
         let datos = self.0.lock().unwrap();
         let mut filas: BTreeMap<(Option<ProductoDelOrigen>, Option<String>), u32> = BTreeMap::new();
         for ((_, usuario, pedido), g) in ganadores(&datos.gestiones, periodo) {
@@ -256,7 +270,9 @@ impl RepositorioReportes<()> for Doble {
         _c: &mut (),
         _empresa: IdEmpresa,
         periodo: Periodo,
+        tienda: Option<i64>,
     ) -> Result<Vec<ConfirmadosDe>, ErrorPersistencia> {
+        self.0.lock().unwrap().tiendas.push(tienda);
         let mut datos = self.0.lock().unwrap();
         datos.consultas.push(periodo);
         Ok(datos.confirmados.clone())
@@ -267,7 +283,9 @@ impl RepositorioReportes<()> for Doble {
         _c: &mut (),
         _empresa: IdEmpresa,
         periodo: Periodo,
+        tienda: Option<i64>,
     ) -> Result<Vec<Cruce>, ErrorPersistencia> {
+        self.0.lock().unwrap().tiendas.push(tienda);
         let mut datos = self.0.lock().unwrap();
         datos.consultas.push(periodo);
         Ok(datos.cruces.clone())
@@ -278,7 +296,9 @@ impl RepositorioReportes<()> for Doble {
         _c: &mut (),
         _empresa: IdEmpresa,
         _periodo: Periodo,
+        tienda: Option<i64>,
     ) -> Result<Vec<TiempoDeEntrega>, ErrorPersistencia> {
+        self.0.lock().unwrap().tiendas.push(tienda);
         Ok(self.0.lock().unwrap().tiempos.clone())
     }
 }
@@ -375,6 +395,35 @@ async fn el_tablero_pide_ver_pedidos_y_el_desempeno_ver_desempeno() {
         casos.tablero_ahora(&jefe, None, None).await,
         Err(ErrorReportes::SinPermiso)
     ));
+}
+
+#[tokio::test]
+async fn cada_consulta_lleva_la_tienda_de_trabajo() {
+    let doble = Doble::default();
+    let casos = casos(&doble);
+    // La base filtra: aquí se mira que cada consulta pida la tienda de quien pregunta.
+    let en_una = administrador().con_tienda(Some(7));
+    casos.tablero_ahora(&en_una, None, None).await.unwrap();
+    casos.tablero_del_periodo(&en_una, None, None).await.unwrap();
+    casos
+        .rendimiento_de_transportadoras(&en_una, None, None)
+        .await
+        .unwrap();
+    casos.desempeno_de_hoy(&en_una).await.unwrap();
+    casos.desempeno_por_dia(&en_una, None, None).await.unwrap();
+    casos.motivos_de_cancelacion(&en_una, None, None).await.unwrap();
+    casos.efectividad_real(&en_una, None, None).await.unwrap();
+    let tiendas = std::mem::take(&mut doble.0.lock().unwrap().tiendas);
+    assert_eq!(tiendas.len(), 10, "{tiendas:?}");
+    assert!(tiendas.iter().all(|t| *t == Some(7)), "{tiendas:?}");
+
+    casos.tablero_ahora(&administrador(), None, None).await.unwrap();
+    casos.desempeno_de_hoy(&administrador()).await.unwrap();
+    assert_eq!(
+        doble.0.lock().unwrap().tiendas,
+        [None, None],
+        "sin tienda, toda la empresa"
+    );
 }
 
 #[tokio::test]

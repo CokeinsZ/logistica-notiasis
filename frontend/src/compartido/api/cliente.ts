@@ -13,9 +13,26 @@ export function empresaElegida(): number | null {
   return empresaActual;
 }
 
+/** Tienda (cuenta de Dropi) con la que se trabaja en esta pestaña: viaja en `X-Notiasis-Tienda`. `null`: todas. */
+let tiendaActual: number | null = null;
+
+export function fijarTienda(tienda: number | null) {
+  tiendaActual = tienda;
+}
+
+/** La empresa y la tienda de trabajo, para la clave de las consultas de lo que cambia con la tienda (pedidos,
+ * gestión, reportes y Dropi): los datos de una tienda no se muestran con otra. Lo de configuración, que no depende
+ * de la tienda, lleva `empresaElegida()`. */
+export function ambito(): string {
+  return `${empresaActual ?? 'sin-empresa'}:${tiendaActual ?? 'todas'}`;
+}
+
 const conEmpresa: Middleware = {
   onRequest({ request }) {
-    if (empresaActual !== null) request.headers.set('X-Notiasis-Empresa', String(empresaActual));
+    if (empresaActual !== null) {
+      request.headers.set('X-Notiasis-Empresa', String(empresaActual));
+      if (tiendaActual !== null) request.headers.set('X-Notiasis-Tienda', String(tiendaActual));
+    }
     return request;
   },
 };

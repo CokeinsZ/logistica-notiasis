@@ -116,6 +116,9 @@ pub struct ActorDeEmpresa {
     pub rol: Rol,
     pub es_propietario: bool,
     permisos: BTreeSet<Permiso>,
+    /// La tienda de trabajo de la petición (cabecera `X-Notiasis-Tienda`): una fuente de pedidos de `pedidos`, es
+    /// decir, una cuenta de Dropi. `None`: todas.
+    tienda: Option<i64>,
 }
 
 impl ActorDeEmpresa {
@@ -132,7 +135,27 @@ impl ActorDeEmpresa {
             rol,
             es_propietario,
             permisos: permisos.into_iter().collect(),
+            tienda: None,
         }
+    }
+
+    /// El mismo actor trabajando solo con una tienda (`None`: con todas).
+    #[must_use]
+    pub fn con_tienda(mut self, tienda: Option<i64>) -> Self {
+        self.tienda = tienda;
+        self
+    }
+
+    /// La tienda de trabajo que eligió en la cabecera, si eligió una: las pantallas con pedidos (Mi día, las
+    /// bandejas, la búsqueda, el tablero, el desempeño, los cortes y la sincronización) muestran solo lo de esa
+    /// tienda. Lo de una tienda que no es de la empresa no existe: no se ve nada.
+    pub fn tienda(&self) -> Option<i64> {
+        self.tienda
+    }
+
+    /// Si un pedido de esa fuente (su tienda) entra en la tienda de trabajo.
+    pub fn ve_tienda(&self, fuente: i64) -> bool {
+        self.tienda.is_none_or(|t| t == fuente)
     }
 
     pub fn es_administrador(&self) -> bool {
@@ -188,6 +211,23 @@ mod pruebas {
         );
         assert!(Permiso::TODOS.iter().all(|p| administrador.puede(*p)));
         assert_eq!(administrador.permisos().len(), Permiso::TODOS.len());
+    }
+
+    #[test]
+    fn sin_tienda_ve_todas_y_con_una_solo_esa() {
+        let actor = ActorDeEmpresa::nuevo(
+            IdEmpresa::nuevo(1),
+            IdUsuario::nuevo(2),
+            Rol::Confirmador,
+            false,
+            [],
+        );
+        assert_eq!(actor.tienda(), None);
+        assert!(actor.ve_tienda(7) && actor.ve_tienda(8));
+        let en_una = actor.clone().con_tienda(Some(7));
+        assert_eq!(en_una.tienda(), Some(7));
+        assert!(en_una.ve_tienda(7) && !en_una.ve_tienda(8));
+        assert_eq!(en_una.con_tienda(None), actor);
     }
 
     #[test]

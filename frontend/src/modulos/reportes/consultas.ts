@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
-import { api, datos, empresaElegida } from '@compartido/api/cliente';
+import { ambito, api, datos } from '@compartido/api/cliente';
 import type { components } from '@compartido/api/esquema';
 
 import type { Rango } from './rangos';
@@ -26,7 +26,7 @@ export type CifrasDeEfectividad = components['schemas']['CifrasDeEfectividadResp
 /** REP-01 · «Ahora mismo»: cuántos pedidos hay en cada grupo de los creados en el rango (sin rango, todos). */
 export function useTableroAhora(rango: Rango, activo: boolean) {
   return useQuery({
-    queryKey: ['tablero', empresaElegida(), 'ahora', rango.desde ?? '', rango.hasta ?? ''],
+    queryKey: ['tablero', ambito(), 'ahora', rango.desde ?? '', rango.hasta ?? ''],
     queryFn: async () => datos(await api.GET('/api/v1/tablero/ahora', { params: { query: rango } })),
     enabled: activo,
     placeholderData: keepPreviousData,
@@ -36,7 +36,7 @@ export function useTableroAhora(rango: Rango, activo: boolean) {
 /** REP-02 a REP-04, CLI-03 · Los pedidos creados en el periodo, por grupo, día, transportadora, ciudad y estado. */
 export function useTableroPeriodo(rango: Rango, activo: boolean) {
   return useQuery({
-    queryKey: ['tablero', empresaElegida(), 'periodo', rango.desde ?? '', rango.hasta ?? ''],
+    queryKey: ['tablero', ambito(), 'periodo', rango.desde ?? '', rango.hasta ?? ''],
     queryFn: async () => datos(await api.GET('/api/v1/tablero/periodo', { params: { query: rango } })),
     enabled: activo,
     placeholderData: keepPreviousData,
@@ -46,7 +46,7 @@ export function useTableroPeriodo(rango: Rango, activo: boolean) {
 /** ENV-10 · Cómo le fue a cada transportadora en cada ciudad con los pedidos creados en el rango. */
 export function useTransportadorasPorCiudad(rango: Rango, activo: boolean) {
   return useQuery({
-    queryKey: ['tablero', empresaElegida(), 'transportadoras-por-ciudad', rango.desde ?? '', rango.hasta ?? ''],
+    queryKey: ['tablero', ambito(), 'transportadoras-por-ciudad', rango.desde ?? '', rango.hasta ?? ''],
     queryFn: async () =>
       datos(await api.GET('/api/v1/tablero/transportadoras-por-ciudad', { params: { query: rango } })),
     enabled: activo,
@@ -57,7 +57,7 @@ export function useTransportadorasPorCiudad(rango: Rango, activo: boolean) {
 /** REP-05 · Lo de hoy, del equipo y de cada persona. */
 export function useDesempenoHoy() {
   return useQuery({
-    queryKey: ['desempeno', empresaElegida(), 'hoy'],
+    queryKey: ['desempeno', ambito(), 'hoy'],
     queryFn: async () => datos(await api.GET('/api/v1/desempeno/hoy')),
     placeholderData: keepPreviousData,
   });
@@ -66,7 +66,7 @@ export function useDesempenoHoy() {
 /** REP-05 · Día por día (hasta 120 días). */
 export function useDesempeno(rango: Rango, activo: boolean) {
   return useQuery({
-    queryKey: ['desempeno', empresaElegida(), 'dias', rango.desde ?? '', rango.hasta ?? ''],
+    queryKey: ['desempeno', ambito(), 'dias', rango.desde ?? '', rango.hasta ?? ''],
     queryFn: async () => datos(await api.GET('/api/v1/desempeno', { params: { query: rango } })),
     enabled: activo,
     placeholderData: keepPreviousData,
@@ -77,7 +77,7 @@ export function useDesempeno(rango: Rango, activo: boolean) {
  * vivo, también cuando se renombra un motivo. */
 export function useMotivosDeCancelacion(rango: Rango, activo: boolean) {
   return useQuery({
-    queryKey: ['desempeno', empresaElegida(), 'motivos', rango.desde ?? '', rango.hasta ?? ''],
+    queryKey: ['desempeno', ambito(), 'motivos', rango.desde ?? '', rango.hasta ?? ''],
     queryFn: async () => datos(await api.GET('/api/v1/desempeno/motivos', { params: { query: rango } })),
     enabled: activo,
     placeholderData: keepPreviousData,
@@ -88,7 +88,7 @@ export function useMotivosDeCancelacion(rango: Rango, activo: boolean) {
  * los marcó. */
 export function useEfectividadReal(rango: Rango, activo: boolean) {
   return useQuery({
-    queryKey: ['desempeno', empresaElegida(), 'efectividad', rango.desde ?? '', rango.hasta ?? ''],
+    queryKey: ['desempeno', ambito(), 'efectividad', rango.desde ?? '', rango.hasta ?? ''],
     queryFn: async () => datos(await api.GET('/api/v1/desempeno/efectividad', { params: { query: rango } })),
     enabled: activo,
     placeholderData: keepPreviousData,
@@ -98,7 +98,7 @@ export function useEfectividadReal(rango: Rango, activo: boolean) {
 /** COR-03 · Los cortes del periodo, del más nuevo al más viejo. */
 export function useCortes(rango: Rango, activo: boolean) {
   return useQuery({
-    queryKey: ['cortes', empresaElegida(), 'lista', rango.desde ?? '', rango.hasta ?? ''],
+    queryKey: ['cortes', ambito(), 'lista', rango.desde ?? '', rango.hasta ?? ''],
     queryFn: async () => datos(await api.GET('/api/v1/cortes', { params: { query: rango } })),
     enabled: activo,
     placeholderData: keepPreviousData,
@@ -108,7 +108,7 @@ export function useCortes(rango: Rango, activo: boolean) {
 /** CFG-02 · Las horas de los cortes, con su versión. */
 export function useHorasDeCortes() {
   return useQuery({
-    queryKey: ['cortes', empresaElegida(), 'horas'],
+    queryKey: ['cortes', ambito(), 'horas'],
     queryFn: async () => datos(await api.GET('/api/v1/cortes/horas')),
   });
 }

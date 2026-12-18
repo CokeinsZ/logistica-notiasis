@@ -94,6 +94,8 @@ const DE_EMPRESA: &[(&str, &str)] = &[
     ("GET", "/api/v1/pedidos/productos-sin-catalogo"),
     ("GET", "/api/v1/estados-dropi"),
     ("PUT", "/api/v1/estados-dropi/{id}"),
+    // Las tiendas de la empresa (sus fuentes), para elegir la de trabajo: las de otra no salen (abajo).
+    ("GET", "/api/v1/tiendas"),
     ("POST", "/api/v1/pedidos/{id}/refresco"),
     ("GET", "/api/v1/dropi/paises"),
     ("GET", "/api/v1/dropi/cuentas"),
@@ -1003,6 +1005,7 @@ async fn ninguna_empresa_ve_ni_toca_lo_de_otra() {
     let ejecuciones_de_b = format!("/api/v1/dropi/ejecuciones?cuenta={cuenta_b}");
     for ruta in [
         "/api/v1/estados-dropi",
+        "/api/v1/tiendas",
         "/api/v1/pedidos/productos-sin-catalogo",
         "/api/v1/dropi/cuentas",
         &ejecuciones_de_b,
