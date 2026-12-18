@@ -678,3 +678,74 @@ async fn una_plantilla_sale_solo_en_los_pedidos_de_sus_productos_del_catalogo() 
     assert_eq!(w["mensajes"].as_array().unwrap().len(), 1);
     assert_eq!(w["sugerida"], general.cuerpo["id"]);
 }
+
+/// NOT-11 · `{precio_1}`, `{precio_2}`… ponen cada precio por cantidad (combo) de hoy del producto del pedido donde se
+/// escriban, y `{precios}` los lista todos con lo que se ahorra.
+#[tokio::test]
+async fn el_whatsapp_ofrece_los_precios_por_cantidad_de_hoy_del_producto() {
+    let a = empresa().await;
+    let crema =
+        a.e.pedir(
+            Method::POST,
+            "/api/v1/productos",
+            Some(json!({
+                "nombre": "Crema facial", "ids_dropi": [555],
+                "precios": [
+                    { "cantidad": 3, "precio": 129_900 }, { "cantidad": 1, "precio": 59_900 },
+                    { "cantidad": 2, "precio": 99_900 }
+                ]
+            })),
+            Some(&a.admin),
+        )
+        .await;
+    assert_eq!(crema.estado, StatusCode::CREATED, "{:?}", crema.cuerpo);
+    // El pedido lleva la crema (ID de Dropi 555).
+    let pedido = a.pedido(90_000_802).await;
+    let plantilla =
+        a.e.pedir(
+            Method::POST,
+            "/api/v1/plantillas",
+            Some(json!({
+                "nombre": "Combos de la crema", "para_aviso": 1, "productos": [crema.cuerpo["id"]],
+                "mensaje": "Hola {nombre}: 1 por {precio_1}, 2 por {precio_2} o 3 por solo {precio_3}.\n\nTodos:\n{precios}"
+            })),
+            Some(&a.admin),
+        )
+        .await;
+    assert_eq!(plantilla.estado, StatusCode::CREATED, "{:?}", plantilla.cuerpo);
+    assert!(
+        plantilla.cuerpo["vista_previa"].as_str().unwrap().starts_with(
+            "Hola Laura: 1 por $59.000, 2 por $99.000 o 3 por solo $129.000.\n\nTodos:\n• 1 unidad: $59.000\n"
+        ),
+        "la vista previa usa los ejemplos, no los precios del producto: {:?}",
+        plantilla.cuerpo
+    );
+
+    let w = a
+        .get(&format!("/api/v1/pedidos/{pedido}/whatsapp?aviso=1"), &a.dalia)
+        .await;
+    assert_eq!(
+        w["mensajes"][0]["texto"],
+        "Hola Laura: 1 por $59.900, 2 por $99.900 o 3 por solo $129.900.\n\nTodos:\n• 1 unidad: $59.900\n\
+         • 2 unidades: $99.900 (ahorras $19.900)\n• 3 unidades: $129.900 (ahorras $49.800)"
+    );
+    // Son su propio grupo, de `{precio_1}` a `{precio_20}` y la lista; ninguno es de los datos que se marcan.
+    let plantillas = a.get("/api/v1/plantillas", &a.admin).await;
+    let de_precios: Vec<&Value> = plantillas["variables"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|v| v["grupo"] == "precios")
+        .collect();
+    assert_eq!(de_precios.len(), 21);
+    assert_eq!(de_precios[1]["clave"], "precio_2");
+    assert_eq!(de_precios[20]["clave"], "precios");
+    assert!(de_precios.iter().all(|v| v["etiqueta"].is_null()));
+    assert!(
+        w["datos"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|d| !d["clave"].as_str().unwrap().starts_with("precio"))
+    );
+}

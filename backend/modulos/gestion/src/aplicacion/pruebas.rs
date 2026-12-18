@@ -79,6 +79,8 @@ struct Datos {
     /// ENV-12 · La de la ciudad de cualquier pedido.
     recomendacion: Option<RecomendacionDeLaCiudad>,
     precios: HashMap<(i64, u32), i64>,
+    /// Los del catálogo, con sus precios de hoy (NOT-11).
+    productos: Vec<ProductoDelPedido>,
     cuentas: Vec<Cuenta>,
     carteras: HashMap<IdUsuario, Cartera>,
     asignaciones: Vec<Asignacion>,
@@ -115,6 +117,7 @@ impl Doble {
             oficinas: Vec::new(),
             recomendacion: None,
             precios: HashMap::new(),
+            productos: Vec::new(),
             cuentas: vec![
                 Cuenta {
                     id: 1,
@@ -918,10 +921,16 @@ impl OtrosModulos<()> for Doble {
         &self,
         _: &mut (),
         _: IdEmpresa,
-        _: &[i64],
+        ids: &[i64],
         _: Date,
     ) -> Result<Vec<ProductoDelPedido>, ErrorPersistencia> {
-        Ok(Vec::new())
+        Ok(self
+            .datos()
+            .productos
+            .iter()
+            .filter(|p| ids.contains(&p.id))
+            .cloned()
+            .collect())
     }
 
     async fn celular(&self, _: &mut (), _: IdEmpresa, _: i64) -> Result<Option<String>, ErrorPersistencia> {
@@ -2433,6 +2442,79 @@ async fn el_whatsapp_trae_los_datos_para_marcar_y_los_marcados_de_cada_plantilla
         "{}",
         w.mensajes[0].texto
     );
+}
+
+#[tokio::test]
+async fn el_whatsapp_lleva_los_precios_por_cantidad_de_hoy_de_sus_productos() {
+    let e = entorno();
+    let mut con_serum = pedido(1, HOY);
+    con_serum.lineas.push(crate::dominio::Linea {
+        producto: Some(7),
+        nombre: "Sérum".into(),
+        cantidad: 1,
+    });
+    e.doble.con_pedido(con_serum);
+    let producto = |id: i64, nombre: &str, precios: Vec<(u32, i64)>| ProductoDelPedido {
+        id,
+        nombre: nombre.into(),
+        especificaciones: None,
+        activo: true,
+        proveedor: None,
+        ciudad_bodega: None,
+        precios,
+    };
+    e.doble.datos().productos = vec![
+        producto(5, "CREMA (catálogo)", vec![(1, 59_000), (2, 99_000)]),
+        producto(7, "SÉRUM (catálogo)", vec![(1, 45_000)]),
+    ];
+    let plantilla = |id: i64, productos: Vec<i64>, mensaje: &str| Plantilla {
+        id,
+        nombre: format!("Plantilla {id}"),
+        para_aviso: None,
+        con_anticipo: None,
+        productos,
+        mensaje: mensaje.into(),
+        datos: Vec::new(),
+    };
+    e.doble.datos().plantillas = vec![
+        plantilla(1, Vec::new(), "Hola {nombre}, nuestras promociones:\n{precios}"),
+        plantilla(
+            2,
+            vec![5],
+            "Lleva 1 por {precio_1} o 2 por solo {precio_2}. Sin combo de 3: {precio_3}.",
+        ),
+    ];
+    let w = e
+        .casos
+        .whatsapp(&confirmador(DALIA), 1, ConsultaWhatsApp::confirmacion(None, None))
+        .await
+        .unwrap();
+    let texto = |id: i64| {
+        w.mensajes
+            .iter()
+            .find(|m| m.plantilla == id)
+            .map(|m| m.texto.clone())
+            .unwrap()
+    };
+    // La de la crema, primero (es de su producto), con cada precio donde lo escribió; no hay precio de 3.
+    assert_eq!(
+        texto(2),
+        "Lleva 1 por $59.000 o 2 por solo $99.000. Sin combo de 3: ."
+    );
+    assert_eq!(
+        texto(1),
+        "Hola Laura, nuestras promociones:\n*Crema facial*\n• 1 unidad: $59.000\n\
+         • 2 unidades: $99.000 (ahorras $19.000)\n\n*Sérum*\n• 1 unidad: $45.000"
+    );
+    assert_eq!(w.mensajes[0].plantilla, 2);
+    // Sin precios en el catálogo, {precios} queda vacío.
+    e.doble.datos().productos.clear();
+    let w = e
+        .casos
+        .whatsapp(&confirmador(DALIA), 1, ConsultaWhatsApp::confirmacion(None, None))
+        .await
+        .unwrap();
+    assert_eq!(w.mensajes[1].texto, "Hola Laura, nuestras promociones:\n");
 }
 
 #[tokio::test]

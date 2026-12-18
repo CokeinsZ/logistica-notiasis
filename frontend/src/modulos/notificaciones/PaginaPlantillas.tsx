@@ -15,7 +15,12 @@ import {
   deOtroContexto,
   desconocidas,
   editarPlantilla,
+  cantidadDelPrecio,
+  cantidadesConPrecio,
+  GRUPO_PRECIOS,
   GRUPOS,
+  llevaPrecios,
+  preciosSinCantidad,
   tituloDeContexto,
   usePlantillas,
   vistaPrevia,
@@ -104,6 +109,15 @@ function FormularioPlantilla({
   const malas = desconocidas(datos.mensaje, variables);
   const ajenas = deOtroContexto(datos.mensaje, variables, contexto);
   const marcados = datos.datos ?? [];
+  // NOT-11 · Los botones de precio son de las cantidades que tienen los productos elegidos (o el catálogo).
+  const elegidos = datos.productos ?? [];
+  const cantidades = cantidadesConPrecio(catalogo ?? [], elegidos);
+  const seOfrece = (v: Variable) => {
+    const cantidad = cantidadDelPrecio(v.clave);
+    return cantidad === null || cantidades.includes(cantidad);
+  };
+  const sinCantidad = preciosSinCantidad(datos.mensaje, cantidades);
+  const ningunProducto = elegidos.length > 0 ? 'ningún producto elegido' : 'ningún producto del catálogo';
   // Al cambiar de contexto: las de novedades no son de un aviso, solo las de confirmación van con o sin anticipo y
   // los datos marcados de otro contexto se quitan.
   const cambiarContexto = (nuevo: Contexto) => {
@@ -211,13 +225,18 @@ function FormularioPlantilla({
               <span className="pequeno">{g.nombre}</span>
               <div className="chips">
                 {disponibles
-                  .filter((v) => v.grupo === g.clave)
+                  .filter((v) => v.grupo === g.clave && seOfrece(v))
                   .map((v) => (
                     <button key={v.clave} type="button" className="chip" title={v.descripcion} aria-label={`{${v.clave}}: ${v.descripcion}`} onClick={() => insertar(v.clave)}>
                       {`{${v.clave}}`}
                     </button>
                   ))}
               </div>
+              {g.clave === GRUPO_PRECIOS && cantidades.length === 0 && (
+                <p className="pequeno">
+                  Por ahora {ningunProducto} tiene precios: se ponen en Productos, uno por cada cantidad (1 unidad, 2 unidades…).
+                </p>
+              )}
             </div>
           ))}
           <div className="grupo-variables">
@@ -229,6 +248,20 @@ function FormularioPlantilla({
             </div>
           </div>
         </div>
+        {llevaPrecios(datos.mensaje) && (
+          <p className="pequeno">
+            Los precios son los de hoy en Productos, del {elegidos.length > 0 ? 'producto elegido' : 'producto'} que lleve el pedido (si
+            lleva varios, del primero que los tenga). {'{precio_2}'} es el de 2 unidades, y así con cada cantidad; {'{precios}'} los pone
+            todos, uno por línea y con lo que se ahorra.
+          </p>
+        )}
+        {sinCantidad.length > 0 && (
+          <p className="aviso">
+            {sinCantidad.map((clave) => `{${clave}}`).join(', ')}: {ningunProducto} tiene precio de{' '}
+            {sinCantidad.map((clave) => (cantidadDelPrecio(clave) === 1 ? '1 unidad' : `${cantidadDelPrecio(clave)} unidades`)).join(' ni de ')},
+            así que en el mensaje {sinCantidad.length === 1 ? 'queda vacío' : 'quedan vacíos'}.
+          </p>
+        )}
         <fieldset className="datos-plantilla">
           <legend>Datos que salen marcados</legend>
           <p className="pequeno">

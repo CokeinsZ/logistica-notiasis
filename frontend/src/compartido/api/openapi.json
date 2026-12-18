@@ -3989,7 +3989,7 @@
         "tags": [
           "gestion"
         ],
-        "summary": "Los mensajes de WhatsApp para el pedido (NOT-02, NOT-03, NOT-10): las plantillas activas rellenas con sus\ndatos, la que se abre sola y los datos que se pueden marcar. Pide `gestionar_pedidos`; con `proceso`\n(novedad u oficina), `gestionar_seguimiento`.",
+        "summary": "Los mensajes de WhatsApp para el pedido (NOT-02, NOT-03, NOT-10, NOT-11): las plantillas activas rellenas con\nsus datos (y los precios por cantidad de sus productos), la que se abre sola y los datos que se pueden marcar. Pide `gestionar_pedidos`; con `proceso`\n(novedad u oficina), `gestionar_seguimiento`.",
         "operationId": "whatsapp",
         "parameters": [
           {
@@ -9933,7 +9933,7 @@
           },
           "texto": {
             "type": "string",
-            "description": "Con las variables rellenas. Si dice `{datos}`, ahí van las líneas de los datos marcados; si no, van al\nfinal después de una línea en blanco.",
+            "description": "Con las variables rellenas. Si dice `{datos}`, ahí van las líneas de los datos marcados; si no, van al\nfinal después de una línea en blanco. NOT-11 · `{precio_2}`… son los precios por cantidad de hoy del\nproducto del pedido (en una plantilla de productos, de los suyos) y `{precios}`, todos en varias líneas.",
             "example": "Hola Laura, recibimos tu pedido:\n{datos}\n¿Lo confirmas?"
           }
         }
@@ -13806,7 +13806,7 @@
           },
           "grupo": {
             "type": "string",
-            "description": "`pedido`, `cliente`, `envio` o `tienda`.",
+            "description": "`pedido`, `cliente`, `envio`, `tienda` o `precios` (NOT-11: los precios por cantidad del producto).",
             "example": "cliente"
           },
           "solo_en": {

@@ -26,7 +26,8 @@ use crate::dominio::precio::AlertaDePrecio;
 use crate::dominio::recomendada::RecomendacionDelPedido;
 use crate::dominio::seguimiento::{EstadoDeSeguimiento, GestionDeSeguimiento, Proceso, Turno};
 use crate::dominio::whatsapp::{
-    ContextoDelMensaje, numero_con_prefijo, para_el_pedido, sugerida, unica, variables,
+    ContextoDelMensaje, lleva_precios, numero_con_prefijo, para_el_pedido, precios_del_pedido, sugerida,
+    unica, variables, variables_de,
 };
 use crate::dominio::{Color, EstadoDeGestion, Gestion, Pedido};
 
@@ -368,7 +369,8 @@ impl<C: Send> CasosDeUso<C> {
     /// NOT-02, NOT-03 y NOT-10 · Las plantillas rellenas con los datos del pedido, la que se abre sola y los
     /// datos que se pueden marcar. Las de confirmación piden `gestionar_pedidos`; las de una novedad o de oficina
     /// (GES-18, GES-19), `gestionar_seguimiento`. En oficina, `{oficina}` es la dirección de la oficina elegida (o
-    /// la primera de la ciudad, o la del pedido si ya dice que reclama en oficina).
+    /// la primera de la ciudad, o la del pedido si ya dice que reclama en oficina). NOT-11 · `{precio_2}`… y
+    /// `{precios}` son los precios por cantidad de hoy de sus productos (en una plantilla de productos, de los suyos).
     pub(crate) async fn whatsapp(
         &self,
         actor: &ActorDeEmpresa,
@@ -462,26 +464,44 @@ impl<C: Send> CasosDeUso<C> {
             .remove(&actor.usuario)
             .unwrap_or_default();
         let nombre_empresa = self.equipo.nombre_de_la_empresa(&mut c, empresa).await?;
+        // NOT-11 · Los precios por cantidad de hoy de sus productos, solo si alguna de sus plantillas los lleva.
+        let productos = el_pedido.productos_del_catalogo();
+        let con_precios = para_el_pedido(&plantillas, &productos)
+            .iter()
+            .any(|p| lleva_precios(&p.mensaje));
+        let precios = if con_precios && !productos.is_empty() {
+            let de_hoy: HashMap<i64, Vec<(u32, i64)>> = self
+                .otros
+                .productos(&mut c, empresa, &productos, momento.hoy)
+                .await?
+                .into_iter()
+                .map(|p| (p.id, p.precios))
+                .collect();
+            precios_del_pedido(&el_pedido, &de_hoy)
+        } else {
+            Vec::new()
+        };
         self.transacciones.confirmar(c).await?;
 
-        let productos = el_pedido.productos_del_catalogo();
-        let valores = variables(
-            &el_pedido,
-            &ContextoDelMensaje {
-                anticipo: monto,
-                hoy: momento.hoy,
-                quien_envia,
-                empresa: nombre_empresa,
-                transportadora,
-                oficina,
-            },
-        );
+        let del_mensaje = ContextoDelMensaje {
+            anticipo: monto,
+            hoy: momento.hoy,
+            quien_envia,
+            empresa: nombre_empresa,
+            transportadora,
+            oficina,
+            precios,
+        };
+        let valores = variables(&el_pedido, &del_mensaje);
         let mensajes = para_el_pedido(&plantillas, &productos)
             .into_iter()
             .map(|p| Mensaje {
                 plantilla: p.id,
                 nombre: p.nombre.clone(),
-                texto: notificaciones::api::rellenar(&p.mensaje, &valores),
+                texto: notificaciones::api::rellenar(
+                    &p.mensaje,
+                    &variables_de(p, &el_pedido, &del_mensaje, &valores),
+                ),
                 datos: p.datos.clone(),
                 de_producto: p.de_producto(),
             })

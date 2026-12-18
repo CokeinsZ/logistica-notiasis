@@ -11,7 +11,7 @@ use plataforma::base_datos::UnidadDeTrabajo;
 use serde::Serialize;
 
 pub use crate::dominio::plantilla::{
-    Contexto, DATOS, Grupo, VARIABLES, Variable, de_datos, linea_de_dato, rellenar,
+    CANTIDADES_CON_PRECIO, Contexto, DATOS, Grupo, VARIABLES, Variable, de_datos, linea_de_dato, rellenar,
 };
 pub use crate::infraestructura::postgres::{AvisosPg, EventosPg};
 

@@ -8,6 +8,9 @@
 //! GES-18 y GES-19 · Cada plantilla es de un proceso ([`Contexto`]): confirmar, una novedad o un pedido en oficina.
 //! Las de oficina también pueden ser del aviso 1 o el 2 (los recordatorios) y llevar `{oficina}`; las de novedades,
 //! `{novedad}`.
+//!
+//! NOT-11 · Los precios por cantidad (combos) del producto del pedido: `{precio_1}` a `{precio_20}`, cada uno
+//! donde se quiera, y `{precios}`, la lista de todos.
 
 use nucleo::ErrorDeCampo;
 use nucleo::texto::{obligatorio, parrafos};
@@ -56,6 +59,8 @@ pub enum Grupo {
     Cliente,
     Envio,
     Tienda,
+    /// NOT-11 · Los precios por cantidad del producto.
+    Precios,
 }
 
 impl Grupo {
@@ -65,6 +70,7 @@ impl Grupo {
             Self::Cliente => "cliente",
             Self::Envio => "envio",
             Self::Tienda => "tienda",
+            Self::Precios => "precios",
         }
     }
 }
@@ -115,10 +121,30 @@ const fn variable_de(contexto: Contexto, v: Variable) -> Variable {
     }
 }
 
+/// NOT-11 · El precio de una cantidad (de 2 a 20 unidades: las que admite `productos.precio`).
+macro_rules! precio_de {
+    ($cantidad:literal, $ejemplo:literal) => {
+        variable(
+            concat!("precio_", $cantidad),
+            concat!(
+                "Precio de ",
+                $cantidad,
+                " unidades (el combo) del producto del pedido"
+            ),
+            $ejemplo,
+            Grupo::Precios,
+            None,
+        )
+    };
+}
+
+/// Hasta cuántas unidades hay variable de precio (`{precio_20}`).
+pub const CANTIDADES_CON_PRECIO: u32 = 20;
+
 /// Las variables de los mensajes: las 11 del sistema anterior y las del pedido, el cliente, el envío y la tienda
-/// que se agregaron (con las de novedades y oficina). `gestion` las rellena con los datos del pedido. Este orden
-/// es el de las líneas de `{datos}`.
-pub const VARIABLES: [Variable; 21] = [
+/// que se agregaron (con las de novedades y oficina), y los precios por cantidad (NOT-11). `gestion` las rellena
+/// con los datos del pedido. Este orden es el de las líneas de `{datos}`.
+pub const VARIABLES: [Variable; 42] = [
     variable(
         "pedido",
         "Número del pedido en Dropi",
@@ -264,6 +290,42 @@ pub const VARIABLES: [Variable; 21] = [
         "Primer nombre de quien envía el mensaje",
         "Ana",
         Grupo::Tienda,
+        None,
+    ),
+    // NOT-11 · Los de hoy en el catálogo: con varios productos, los del primero del pedido que tiene precios.
+    variable(
+        "precio_1",
+        "Precio de 1 unidad del producto del pedido",
+        "$59.000",
+        Grupo::Precios,
+        None,
+    ),
+    precio_de!(2, "$99.000"),
+    precio_de!(3, "$129.000"),
+    precio_de!(4, "$159.000"),
+    precio_de!(5, "$189.000"),
+    precio_de!(6, "$219.000"),
+    precio_de!(7, "$249.000"),
+    precio_de!(8, "$279.000"),
+    precio_de!(9, "$309.000"),
+    precio_de!(10, "$339.000"),
+    precio_de!(11, "$369.000"),
+    precio_de!(12, "$399.000"),
+    precio_de!(13, "$429.000"),
+    precio_de!(14, "$459.000"),
+    precio_de!(15, "$489.000"),
+    precio_de!(16, "$519.000"),
+    precio_de!(17, "$549.000"),
+    precio_de!(18, "$579.000"),
+    precio_de!(19, "$609.000"),
+    precio_de!(20, "$639.000"),
+    // Varias líneas: no va en `{datos}`.
+    variable(
+        "precios",
+        "Todos los precios por cantidad del producto del pedido (de cada uno, si son varios), uno por línea y con lo \
+         que se ahorra",
+        "• 1 unidad: $59.000\n• 2 unidades: $99.000 (ahorras $19.000)\n• 3 unidades: $129.000 (ahorras $48.000)",
+        Grupo::Precios,
         None,
     ),
 ];
@@ -593,6 +655,28 @@ mod pruebas {
             assert!(VARIABLES.iter().any(|v| v.clave == clave), "{clave}");
         }
         assert_eq!(de_datos().count(), 17);
+        // Las de varias líneas (los precios, NOT-11) no van en `{datos}`: cada dato es una línea.
+        for v in VARIABLES.iter().filter(|v| v.ejemplo.contains('\n')) {
+            assert_eq!(v.etiqueta, None, "{}", v.clave);
+        }
+        // NOT-11 · Un precio por cada cantidad que admite el catálogo, y la lista.
+        let precios: Vec<&str> = VARIABLES
+            .iter()
+            .filter(|v| v.grupo == Grupo::Precios)
+            .map(|v| v.clave)
+            .collect();
+        let mut esperados: Vec<String> = (1..=CANTIDADES_CON_PRECIO)
+            .map(|n| format!("precio_{n}"))
+            .collect();
+        esperados.push("precios".into());
+        assert_eq!(precios, esperados);
+        assert_eq!(
+            VARIABLES
+                .iter()
+                .find(|v| v.clave == "precio_2")
+                .map(|v| v.descripcion),
+            Some("Precio de 2 unidades (el combo) del producto del pedido")
+        );
         let de_un_proceso: Vec<(&str, Option<Contexto>)> = VARIABLES
             .iter()
             .filter(|v| v.solo_en.is_some())
@@ -639,6 +723,19 @@ mod pruebas {
         assert_eq!(
             vista_previa("Te escribe {mi_nombre}:\n{datos}", &claves(&["valor", "pedido"])),
             "Te escribe Ana:\n*Pedido:* 81234567\n*Valor:* $99.000"
+        );
+        // NOT-11 · Cada precio por cantidad donde se escriba, o todos, uno por línea.
+        assert_eq!(
+            vista_previa(
+                "Lleva 1 por {precio_1} o 2 por solo {precio_2}. ¡3 por {precio_3}!",
+                &[]
+            ),
+            "Lleva 1 por $59.000 o 2 por solo $99.000. ¡3 por $129.000!"
+        );
+        assert_eq!(
+            vista_previa("Promociones de {producto}:\n{precios}\n¿Cuántas llevas?", &[]),
+            "Promociones de Crema facial:\n• 1 unidad: $59.000\n• 2 unidades: $99.000 (ahorras $19.000)\n\
+             • 3 unidades: $129.000 (ahorras $48.000)\n¿Cuántas llevas?"
         );
     }
 

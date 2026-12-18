@@ -22,7 +22,7 @@ pub(crate) struct VariableRespuesta {
     descripcion: &'static str,
     #[schema(example = "Laura")]
     ejemplo: &'static str,
-    /// `pedido`, `cliente`, `envio` o `tienda`.
+    /// `pedido`, `cliente`, `envio`, `tienda` o `precios` (NOT-11: los precios por cantidad del producto).
     #[schema(example = "cliente")]
     grupo: &'static str,
     /// El título con que va en `{datos}` («*Dirección:* …»). `null`: no se puede marcar para `{datos}`.

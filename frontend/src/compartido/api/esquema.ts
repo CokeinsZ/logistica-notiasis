@@ -1467,8 +1467,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Los mensajes de WhatsApp para el pedido (NOT-02, NOT-03, NOT-10): las plantillas activas rellenas con sus
-         *     datos, la que se abre sola y los datos que se pueden marcar. Pide `gestionar_pedidos`; con `proceso`
+         * Los mensajes de WhatsApp para el pedido (NOT-02, NOT-03, NOT-10, NOT-11): las plantillas activas rellenas con
+         *     sus datos (y los precios por cantidad de sus productos), la que se abre sola y los datos que se pueden marcar. Pide `gestionar_pedidos`; con `proceso`
          *     (novedad u oficina), `gestionar_seguimiento`.
          */
         get: operations["whatsapp"];
@@ -3597,7 +3597,8 @@ export interface components {
             plantilla_id: number;
             /**
              * @description Con las variables rellenas. Si dice `{datos}`, ahí van las líneas de los datos marcados; si no, van al
-             *     final después de una línea en blanco.
+             *     final después de una línea en blanco. NOT-11 · `{precio_2}`… son los precios por cantidad de hoy del
+             *     producto del pedido (en una plantilla de productos, de los suyos) y `{precios}`, todos en varias líneas.
              * @example Hola Laura, recibimos tu pedido:
              *     {datos}
              *     ¿Lo confirmas?
@@ -5071,7 +5072,7 @@ export interface components {
              */
             etiqueta?: string | null;
             /**
-             * @description `pedido`, `cliente`, `envio` o `tienda`.
+             * @description `pedido`, `cliente`, `envio`, `tienda` o `precios` (NOT-11: los precios por cantidad del producto).
              * @example cliente
              */
             grupo: string;

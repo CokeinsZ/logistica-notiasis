@@ -74,7 +74,13 @@ Quién puede qué:
    medio de pago de una lista; el comprobante debe ser un archivo de la misma empresa (si no, `422`).
 10. **WhatsApp** (NOT-02, NOT-03): primero las plantillas activas de alguno de los productos del pedido (los del
     catálogo que eligió la plantilla, desde el 13/12/2026) y luego las generales, rellenas con sus datos; `{anticipo}` es el del anticipo vigente o el de los ajustes. Viene
-    elegida la única que sirve para el aviso en que va el pedido (y si se pidió anticipo).
+    elegida la única que sirve para el aviso en que va el pedido (y si se pidió anticipo). NOT-11 (17/12/2026):
+    los precios por cantidad de hoy de los productos del catálogo del pedido (de `productos`, en el orden de sus
+    líneas). `{precio_1}` a `{precio_20}` son los del primero que tiene precios (vacío si no tiene esa cantidad:
+    así todos los de un mensaje son del mismo producto); `{precios}` los lista todos, uno por línea y con lo que se
+    ahorra frente al precio de una unidad (con varios productos, cada lista bajo el nombre que trae el pedido). En
+    una plantilla de productos, solo los de esos productos. Los precios se leen solo si alguna plantilla del pedido
+    escribe uno.
 11. La línea de tiempo va de lo más nuevo a lo más viejo e incluye la llegada del pedido.
 12. **Cartera** (fase 8): países enteros (también las cuentas que se conecten después) o cuentas sueltas por
     persona. Una cuenta la atienden quienes la tienen en su cartera; si nadie la tiene, quienes no tienen
@@ -151,7 +157,7 @@ Quién puede qué:
 
 ```bash
 cargo test -p gestion                       # dominio y casos de uso con dobles (sin base)
-cargo test -p app --test gestion            # con PostgreSQL: el recorrido, marca tardía, avisos, notas, vista
+cargo test -p app --test gestion            # con PostgreSQL: el recorrido, marca tardía, avisos, notas, vista, precios por cantidad
 cargo test -p app --test reparto            # con PostgreSQL: carteras por país, la toma a la vez, reparto, salida
 cargo test -p app --test motivos            # con PostgreSQL: motivos, cancelar con motivo, otra empresa, REP-07
 cargo test -p app --test marcas             # con PostgreSQL: marcas del cliente y alertas de Mi día y la ficha

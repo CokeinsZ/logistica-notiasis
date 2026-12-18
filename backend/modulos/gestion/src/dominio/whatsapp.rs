@@ -1,5 +1,9 @@
-//! WhatsApp de un pedido (NOT-02, NOT-03 y NOT-10): qué plantillas sirven para él, cuál se elige sola al guardar
-//! un aviso y con qué datos se rellenan. Las plantillas las guarda `notificaciones`; aquí llegan ya leídas.
+//! WhatsApp de un pedido (NOT-02, NOT-03, NOT-10 y NOT-11): qué plantillas sirven para él, cuál se elige sola al
+//! guardar un aviso y con qué datos se rellenan (también los precios por cantidad de sus productos). Las plantillas
+//! las guarda `notificaciones`; aquí llegan ya leídas.
+
+use std::borrow::Cow;
+use std::collections::HashMap;
 
 use jiff::civil::Date;
 
@@ -29,6 +33,41 @@ pub(crate) struct Transportadora {
     pub(crate) url_rastreo: Option<String>,
 }
 
+/// NOT-11 · `{precio_1}` a `{precio_20}`: las claves de `notificaciones::api::VARIABLES` (una por cada cantidad que
+/// admite el catálogo).
+const PRECIO_DE: [&str; 20] = [
+    "precio_1",
+    "precio_2",
+    "precio_3",
+    "precio_4",
+    "precio_5",
+    "precio_6",
+    "precio_7",
+    "precio_8",
+    "precio_9",
+    "precio_10",
+    "precio_11",
+    "precio_12",
+    "precio_13",
+    "precio_14",
+    "precio_15",
+    "precio_16",
+    "precio_17",
+    "precio_18",
+    "precio_19",
+    "precio_20",
+];
+
+/// NOT-11 · Los precios por cantidad (combos) de hoy de un producto del catálogo que va en el pedido.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PreciosDelProducto {
+    pub(crate) producto: i64,
+    /// Como lo nombra el pedido (su primera línea de ese producto), igual que en `{producto}`.
+    pub(crate) nombre: String,
+    /// (cantidad, precio en la unidad menor de la moneda del pedido), de menor a mayor cantidad.
+    pub(crate) precios: Vec<(u32, i64)>,
+}
+
 /// Lo que hace falta, además del pedido, para rellenar sus mensajes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ContextoDelMensaje {
@@ -43,6 +82,9 @@ pub(crate) struct ContextoDelMensaje {
     pub(crate) transportadora: Option<Transportadora>,
     /// GES-19 · La dirección de la oficina donde reclamarlo (`{oficina}`), en los mensajes de oficina.
     pub(crate) oficina: Option<String>,
+    /// NOT-11 · Los precios por cantidad de hoy de los productos del pedido que los tienen (para `{precio_2}`,
+    /// `{precios}`…), en el orden de sus líneas.
+    pub(crate) precios: Vec<PreciosDelProducto>,
 }
 
 impl Plantilla {
@@ -134,7 +176,7 @@ pub(crate) fn variables(pedido: &Pedido, contexto: &ContextoDelMensaje) -> Vec<(
         .filter(|t| !t.is_empty())
         .unwrap_or(&contexto.empresa)
         .to_owned();
-    vec![
+    let mut valores = vec![
         ("pedido", pedido.id_externo.to_string()),
         ("fecha", fecha(pedido.fecha_creacion, contexto.hoy)),
         ("producto", productos.join(", ")),
@@ -159,7 +201,139 @@ pub(crate) fn variables(pedido: &Pedido, contexto: &ContextoDelMensaje) -> Vec<(
         ("oficina", contexto.oficina.clone().unwrap_or_default()),
         ("tienda", tienda),
         ("mi_nombre", primer_nombre(&contexto.quien_envia)),
-    ]
+    ];
+    let todos: Vec<&PreciosDelProducto> = contexto.precios.iter().collect();
+    valores.extend(variables_de_precios(&todos, &pedido.moneda));
+    valores
+}
+
+/// Los datos del pedido para una de sus plantillas: los de [`variables`] (`valores`), salvo los precios en una
+/// plantilla de unos productos, que son solo de esos productos (NOT-11).
+pub(crate) fn variables_de<'a>(
+    plantilla: &Plantilla,
+    pedido: &Pedido,
+    contexto: &ContextoDelMensaje,
+    valores: &'a [(&'static str, String)],
+) -> Cow<'a, [(&'static str, String)]> {
+    if !plantilla.de_producto() || !lleva_precios(&plantilla.mensaje) {
+        return Cow::Borrowed(valores);
+    }
+    let suyos: Vec<&PreciosDelProducto> = contexto
+        .precios
+        .iter()
+        .filter(|p| plantilla.productos.contains(&p.producto))
+        .collect();
+    let precios = variables_de_precios(&suyos, &pedido.moneda);
+    Cow::Owned(
+        valores
+            .iter()
+            .map(|(clave, valor)| {
+                let valor = precios
+                    .iter()
+                    .find(|(de_precio, _)| de_precio == clave)
+                    .map_or_else(|| valor.clone(), |(_, precio)| precio.clone());
+                (*clave, valor)
+            })
+            .collect(),
+    )
+}
+
+/// NOT-11 · El mensaje escribe algún precio (`{precio_2}`, `{precios}`…): solo entonces se leen los del catálogo.
+pub(crate) fn lleva_precios(mensaje: &str) -> bool {
+    mensaje.contains("{precio")
+}
+
+/// NOT-11 · Las variables de los precios de unos productos: `{precio_1}` a `{precio_20}`, el de cada cantidad del
+/// primero que tiene precios (vacío si no tiene esa cantidad: así todos los de un mensaje son del mismo producto), y
+/// `{precios}`, la lista de todos ([`lista_de_precios`]).
+fn variables_de_precios(productos: &[&PreciosDelProducto], moneda: &str) -> Vec<(&'static str, String)> {
+    let primero = productos.iter().find(|p| !p.precios.is_empty());
+    let mut valores: Vec<(&'static str, String)> = PRECIO_DE
+        .iter()
+        .zip(1_u32..)
+        .map(|(clave, cantidad)| {
+            let precio = primero
+                .and_then(|p| p.precios.iter().find(|(n, _)| *n == cantidad))
+                .map(|(_, precio)| dinero(*precio, moneda))
+                .unwrap_or_default();
+            (*clave, precio)
+        })
+        .collect();
+    valores.push(("precios", lista_de_precios(productos.iter().copied(), moneda)));
+    valores
+}
+
+/// NOT-11 · Los productos del catálogo del pedido con sus precios por cantidad (`precios`: los de hoy de cada
+/// producto), en el orden de sus líneas y sin repetir. Los que no tienen precios no van.
+pub(crate) fn precios_del_pedido(
+    pedido: &Pedido,
+    precios: &HashMap<i64, Vec<(u32, i64)>>,
+) -> Vec<PreciosDelProducto> {
+    let mut lista: Vec<PreciosDelProducto> = Vec::new();
+    for linea in &pedido.lineas {
+        let Some(producto) = linea.producto else {
+            continue;
+        };
+        if lista.iter().any(|p| p.producto == producto) {
+            continue;
+        }
+        if let Some(suyos) = precios.get(&producto).filter(|p| !p.is_empty()) {
+            lista.push(PreciosDelProducto {
+                producto,
+                nombre: linea.nombre.trim().to_owned(),
+                precios: suyos.clone(),
+            });
+        }
+    }
+    lista
+}
+
+/// NOT-11 · `{precios}`: los precios por cantidad de unos productos, uno por línea, con lo que se ahorra frente a
+/// comprar cada unidad por separado («• 2 unidades: $99.000 (ahorras $19.000)»: solo si el producto tiene precio
+/// de una unidad y el combo sale más barato). Con varios productos, la lista de cada uno va bajo su nombre en
+/// negrilla, separada de la otra por una línea en blanco. Sin precios, vacío.
+pub(crate) fn lista_de_precios<'a>(
+    productos: impl IntoIterator<Item = &'a PreciosDelProducto>,
+    moneda: &str,
+) -> String {
+    let productos: Vec<&PreciosDelProducto> =
+        productos.into_iter().filter(|p| !p.precios.is_empty()).collect();
+    let con_nombre = productos.len() > 1;
+    productos
+        .iter()
+        .map(|p| {
+            let de_una = p
+                .precios
+                .iter()
+                .find(|(cantidad, _)| *cantidad == 1)
+                .map(|(_, precio)| *precio);
+            let mut lineas: Vec<String> = Vec::with_capacity(p.precios.len() + 1);
+            if con_nombre && !p.nombre.is_empty() {
+                lineas.push(format!("*{}*", p.nombre));
+            }
+            for &(cantidad, precio) in &p.precios {
+                let unidades = if cantidad == 1 {
+                    "1 unidad".to_owned()
+                } else {
+                    format!("{cantidad} unidades")
+                };
+                let ahorro = de_una.map_or(0, |una| {
+                    una.saturating_mul(i64::from(cantidad)).saturating_sub(precio)
+                });
+                lineas.push(if ahorro > 0 {
+                    format!(
+                        "• {unidades}: {} (ahorras {})",
+                        dinero(precio, moneda),
+                        dinero(ahorro, moneda)
+                    )
+                } else {
+                    format!("• {unidades}: {}", dinero(precio, moneda))
+                });
+            }
+            lineas.join("\n")
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 /// Una palabra con la inicial en mayúscula y lo demás en minúscula: «GÓMEZ» → «Gómez».
@@ -297,6 +471,7 @@ mod pruebas {
             empresa: "Tienda de Ana".into(),
             transportadora: None,
             oficina: None,
+            precios: Vec::new(),
         }
     }
 
@@ -426,6 +601,8 @@ mod pruebas {
         // Sin tienda en el pedido, la de la empresa.
         assert_eq!(v["tienda"], "Tienda de Ana");
         assert_eq!(v["mi_nombre"], "Ana");
+        assert_eq!(v["precios"], "", "sin precios en el catálogo");
+        assert_eq!(v["precio_1"], "");
         // Cada clave es de las variables de las plantillas y están todas.
         let claves: Vec<&str> = notificaciones::api::VARIABLES.iter().map(|v| v.clave).collect();
         let mut rellenas: Vec<&str> = v.keys().copied().collect();
@@ -433,6 +610,174 @@ mod pruebas {
         let mut esperadas = claves.clone();
         esperadas.sort_unstable();
         assert_eq!(rellenas, esperadas);
+    }
+
+    /// Los precios de hoy de la crema (5) y el sérum (7).
+    fn precios_de_crema_y_serum() -> HashMap<i64, Vec<(u32, i64)>> {
+        HashMap::from([
+            (5, vec![(1, 59_000), (2, 99_000), (3, 129_000)]),
+            (7, vec![(1, 45_000), (2, 90_000)]),
+        ])
+    }
+
+    fn linea(producto: Option<i64>, nombre: &str) -> crate::dominio::Linea {
+        crate::dominio::Linea {
+            producto,
+            nombre: nombre.into(),
+            cantidad: 1,
+        }
+    }
+
+    #[test]
+    fn los_precios_por_cantidad_van_uno_por_linea_con_lo_que_se_ahorra() {
+        let crema = PreciosDelProducto {
+            producto: 5,
+            nombre: "Crema facial".into(),
+            precios: vec![(1, 59_000), (2, 99_000), (3, 129_000)],
+        };
+        assert_eq!(
+            lista_de_precios([&crema], "COP"),
+            "• 1 unidad: $59.000\n• 2 unidades: $99.000 (ahorras $19.000)\n• 3 unidades: $129.000 (ahorras $48.000)"
+        );
+        // Sin precio de una unidad no hay con qué comparar, y un combo que no sale más barato no dice que se ahorra.
+        let sin_una = PreciosDelProducto {
+            precios: vec![(2, 99_000), (3, 150_000)],
+            ..crema.clone()
+        };
+        assert_eq!(
+            lista_de_precios([&sin_una], "COP"),
+            "• 2 unidades: $99.000\n• 3 unidades: $150.000"
+        );
+        let serum = PreciosDelProducto {
+            producto: 7,
+            nombre: "Sérum".into(),
+            precios: vec![(1, 45_000), (2, 90_000)],
+        };
+        assert_eq!(
+            lista_de_precios([&serum], "COP"),
+            "• 1 unidad: $45.000\n• 2 unidades: $90.000"
+        );
+        // Con varios productos, cada lista bajo su nombre.
+        assert_eq!(
+            lista_de_precios([&crema, &serum], "COP"),
+            "*Crema facial*\n• 1 unidad: $59.000\n• 2 unidades: $99.000 (ahorras $19.000)\n\
+             • 3 unidades: $129.000 (ahorras $48.000)\n\n*Sérum*\n• 1 unidad: $45.000\n• 2 unidades: $90.000"
+        );
+        // En quetzales, con centavos.
+        let en_guatemala = PreciosDelProducto {
+            precios: vec![(1, 22_950), (2, 39_900)],
+            ..crema.clone()
+        };
+        assert_eq!(
+            lista_de_precios([&en_guatemala], "GTQ"),
+            "• 1 unidad: Q229.50\n• 2 unidades: Q399.00 (ahorras Q60.00)"
+        );
+        // Sin precios no queda nada, ni el nombre del producto.
+        let sin_precios = PreciosDelProducto {
+            precios: Vec::new(),
+            ..serum
+        };
+        assert_eq!(lista_de_precios([&sin_precios], "COP"), "");
+        assert_eq!(
+            lista_de_precios([&crema, &sin_precios], "COP"),
+            lista_de_precios([&crema], "COP")
+        );
+        assert_eq!(lista_de_precios(std::iter::empty(), "COP"), "");
+    }
+
+    #[test]
+    fn los_precios_del_pedido_van_en_el_orden_de_sus_lineas_y_sin_repetir() {
+        let mut p = pedido(1, date(2026, 12, 4));
+        p.lineas = vec![
+            linea(Some(7), " Sérum "),
+            linea(None, "Gorra"),
+            linea(Some(5), "Crema facial"),
+            linea(Some(7), "Sérum grande"),
+            linea(Some(9), "Sin precios"),
+        ];
+        let lista = precios_del_pedido(&p, &precios_de_crema_y_serum());
+        let productos: Vec<(i64, &str)> = lista.iter().map(|x| (x.producto, x.nombre.as_str())).collect();
+        assert_eq!(productos, [(7, "Sérum"), (5, "Crema facial")]);
+        assert_eq!(lista[1].precios, [(1, 59_000), (2, 99_000), (3, 129_000)]);
+    }
+
+    /// El valor de una variable.
+    fn valor<'a>(valores: &'a [(&str, String)], clave: &str) -> &'a str {
+        valores
+            .iter()
+            .find(|(k, _)| *k == clave)
+            .map(|(_, v)| v.as_str())
+            .unwrap()
+    }
+
+    #[test]
+    fn cada_precio_por_cantidad_es_del_primer_producto_con_precios() {
+        // El sérum va primero en el pedido: los precios sueltos son los suyos (todos del mismo producto).
+        let mut p = pedido(1, date(2026, 12, 4));
+        p.lineas = vec![
+            linea(None, "Gorra"),
+            linea(Some(7), "Sérum"),
+            linea(Some(5), "Crema facial"),
+        ];
+        let mut c = contexto();
+        c.precios = precios_del_pedido(&p, &precios_de_crema_y_serum());
+        let valores = variables(&p, &c);
+        assert_eq!(valor(&valores, "precio_1"), "$45.000");
+        assert_eq!(valor(&valores, "precio_2"), "$90.000");
+        assert_eq!(valor(&valores, "precio_3"), "", "el sérum no tiene precio de 3");
+        assert_eq!(valor(&valores, "precio_20"), "");
+        // Sin precios, todos vacíos.
+        let v = variables(&p, &contexto());
+        assert!(PRECIO_DE.iter().all(|clave| valor(&v, clave).is_empty()));
+        // En quetzales.
+        let mut en_guatemala = p.clone();
+        en_guatemala.moneda = "GTQ".into();
+        assert_eq!(valor(&variables(&en_guatemala, &c), "precio_2"), "Q900.00");
+    }
+
+    #[test]
+    fn en_una_plantilla_de_productos_los_precios_son_solo_los_suyos() {
+        let mut p = pedido(1, date(2026, 12, 4));
+        p.lineas.push(linea(Some(7), "Sérum"));
+        let mut c = contexto();
+        c.precios = precios_del_pedido(&p, &precios_de_crema_y_serum());
+        let valores = variables(&p, &c);
+        // La general lleva los de los dos productos, cada uno con su nombre, y los sueltos de la crema (la primera).
+        let mut general = plantilla(1, None, None, &[]);
+        general.mensaje = "Promociones:\n{precios}".into();
+        assert!(matches!(
+            variables_de(&general, &p, &c, &valores),
+            Cow::Borrowed(_)
+        ));
+        assert!(valor(&valores, "precios").starts_with("*Crema facial*\n• 1 unidad: $59.000\n"));
+        assert!(
+            valor(&valores, "precios").ends_with("\n\n*Sérum*\n• 1 unidad: $45.000\n• 2 unidades: $90.000")
+        );
+        assert_eq!(valor(&valores, "precio_3"), "$129.000");
+        // La del sérum (y de otro producto que el pedido no lleva): sus precios sueltos y su lista, sin nombre.
+        let mut de_serum = plantilla(2, None, None, &[7, 8]);
+        de_serum.mensaje = "1 por {precio_1}, 2 por {precio_2}".into();
+        let suyos = variables_de(&de_serum, &p, &c, &valores);
+        assert_eq!(valor(&suyos, "precio_1"), "$45.000");
+        assert_eq!(valor(&suyos, "precio_2"), "$90.000");
+        assert_eq!(valor(&suyos, "precio_3"), "");
+        assert_eq!(
+            valor(&suyos, "precios"),
+            "• 1 unidad: $45.000\n• 2 unidades: $90.000"
+        );
+        // Las demás variables no cambian; y si no escribe precios, se usan los mismos valores.
+        let sin_precios = |v: &[(&'static str, String)]| -> Vec<(&'static str, String)> {
+            v.iter()
+                .filter(|(clave, _)| !clave.starts_with("precio"))
+                .cloned()
+                .collect()
+        };
+        assert_eq!(sin_precios(&suyos), sin_precios(&valores));
+        let no_los_escribe = plantilla(3, None, None, &[7]);
+        assert!(matches!(
+            variables_de(&no_los_escribe, &p, &c, &valores),
+            Cow::Borrowed(_)
+        ));
     }
 
     #[test]

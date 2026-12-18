@@ -317,7 +317,8 @@ pub(crate) struct MensajeRespuesta {
     plantilla_id: i64,
     nombre: String,
     /// Con las variables rellenas. Si dice `{datos}`, ahí van las líneas de los datos marcados; si no, van al
-    /// final después de una línea en blanco.
+    /// final después de una línea en blanco. NOT-11 · `{precio_2}`… son los precios por cantidad de hoy del
+    /// producto del pedido (en una plantilla de productos, de los suyos) y `{precios}`, todos en varias líneas.
     #[schema(example = "Hola Laura, recibimos tu pedido:\n{datos}\n¿Lo confirmas?")]
     texto: String,
     /// NOT-10 · Las claves de los datos que salen marcados (de `datos` en la respuesta).
@@ -364,8 +365,8 @@ pub(crate) struct WhatsAppRespuesta {
     oficina: Option<i64>,
 }
 
-/// Los mensajes de WhatsApp para el pedido (NOT-02, NOT-03, NOT-10): las plantillas activas rellenas con sus
-/// datos, la que se abre sola y los datos que se pueden marcar. Pide `gestionar_pedidos`; con `proceso`
+/// Los mensajes de WhatsApp para el pedido (NOT-02, NOT-03, NOT-10, NOT-11): las plantillas activas rellenas con
+/// sus datos (y los precios por cantidad de sus productos), la que se abre sola y los datos que se pueden marcar. Pide `gestionar_pedidos`; con `proceso`
 /// (novedad u oficina), `gestionar_seguimiento`.
 #[utoipa::path(get, path = "/pedidos/{id}/whatsapp", tag = "gestion", params(("id" = i64, Path), ConsultaWhatsApp),
     responses((status = 200, description = "Correcto", body = WhatsAppRespuesta),

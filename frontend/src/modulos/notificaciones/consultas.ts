@@ -50,13 +50,43 @@ export const borrarPlantilla = async (id: number) => {
   datos(await api.DELETE('/api/v1/plantillas/{id}', { params: { path: { id } } }));
 };
 
+/** NOT-11 · El grupo de los precios por cantidad (combos) del producto: `{precio_1}` a `{precio_20}` y `{precios}`,
+ * la lista de todos. */
+export const GRUPO_PRECIOS = 'precios';
+
 /** Los grupos de las variables, en el orden en que se muestran. */
 export const GRUPOS: { clave: string; nombre: string }[] = [
   { clave: 'pedido', nombre: 'Pedido' },
   { clave: 'cliente', nombre: 'Cliente' },
   { clave: 'envio', nombre: 'Envío' },
   { clave: 'tienda', nombre: 'Tienda' },
+  { clave: GRUPO_PRECIOS, nombre: 'Precios por cantidad' },
 ];
+
+/** NOT-11 · La cantidad de `{precio_N}`; `null` si la variable no es el precio de una cantidad. */
+export function cantidadDelPrecio(clave: string): number | null {
+  const n = /^precio_(\d+)$/.exec(clave);
+  return n ? Number(n[1]) : null;
+}
+
+/** NOT-11 · El mensaje escribe algún precio (`{precio_2}`, `{precios}`…). */
+export const llevaPrecios = (mensaje: string) => mensaje.includes('{precio');
+
+/** NOT-11 · Las cantidades que tienen precio hoy en los productos elegidos o, si no se eligió ninguno, en los activos del
+ * catálogo; de menor a mayor. */
+export function cantidadesConPrecio(
+  catalogo: { id: number; activo: boolean; precios: { cantidad: number }[] }[],
+  elegidos: number[],
+): number[] {
+  const productos = elegidos.length > 0 ? catalogo.filter((p) => elegidos.includes(p.id)) : catalogo.filter((p) => p.activo);
+  return [...new Set(productos.flatMap((p) => p.precios.map((x) => x.cantidad)))].sort((a, b) => a - b);
+}
+
+/** NOT-11 · Los `{precio_N}` escritos de una cantidad que esos productos no tienen (en el mensaje quedan vacíos). */
+export function preciosSinCantidad(mensaje: string, cantidades: number[]): string[] {
+  const escritos = [...mensaje.matchAll(/\{(precio_\d+)\}/g)].map((m) => m[1]);
+  return [...new Set(escritos)].filter((clave) => !cantidades.includes(cantidadDelPrecio(clave) ?? 0));
+}
 
 /** La vista previa mientras se escribe: cada `{variable}` conocida por su ejemplo y `{datos}` por los ejemplos de
  * los datos marcados (como el servidor). */
