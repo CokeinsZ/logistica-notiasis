@@ -137,6 +137,30 @@ pub async fn retirar_ausentes(
     registro::retirar_ausentes(c, empresa, fuente, dia, presentes).await
 }
 
+/// Los pedidos guardados (sin retirar) de la fuente, creados entre dos días (incluidos), que el origen no trajo
+/// (`presentes`); con `estado`, solo los que tienen ese estado del origen. En orden de número.
+pub async fn ausentes(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    fuente: i64,
+    (desde, hasta): (Date, Date),
+    estado: Option<&str>,
+    presentes: &[i64],
+) -> Result<Vec<i64>, ErrorPersistencia> {
+    registro::ausentes(c, empresa, fuente, (desde, hasta), estado, presentes).await
+}
+
+/// PED-06 · Retira los pedidos que el origen, preguntado uno por uno, dijo que ya no tiene (sin la regla del
+/// 70 %: no se deduce de una lista). Devuelve cuántos retiró. Si alguno vuelve a llegar, deja de estar retirado.
+pub async fn retirar(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    fuente: i64,
+    ids_externos: &[i64],
+) -> Result<u32, ErrorPersistencia> {
+    registro::retirar(c, empresa, fuente, ids_externos).await
+}
+
 /// Cuántos pedidos (sin retirar) hay guardados por día de creación, entre dos días (incluidos). Para la
 /// conciliación con el origen (DRO-08).
 pub async fn guardados_por_dia(

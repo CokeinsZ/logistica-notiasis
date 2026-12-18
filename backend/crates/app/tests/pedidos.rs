@@ -517,6 +517,66 @@ async fn se_retiran_los_que_desaparecen_del_origen_si_llego_al_menos_el_70_por_c
     e.terminar().await;
 }
 
+#[tokio::test]
+async fn los_ausentes_se_consultan_por_estado_y_se_retiran_uno_por_uno() {
+    let e = Entorno::nuevo().await;
+    let a = e.empresa_con_propietario("Tienda A", "ana").await;
+    let empresa = a.empresa.unwrap();
+    let fuente = e.fuente(empresa, "Cuenta principal").await;
+    let otra_cuenta = e.fuente(empresa, "Cuenta secundaria").await;
+    let dia = date(2026, 12, 1);
+    let mut pedidos: Vec<PedidoRecibido> = (5001..=5004).map(pedido_recibido).collect();
+    pedidos[3].estado = "PENDIENTE".into();
+    e.registrar(&fuente, &pedidos).await;
+    e.registrar(&otra_cuenta, &[pedido_recibido(5002)]).await;
+    let ausentes = |estado: Option<&'static str>, presentes: &'static [i64]| {
+        let e = &e;
+        let fuente = &fuente;
+        async move {
+            let mut c = e.como_sistema(empresa).await;
+            let ids =
+                pedidos::api::ausentes(&mut c, fuente.empresa, fuente.id, (dia, dia), estado, presentes)
+                    .await
+                    .unwrap();
+            c.confirmar().await.unwrap();
+            ids
+        }
+    };
+
+    // De los guardados del día, los que no están en la lista; con estado, solo los de ese estado.
+    assert_eq!(ausentes(None, &[5001]).await, [5002, 5003, 5004]);
+    assert_eq!(
+        ausentes(Some("pendiente confirmacion"), &[5001]).await,
+        [5002, 5003],
+        "el estado se compara normalizado"
+    );
+
+    // Retirar uno por uno: solo los de esa cuenta y sin la regla del 70 %; los ya retirados no cuentan.
+    let mut c = e.como_sistema(empresa).await;
+    let empresa_id = IdEmpresa::nuevo(empresa);
+    assert_eq!(
+        pedidos::api::retirar(&mut c, empresa_id, fuente.id, &[5002, 9999])
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        pedidos::api::retirar(&mut c, empresa_id, fuente.id, &[5002])
+            .await
+            .unwrap(),
+        0
+    );
+    c.confirmar().await.unwrap();
+    assert!(guardado(&e, &fuente, 5002).await.retirado);
+    assert!(!guardado(&e, &otra_cuenta, 5002).await.retirado);
+    assert_eq!(
+        ausentes(None, &[5001]).await,
+        [5003, 5004],
+        "un retirado ya no falta"
+    );
+    e.terminar().await;
+}
+
 // ---------------------------------------------------------------------------------------------------
 // Búsqueda y ficha (PED-07)
 // ---------------------------------------------------------------------------------------------------

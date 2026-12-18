@@ -6,9 +6,23 @@
 //! - fallida: una falla más; a la quinta seguida, pausa de 15 minutos y aviso a los administradores (DRO-11);
 //! - `401`: el token quedó rechazado y la cuenta no sincroniza hasta que le pongan otro (aviso incluido).
 //!
-//! Un pedido solo se retira cuando se recorrió completo su día de creación (nuevos, conciliación e
-//! historial), y con la regla del 70 % de `pedidos`. La vuelta tiene un presupuesto: al agotarlo no empieza
-//! otro recorrido y lo que falta queda para la siguiente.
+//! Un pedido se retira por dos caminos:
+//!
+//! - **Por lista**: al recorrer completo su día de creación (nuevos, conciliación e historial), con la regla del
+//!   70 % de `pedidos`.
+//! - **Uno por uno**: si `GET /myorders/{id}` responde que no existe. Se le pregunta así a Dropi por dos clases
+//!   de pedidos:
+//!   - los ausentes de un día que la regla del 70 % no deja retirar;
+//!   - los que guardamos como pendientes y ya no salen en la lista de pendientes.
+//!
+//!   Dropi borra pedidos de días pasados: al cambiarle la transportadora a un pedido crea otro (otro número, la
+//!   misma fecha de creación) y borra el viejo. Si se cambian muchos de un día, la regla del 70 % no deja
+//!   retirar los viejos. Y el día de hoy es el único que se recorre a cada rato.
+//!
+//! Esas preguntas van a la lista de pedidos por traer (`dropi.refresco`, sin autor). Cada vuelta atiende hasta
+//! [`REFRESCOS_POR_VUELTA`], primero los que pidió una persona.
+//!
+//! La vuelta tiene un presupuesto: al agotarlo no empieza otro recorrido y lo que falta queda para la siguiente.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -36,6 +50,9 @@ use crate::dominio::recorrido::{ErrorDeRecorrido, Recorrido};
 
 /// El estado de los pedidos que trae la estrategia de pendientes.
 const PENDIENTE_CONFIRMACION: &str = "PENDIENTE CONFIRMACION";
+/// Los pedidos que una vuelta trae uno por uno, como mucho: cada uno es una petición, y lo demás de la vuelta
+/// (pendientes, nuevos, cambios) también tiene que caber en el límite de la cuenta.
+pub(crate) const REFRESCOS_POR_VUELTA: i64 = 20;
 /// Dónde ve el administrador sus cuentas de Dropi y el mapeo de estados (rutas del frontend).
 const ENLACE_CUENTAS: &str = "/app/dropi";
 const ENLACE_ESTADOS: &str = "/app/estados";
@@ -177,6 +194,7 @@ impl Sincronizador {
             cortada: false,
             conteos: Conteos::default(),
             estados_nuevos: Vec::new(),
+            dejaron_pendiente: None,
         };
         let resultado = vuelta.correr(&tareas).await;
         let mut conteos = vuelta.conteos;
@@ -358,10 +376,23 @@ fn evento(empresa: IdEmpresa) -> Evento {
 /// Lo que trajo un recorrido de un filtro.
 #[derive(Debug, Default)]
 struct Traido {
-    /// Todos los pedidos distintos que trajo Dropi.
-    vistos: usize,
+    /// Los números de todos los pedidos distintos que trajo Dropi.
+    vistos: Vec<i64>,
     registro: Registro,
     retirados: u32,
+}
+
+/// Los pedidos que guardamos como pendientes y que no salieron en la lista de pendientes de Dropi: o cambiaron
+/// de estado (los traerán los cambios) o se borraron. Al terminar la vuelta se pregunta uno por uno por los que
+/// sigan pendientes.
+#[derive(Debug)]
+struct DejaronPendiente {
+    /// Los días de la lista de pendientes.
+    dias: (Date, Date),
+    /// Los que trajo la lista.
+    vistos: Vec<i64>,
+    /// Los guardados como pendientes que no estaban en ella.
+    ausentes: Vec<i64>,
 }
 
 /// Una vuelta en curso.
@@ -381,6 +412,7 @@ struct Vuelta<'a> {
     cortada: bool,
     conteos: Conteos,
     estados_nuevos: Vec<String>,
+    dejaron_pendiente: Option<DejaronPendiente>,
 }
 
 impl Vuelta<'_> {
@@ -416,7 +448,16 @@ impl Vuelta<'_> {
                         fecha_de: FechaDe::Creacion,
                         estado: Some(PENDIENTE_CONFIRMACION),
                     };
-                    self.recorrer(&filtro, None).await?;
+                    let vistos = self.recorrer(&filtro, None).await?.vistos;
+                    // Antes de los nuevos: un pedido que llegue después en esta vuelta no está aquí.
+                    let ausentes = self
+                        .ausentes((desde, hasta), Some(PENDIENTE_CONFIRMACION), &vistos)
+                        .await?;
+                    self.dejaron_pendiente = Some(DejaronPendiente {
+                        dias: (desde, hasta),
+                        vistos,
+                        ausentes,
+                    });
                     self.anotar(Estrategia::Pendientes).await?;
                 }
                 Estrategia::Nuevos => {
@@ -435,7 +476,58 @@ impl Vuelta<'_> {
                 Estrategia::Historial => self.historial().await?,
             }
         }
+        self.verificar_los_que_dejaron_pendiente().await?;
         Ok(())
+    }
+
+    /// Los que dejaron la lista de pendientes y siguen pendientes aquí, después de los cambios de esta vuelta:
+    /// se le pregunta a Dropi por cada uno en la siguiente.
+    async fn verificar_los_que_dejaron_pendiente(&mut self) -> Result<(), ErrorPersistencia> {
+        let Some(p) = self.dejaron_pendiente.take() else {
+            return Ok(());
+        };
+        if p.ausentes.is_empty() {
+            return Ok(());
+        }
+        let siguen = self
+            .ausentes(p.dias, Some(PENDIENTE_CONFIRMACION), &p.vistos)
+            .await?;
+        let por_verificar: Vec<i64> = siguen
+            .into_iter()
+            .filter(|id| p.ausentes.binary_search(id).is_ok())
+            .collect();
+        if !por_verificar.is_empty() {
+            tracing::info!(
+                cuenta = self.cuenta(),
+                pedidos = por_verificar.len(),
+                "pendientes que Dropi ya no trae como pendientes: se preguntan uno por uno"
+            );
+        }
+        self.verificar(&por_verificar).await
+    }
+
+    /// Los pedidos guardados de la cuenta, creados en esos días, que Dropi no trajo (ver `pedidos::api::ausentes`).
+    async fn ausentes(
+        &self,
+        dias: (Date, Date),
+        estado: Option<&str>,
+        vistos: &[i64],
+    ) -> Result<Vec<i64>, ErrorPersistencia> {
+        let mut c = self.sinc.sistema(self.empresa()).await?;
+        let ausentes =
+            pedidos::api::ausentes(&mut c, self.empresa(), self.fuente.id, dias, estado, vistos).await?;
+        c.confirmar().await.map_err(a_error_persistencia)?;
+        Ok(ausentes)
+    }
+
+    /// Deja los pedidos para preguntarlos a Dropi uno por uno en las siguientes vueltas.
+    async fn verificar(&self, ids: &[i64]) -> Result<(), ErrorPersistencia> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let mut c = self.sinc.sistema(self.empresa()).await?;
+        postgres::verificar(&mut c, self.empresa(), self.cuenta(), ids).await?;
+        c.confirmar().await.map_err(a_error_persistencia)
     }
 
     async fn anotar(&self, estrategia: Estrategia) -> Result<(), ErrorPersistencia> {
@@ -490,7 +582,8 @@ impl Vuelta<'_> {
     }
 
     /// Recorre un filtro entero y registra cada página. Con `retirar`, al terminar retira los pedidos de ese
-    /// día de creación que Dropi ya no trae.
+    /// día de creación que Dropi ya no trae; los que la regla del 70 % no deja retirar se preguntan uno por uno
+    /// (salvo que el día llegue vacío: eso nunca toca nada).
     async fn recorrer(&mut self, filtro: &Filtro, retirar: Option<Date>) -> Result<Traido, Corte> {
         let mut recorrido = Recorrido::default();
         let mut traido = Traido::default();
@@ -512,41 +605,55 @@ impl Vuelta<'_> {
             traido.registro.actualizados += registro.actualizados;
             traido.registro.cambios_de_grupo += registro.cambios_de_grupo;
         }
-        traido.vistos = recorrido.vistos().len();
+        traido.vistos = recorrido.vistos().to_vec();
         if let Some(dia) = retirar {
             let mut c = self.sinc.sistema(self.empresa()).await?;
-            let retiro = pedidos::api::retirar_ausentes(
-                &mut c,
-                self.empresa(),
-                self.fuente.id,
-                dia,
-                recorrido.vistos(),
-            )
-            .await?;
+            let retiro =
+                pedidos::api::retirar_ausentes(&mut c, self.empresa(), self.fuente.id, dia, &traido.vistos)
+                    .await?;
             c.confirmar().await.map_err(a_error_persistencia)?;
             self.conteos.pedidos_retirados += retiro.retirados;
             traido.retirados = retiro.retirados;
+            if retiro.retirados == 0 && !traido.vistos.is_empty() {
+                let quedan = self.ausentes((dia, dia), None, &traido.vistos).await?;
+                if !quedan.is_empty() {
+                    tracing::info!(
+                        cuenta = self.cuenta(),
+                        %dia,
+                        guardados = retiro.guardados,
+                        en_dropi = traido.vistos.len(),
+                        pedidos = quedan.len(),
+                        "la regla del 70 % no deja retirar los ausentes del día: se preguntan uno por uno"
+                    );
+                    self.verificar(&quedan).await?;
+                }
+            }
         }
         Ok(traido)
     }
 
-    /// DRO-07 · Los pedidos que alguien pidió traer, uno por uno con su historial.
+    /// DRO-07 · Los pedidos por traer uno por uno con su historial (hasta [`REFRESCOS_POR_VUELTA`]): los que
+    /// alguien pidió y los que el sistema dejó para verificar. El que Dropi dice que no existe se retira.
     async fn refrescos(&mut self) -> Result<(), Corte> {
         let mut c = self.sinc.sistema(self.empresa()).await?;
-        let ids = postgres::refrescos(&mut c, self.cuenta()).await?;
+        let ids = postgres::refrescos(&mut c, self.cuenta(), REFRESCOS_POR_VUELTA).await?;
         c.confirmar().await.map_err(a_error_persistencia)?;
         for id in ids {
+            let mut borrado = false;
             match self.conexion.pedido(id).await {
                 Ok(Some(pedido)) => {
                     self.conteos.pedidos_recibidos += 1;
                     let pedidos = self.traducir(std::slice::from_ref(&pedido), &[0]);
                     self.registrar(&pedidos).await?;
                 }
-                Ok(None) => tracing::info!(
-                    cuenta = self.cuenta(),
-                    pedido = id,
-                    "Dropi no encontró el pedido pedido"
-                ),
+                Ok(None) => {
+                    tracing::info!(
+                        cuenta = self.cuenta(),
+                        pedido = id,
+                        "Dropi no tiene el pedido: se retira"
+                    );
+                    borrado = true;
+                }
                 // Una respuesta rara de un pedido no detiene a los demás.
                 Err(ErrorDropi::Respuesta { estado, mensaje }) => {
                     tracing::warn!(cuenta = self.cuenta(), pedido = id, estado, mensaje = %mensaje, "Dropi no devolvió el pedido");
@@ -555,6 +662,10 @@ impl Vuelta<'_> {
                 Err(e) => return Err(e.into()),
             }
             let mut c = self.sinc.sistema(self.empresa()).await?;
+            if borrado {
+                self.conteos.pedidos_retirados +=
+                    pedidos::api::retirar(&mut c, self.empresa(), self.fuente.id, &[id]).await?;
+            }
             postgres::quitar_refresco(&mut c, self.cuenta(), id).await?;
             c.confirmar().await.map_err(a_error_persistencia)?;
         }
@@ -588,7 +699,7 @@ impl Vuelta<'_> {
             let conciliacion = Conciliacion {
                 cuenta: self.cuenta(),
                 dia,
-                en_dropi: u32::try_from(traido.vistos).unwrap_or(u32::MAX),
+                en_dropi: u32::try_from(traido.vistos.len()).unwrap_or(u32::MAX),
                 guardados,
                 nuevos: traido.registro.nuevos,
                 actualizados: traido.registro.actualizados,

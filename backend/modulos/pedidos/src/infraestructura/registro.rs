@@ -515,6 +515,59 @@ pub(crate) async fn retirar_ausentes(
     })
 }
 
+pub(crate) async fn ausentes(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    fuente: i64,
+    (desde, hasta): (Date, Date),
+    estado: Option<&str>,
+    presentes: &[i64],
+) -> Result<Vec<i64>, ErrorPersistencia> {
+    sqlx::query_scalar(
+        "SELECT p.id_externo FROM pedidos.pedido p \
+         JOIN pedidos.estado_externo e ON e.empresa_id = p.empresa_id AND e.id = p.estado_externo_id \
+         WHERE p.empresa_id = $1 AND p.fuente_id = $2 AND p.fecha_creacion BETWEEN $3 AND $4 \
+           AND p.retirado_en IS NULL AND p.id_externo <> ALL($6) \
+           AND ($5::text IS NULL OR nucleo.normalizar(e.nombre) = nucleo.normalizar($5)) \
+         ORDER BY p.id_externo",
+    )
+    .bind(empresa.valor())
+    .bind(fuente)
+    .bind(desde.to_sqlx())
+    .bind(hasta.to_sqlx())
+    .bind(estado)
+    .bind(presentes)
+    .fetch_all(c.conexion())
+    .await
+    .map_err(a_error_persistencia)
+}
+
+pub(crate) async fn retirar(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    fuente: i64,
+    ids_externos: &[i64],
+) -> Result<u32, ErrorPersistencia> {
+    if ids_externos.is_empty() {
+        return Ok(0);
+    }
+    let retirados = sqlx::query(
+        "UPDATE pedidos.pedido SET retirado_en = now() \
+         WHERE empresa_id = $1 AND fuente_id = $2 AND id_externo = ANY($3) AND retirado_en IS NULL",
+    )
+    .bind(empresa.valor())
+    .bind(fuente)
+    .bind(ids_externos)
+    .execute(c.conexion())
+    .await
+    .map_err(a_error_persistencia)?
+    .rows_affected();
+    if retirados > 0 {
+        avisar(c, empresa).await?;
+    }
+    Ok(u32::try_from(retirados).unwrap_or(u32::MAX))
+}
+
 pub(crate) async fn guardados_por_dia(
     c: &mut UnidadDeTrabajo,
     empresa: IdEmpresa,

@@ -41,8 +41,16 @@ Quién puede qué:
    solo en desarrollo (por la del simulador).
 4. **Nunca más de 30 de 50** peticiones por minuto y cuenta, ni más del tope global. El límite vive en la memoria
    del worker, que tiene una sola réplica. Las vueltas se turnan con un presupuesto de páginas y tiempo.
-5. **Un día se retira completo o no se toca**: un pedido solo se retira si se recorrió entero su día de creación
-   y Dropi trajo al menos el 70 % de lo guardado (`pedidos::api::retirar_ausentes`).
+5. **Un pedido se retira por dos caminos**:
+   - **Por lista**, un día completo o nada: solo si se recorrió entero su día de creación y Dropi trajo al menos
+     el 70 % de lo guardado (`pedidos::api::retirar_ausentes`).
+   - **Uno por uno**: si `GET /myorders/{id}` responde que no existe (`pedidos::api::retirar`). Así se le
+     pregunta a Dropi por los ausentes que la regla del 70 % no deja retirar y por los que guardamos como
+     pendientes y ya no salen en la lista de pendientes. Esos van a `dropi.refresco` sin autor; cada vuelta trae
+     hasta 20, primero los que pidió una persona.
+
+   Al cambiarle la transportadora a un pedido, Dropi crea otro (otro número, la misma fecha de creación) y borra
+   el viejo. El 15/12/2026 se cambiaron tantos que la regla del 70 % dejó 103 viejos como pendientes.
 6. **Fallas**:
    - cinco seguidas pausan la cuenta 15 minutos;
    - un `401` la detiene hasta que le pongan otro token;
