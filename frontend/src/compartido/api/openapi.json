@@ -12448,8 +12448,7 @@
       "RecomendacionPeticion": {
         "type": "object",
         "required": [
-          "ciudad",
-          "transportadora_id"
+          "ciudad"
         ],
         "properties": {
           "alterna_id": {
@@ -12457,7 +12456,8 @@
               "integer",
               "null"
             ],
-            "format": "int32"
+            "format": "int32",
+            "description": "La alterna de la de la ciudad: solo si hay una."
           },
           "ciudad": {
             "type": "string",
@@ -12477,9 +12477,12 @@
             "description": "Los productos que van con otra transportadora en esta ciudad (hasta 300). Si no viene, todos van con la de\nla ciudad. Los errores de una llegan en `por_producto.{lugar}.{campo}`, contando desde 0."
           },
           "transportadora_id": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int32",
-            "description": "La de todos los productos, menos los de `por_producto`."
+            "description": "La de todos los productos, menos los de `por_producto`. `null` o sin enviar: ninguna («Ninguna» en el\nformulario); entonces `por_producto` lleva al menos una y no hay `alterna_id`."
           }
         }
       },
@@ -12489,7 +12492,6 @@
         "required": [
           "id",
           "ciudad",
-          "transportadora",
           "por_producto",
           "version"
         ],
@@ -12497,7 +12499,8 @@
           "alterna": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/TransportadoraElegida"
+                "$ref": "#/components/schemas/TransportadoraElegida",
+                "description": "La alterna de la de la ciudad (sin ella, no hay)."
               },
               {
                 "type": "null"
@@ -12538,8 +12541,15 @@
             "description": "Los productos que van con otra en esta ciudad, juntos los que van igual. Un producto está una sola vez."
           },
           "transportadora": {
-            "$ref": "#/components/schemas/TransportadoraElegida",
-            "description": "La de todos los productos, menos los de `por_producto`."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TransportadoraElegida",
+                "description": "La de todos los productos, menos los de `por_producto`. `null`: ninguna (la ciudad solo tiene la de los\nproductos de `por_producto`; los demás no tienen transportadora recomendada allí)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "version": {
             "type": "integer",

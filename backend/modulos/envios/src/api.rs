@@ -88,7 +88,10 @@ pub struct TransportadoraConNombre {
 pub struct RecomendacionParaElPedido {
     /// Como la escribió la empresa.
     pub ciudad: String,
-    pub transportadora: TransportadoraConNombre,
+    /// La de los demás productos. `None`: la ciudad no tiene una para todos (solo la de algunos productos), así que
+    /// los productos que no están en `por_producto` no tienen transportadora recomendada allí.
+    pub transportadora: Option<TransportadoraConNombre>,
+    /// La alterna de la de la ciudad (sin ella, no hay).
     pub alterna: Option<TransportadoraConNombre>,
     pub nota: Option<String>,
     /// Los productos del pedido que van con otra transportadora en esa ciudad: juntos los que van igual (misma
@@ -108,7 +111,8 @@ pub struct ProductosConOtraTransportadora {
 
 /// ENV-12 · La recomendación de la empresa para la ciudad de un pedido: la de su municipio o, si no, la de la
 /// ciudad escrita igual (sin tildes ni mayúsculas) que no sea de otro municipio. Con ella, la de los `productos` del
-/// pedido (IDs del catálogo) que van con otra allí. `None` si la empresa no recomienda nada en esa ciudad.
+/// pedido (IDs del catálogo) que van con otra allí. `None` si la empresa no recomienda nada en esa ciudad (o, si la
+/// ciudad no tiene una para todos, nada para los productos del pedido).
 pub async fn recomendacion_del_pedido(
     c: &mut UnidadDeTrabajo,
     empresa: IdEmpresa,

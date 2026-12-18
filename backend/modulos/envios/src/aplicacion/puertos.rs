@@ -58,8 +58,8 @@ pub(crate) struct Recomendacion {
     pub(crate) id: i64,
     pub(crate) ciudad: String,
     pub(crate) municipio: Option<MunicipioResumen>,
-    /// La de todos los productos, menos los de `por_producto`.
-    pub(crate) transportadora: TransportadoraResumen,
+    /// La de todos los productos, menos los de `por_producto`. `None`: ninguna, solo la de `por_producto`.
+    pub(crate) transportadora: Option<TransportadoraResumen>,
     pub(crate) alterna: Option<TransportadoraResumen>,
     pub(crate) nota: Option<String>,
     /// Los productos que van con otra en esta ciudad, juntos los que van igual. Por el nombre del primero.

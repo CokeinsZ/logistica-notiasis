@@ -34,7 +34,8 @@ fn producto(p: &ProductoResumen) -> String {
 }
 
 /// Una fila por ciudad, con la transportadora de todos sus productos («Todos») o de los que no van con otra («Los
-/// demás»); debajo, una por cada producto que va con otra allí, por nombre.
+/// demás»; «Ninguna» si la ciudad solo tiene la de algunos productos); debajo, una por cada producto que va con otra
+/// allí, por nombre.
 pub(crate) fn hoja_de_transportadoras(recomendaciones: &[Recomendacion]) -> Hoja {
     let mut filas = Vec::new();
     for r in recomendaciones {
@@ -43,12 +44,12 @@ pub(crate) fn hoja_de_transportadoras(recomendaciones: &[Recomendacion]) -> Hoja
             .as_ref()
             .map(|m| m.departamento.clone())
             .unwrap_or_default();
-        let fila = |producto: String, t: &TransportadoraResumen, alterna, nota: &Option<String>| {
+        let fila = |producto: String, t: Celda, alterna, nota: &Option<String>| {
             vec![
                 Celda::texto(r.ciudad.clone()),
                 Celda::texto(departamento.clone()),
                 Celda::texto(producto),
-                nombre(Some(t)),
+                t,
                 nombre(alterna),
                 Celda::texto(nota.clone().unwrap_or_default()),
             ]
@@ -58,7 +59,11 @@ pub(crate) fn hoja_de_transportadoras(recomendaciones: &[Recomendacion]) -> Hoja
         } else {
             "Los demás"
         };
-        filas.push(fila(todos.into(), &r.transportadora, r.alterna.as_ref(), &r.nota));
+        let de_la_ciudad = match &r.transportadora {
+            Some(t) => nombre(Some(t)),
+            None => Celda::texto("Ninguna"),
+        };
+        filas.push(fila(todos.into(), de_la_ciudad, r.alterna.as_ref(), &r.nota));
         let mut por_producto: Vec<(String, Vec<Celda>)> = r
             .por_producto
             .iter()
@@ -66,7 +71,12 @@ pub(crate) fn hoja_de_transportadoras(recomendaciones: &[Recomendacion]) -> Hoja
                 g.productos.iter().map(move |p| {
                     (
                         p.nombre.to_lowercase(),
-                        fila(producto(p), &g.transportadora, g.alterna.as_ref(), &g.nota),
+                        fila(
+                            producto(p),
+                            nombre(Some(&g.transportadora)),
+                            g.alterna.as_ref(),
+                            &g.nota,
+                        ),
                     )
                 })
             })

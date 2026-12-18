@@ -67,11 +67,12 @@ struct FilaTransportadoraDeEmpresa {
     nota: Option<String>,
 }
 
-/// La transportadora y la alterna de una recomendación: `t` y `a` en la consulta.
+/// La transportadora y la alterna de una recomendación: `t` y `a` en la consulta. La de una ciudad puede faltar
+/// (solo tiene la de algunos productos); la de unos productos, no.
 #[derive(sqlx::FromRow)]
 struct ColumnasTransportadoras {
-    transportadora_id: i16,
-    transportadora_nombre: String,
+    transportadora_id: Option<i16>,
+    transportadora_nombre: Option<String>,
     transportadora_de_la_empresa: bool,
     alterna_id: Option<i16>,
     alterna_nombre: Option<String>,
@@ -79,7 +80,7 @@ struct ColumnasTransportadoras {
 }
 
 impl ColumnasTransportadoras {
-    fn resumenes(self) -> (TransportadoraResumen, Option<TransportadoraResumen>) {
+    fn resumenes(self) -> (Option<TransportadoraResumen>, Option<TransportadoraResumen>) {
         let alterna = self
             .alterna_id
             .zip(self.alterna_nombre)
@@ -88,11 +89,14 @@ impl ColumnasTransportadoras {
                 nombre,
                 de_la_empresa: self.alterna_de_la_empresa,
             });
-        let transportadora = TransportadoraResumen {
-            id: self.transportadora_id,
-            nombre: self.transportadora_nombre,
-            de_la_empresa: self.transportadora_de_la_empresa,
-        };
+        let transportadora = self
+            .transportadora_id
+            .zip(self.transportadora_nombre)
+            .map(|(id, nombre)| TransportadoraResumen {
+                id,
+                nombre,
+                de_la_empresa: self.transportadora_de_la_empresa,
+            });
         (transportadora, alterna)
     }
 }
@@ -143,7 +147,7 @@ fn consulta_recomendaciones(resto: &str) -> sqlx::AssertSqlSafe<String> {
     sqlx::AssertSqlSafe(format!(
         "SELECT r.id, r.ciudad, r.nota, r.version, {COLUMNAS_MUNICIPIO}, {transportadoras} \
          FROM envios.recomendacion r \
-         JOIN envios.transportadora t ON t.id = r.transportadora_id \
+         LEFT JOIN envios.transportadora t ON t.id = r.transportadora_id \
          LEFT JOIN envios.transportadora a ON a.id = r.alterna_id \
          LEFT JOIN envios.municipio m ON m.id = r.municipio_id \
          LEFT JOIN envios.departamento d ON d.id = m.departamento_id \
@@ -197,7 +201,9 @@ async fn por_producto(
         let (_, producto) = catalogo
             .get(&f.producto_id)
             .ok_or_else(|| corrupto("producto de una recomendación"))?;
-        let (transportadora, alterna) = f.transportadoras.resumenes();
+        let (Some(transportadora), alterna) = f.transportadoras.resumenes() else {
+            return Err(corrupto("transportadora de unos productos en una ciudad"));
+        };
         RecomendacionDeProductos::juntar(
             listas.entry(f.recomendacion_id).or_default(),
             producto.clone(),
@@ -384,27 +390,27 @@ pub(crate) async fn oficinas_de_la_ciudad(
 
 #[derive(sqlx::FromRow)]
 struct FilaParaElPedido {
-    /// La de la ciudad, o `None` para la de la ciudad.
+    /// La del producto, o `None` para la de la ciudad.
     producto_id: Option<i64>,
     ciudad: String,
     nota: Option<String>,
-    transportadora_id: i16,
-    transportadora_nombre: String,
+    /// La de la ciudad puede faltar (solo tiene la de algunos productos).
+    transportadora_id: Option<i16>,
+    transportadora_nombre: Option<String>,
     alterna_id: Option<i16>,
     alterna_nombre: Option<String>,
 }
 
 impl FilaParaElPedido {
-    fn transportadoras(&self) -> (TransportadoraConNombre, Option<TransportadoraConNombre>) {
-        let alterna = self
-            .alterna_id
-            .zip(self.alterna_nombre.clone())
-            .map(|(id, nombre)| TransportadoraConNombre { id, nombre });
-        let transportadora = TransportadoraConNombre {
-            id: self.transportadora_id,
-            nombre: self.transportadora_nombre.clone(),
+    fn transportadoras(&self) -> (Option<TransportadoraConNombre>, Option<TransportadoraConNombre>) {
+        let con_nombre = |id: Option<i16>, nombre: &Option<String>| {
+            id.zip(nombre.clone())
+                .map(|(id, nombre)| TransportadoraConNombre { id, nombre })
         };
-        (transportadora, alterna)
+        (
+            con_nombre(self.transportadora_id, &self.transportadora_nombre),
+            con_nombre(self.alterna_id, &self.alterna_nombre),
+        )
     }
 }
 
@@ -439,7 +445,7 @@ pub(crate) async fn recomendacion_del_pedido(
                 t.id AS transportadora_id, t.nombre AS transportadora_nombre, \
                 a.id AS alterna_id, a.nombre AS alterna_nombre \
          FROM r \
-         JOIN envios.transportadora t ON t.id = r.transportadora_id \
+         LEFT JOIN envios.transportadora t ON t.id = r.transportadora_id \
          LEFT JOIN envios.transportadora a ON a.id = r.alterna_id \
          UNION ALL \
          SELECT p.producto_id, r.ciudad, p.nota, \
@@ -478,7 +484,9 @@ pub(crate) async fn recomendacion_del_pedido(
         let Some(f) = por_id.get(producto) else {
             continue;
         };
-        let (transportadora, alterna) = f.transportadoras();
+        let (Some(transportadora), alterna) = f.transportadoras() else {
+            return Err(corrupto("transportadora de un producto en una ciudad"));
+        };
         let igual = recomendacion
             .por_producto
             .iter_mut()
@@ -493,6 +501,10 @@ pub(crate) async fn recomendacion_del_pedido(
                 nota: f.nota.clone(),
             }),
         }
+    }
+    // Sin la de la ciudad ni la de ningún producto del pedido, no se recomienda nada.
+    if recomendacion.transportadora.is_none() && recomendacion.por_producto.is_empty() {
+        return Ok(None);
     }
     Ok(Some(recomendacion))
 }
@@ -635,7 +647,7 @@ impl EnviosDeEmpresa<UnidadDeTrabajo> for EnviosPg {
         .bind(empresa.valor())
         .bind(&g.datos.ciudad)
         .bind(g.municipio)
-        .bind(g.datos.transportadora.valor())
+        .bind(g.datos.transportadora.map(IdTransportadora::valor))
         .bind(g.datos.alterna.map(IdTransportadora::valor))
         .bind(g.datos.nota.as_deref())
         .bind(g.por.valor())
@@ -664,7 +676,7 @@ impl EnviosDeEmpresa<UnidadDeTrabajo> for EnviosPg {
         .bind(id)
         .bind(&g.datos.ciudad)
         .bind(g.municipio)
-        .bind(g.datos.transportadora.valor())
+        .bind(g.datos.transportadora.map(IdTransportadora::valor))
         .bind(g.datos.alterna.map(IdTransportadora::valor))
         .bind(g.datos.nota.as_deref())
         .bind(g.por.valor())

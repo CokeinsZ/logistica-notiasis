@@ -1433,7 +1433,8 @@ pub(crate) async fn productos(
 #[derive(Debug, sqlx::FromRow)]
 struct Recomendacion {
     id: i64,
-    transportadora_id: i16,
+    /// `None`: la ciudad solo tiene la de algunos productos.
+    transportadora_id: Option<i16>,
     alterna_id: Option<i16>,
     nota: Option<String>,
     /// Viene de ejemplo con la plataforma y nadie la ha editado.
@@ -1500,7 +1501,7 @@ pub(crate) async fn recomendaciones(
             }
             Some(a)
                 if (a.transportadora_id, a.alterna_id, a.nota.as_deref())
-                    == (principal, alterna, r.nota.as_deref()) =>
+                    == (Some(principal), alterna, r.nota.as_deref()) =>
             {
                 informe.conteo(Pestana::Transportadoras).ya_estaban += 1;
             }

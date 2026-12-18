@@ -123,7 +123,7 @@ impl Memoria {
     }
 
     fn recomendacion_al_dia(&self, empresa: IdEmpresa, mut r: Recomendacion) -> Recomendacion {
-        r.transportadora = self.al_dia(empresa, r.transportadora);
+        r.transportadora = r.transportadora.map(|t| self.al_dia(empresa, t));
         r.alterna = r.alterna.map(|a| self.al_dia(empresa, a));
         let catalogo = self.catalogo_de(empresa);
         for p in &mut r.por_producto {
@@ -223,7 +223,7 @@ impl Memoria {
             id,
             ciudad: g.datos.ciudad.clone(),
             municipio: self.municipio_por_id(g.municipio),
-            transportadora: self.resumen(g.datos.transportadora),
+            transportadora: g.datos.transportadora.map(|t| self.resumen(t)),
             alterna: g.datos.alterna.map(|a| self.resumen(a)),
             nota: g.datos.nota.clone(),
             por_producto,
@@ -1056,7 +1056,7 @@ fn sesion(es_superadministrador: bool) -> SesionActiva {
 }
 
 fn recomendacion(ciudad: &str, transportadora: i16, alterna: Option<i16>) -> DatosRecomendacion {
-    DatosRecomendacion::nuevos(ciudad, transportadora, alterna, None, &[]).unwrap()
+    DatosRecomendacion::nuevos(ciudad, Some(transportadora), alterna, None, &[]).unwrap()
 }
 
 /// Unos productos que van con `transportadora` en una ciudad.
@@ -1071,7 +1071,7 @@ fn con(productos: &[i64], transportadora: i16) -> ProductosEscritos<'_> {
 
 /// Bello: TCC para todos los productos, menos los que van con otra.
 fn bello_con(por_producto: &[ProductosEscritos<'_>]) -> DatosRecomendacion {
-    DatosRecomendacion::nuevos("Bello", TCC, None, None, por_producto).unwrap()
+    DatosRecomendacion::nuevos("Bello", Some(TCC), None, None, por_producto).unwrap()
 }
 
 /// Las transportadoras por producto de una ciudad: los nombres de los productos y el de su transportadora.
@@ -1121,7 +1121,7 @@ async fn crear_una_recomendacion_reconoce_el_municipio_audita_y_avisa() {
         creada.municipio.as_ref().map(|m| m.codigo.as_str()),
         Some("05001")
     );
-    assert_eq!(creada.transportadora.nombre, "TCC");
+    assert_eq!(creada.transportadora.as_ref().unwrap().nombre, "TCC");
     assert_eq!(creada.alterna.as_ref().map(|a| a.nombre.as_str()), Some("Envía"));
     assert_eq!(creada.version, 1);
     let entradas = e.auditoria.entradas();
@@ -1266,7 +1266,8 @@ async fn al_editar_se_conserva_la_transportadora_desactivada_que_ya_tenia() {
     e.desactivar(VELOCES);
 
     // Cambiar solo la nota no obliga a cambiar de transportadora…
-    let datos = DatosRecomendacion::nuevos("Bello", VELOCES, None, Some("Solo contraentrega"), &[]).unwrap();
+    let datos =
+        DatosRecomendacion::nuevos("Bello", Some(VELOCES), None, Some("Solo contraentrega"), &[]).unwrap();
     let editada = e
         .casos
         .editar_recomendacion(&admin, creada.id, creada.version, datos, ip())
@@ -1336,7 +1337,7 @@ async fn editar_con_una_version_vieja_es_un_conflicto() {
 
     assert!(matches!(error, ErrorEnvios::Cambiado));
     let guardada = e.casos.recomendaciones(&admin).await.unwrap();
-    assert_eq!(guardada[0].transportadora.nombre, "Envía");
+    assert_eq!(guardada[0].transportadora.as_ref().unwrap().nombre, "Envía");
     assert_eq!(
         e.auditoria.acciones(),
         ["recomendacion.creada", "recomendacion.editada"]
@@ -1448,7 +1449,7 @@ async fn en_una_ciudad_unos_productos_van_con_otra_transportadora() {
     let admin = administrador(1);
     let datos = DatosRecomendacion::nuevos(
         "Medellín",
-        TCC,
+        Some(TCC),
         Some(ENVIA),
         None,
         &[
@@ -1465,7 +1466,11 @@ async fn en_una_ciudad_unos_productos_van_con_otra_transportadora() {
 
     let creada = e.casos.crear_recomendacion(&admin, datos, ip()).await.unwrap();
 
-    assert_eq!(creada.transportadora.nombre, "TCC", "la de los demás productos");
+    assert_eq!(
+        creada.transportadora.as_ref().unwrap().nombre,
+        "TCC",
+        "la de los demás productos"
+    );
     assert_eq!(
         resumen_por_producto(&creada),
         [
@@ -1495,7 +1500,8 @@ async fn en_una_ciudad_unos_productos_van_con_otra_transportadora() {
         e.casos.recomendaciones(&lector).await.unwrap(),
         std::slice::from_ref(&creada)
     );
-    let datos = DatosRecomendacion::nuevos("Medellín", TCC, None, None, &[con(&[CREMA], VELOCES)]).unwrap();
+    let datos =
+        DatosRecomendacion::nuevos("Medellín", Some(TCC), None, None, &[con(&[CREMA], VELOCES)]).unwrap();
     let editada = e
         .casos
         .editar_recomendacion(&admin, creada.id, creada.version, datos, ip())
@@ -1506,6 +1512,61 @@ async fn en_una_ciudad_unos_productos_van_con_otra_transportadora() {
         resumen_por_producto(&editada),
         [(vec!["Crema facial"], "Veloces")]
     );
+}
+
+#[tokio::test]
+async fn una_ciudad_puede_tener_solo_la_transportadora_de_algunos_productos() {
+    let e = entorno().con_productos();
+    let admin = administrador(1);
+    let datos =
+        DatosRecomendacion::nuevos("Medellín", None, None, None, &[con(&[CREMA], COORDINADORA)]).unwrap();
+
+    let creada = e.casos.crear_recomendacion(&admin, datos, ip()).await.unwrap();
+
+    assert_eq!(creada.transportadora, None, "«Ninguna» para los demás productos");
+    assert_eq!(creada.alterna, None);
+    assert_eq!(
+        resumen_por_producto(&creada),
+        [(vec!["Crema facial"], "Coordinadora")]
+    );
+    let entrada = e.auditoria.entradas().pop().unwrap().despues.unwrap();
+    assert_eq!(entrada["transportadora"], serde_json::Value::Null);
+    let descarga = e.casos.descargar(&admin, ip()).await.unwrap();
+    let libro = crate::dominio::libro::pruebas::leer(descarga.contenido);
+    assert_eq!(
+        hoja(&libro, "Transportadoras")[1..],
+        [
+            fila(&["Medellín", "Antioquia", "Los demás", "Ninguna", "", ""]),
+            fila(&["Medellín", "Antioquia", "Crema facial", "Coordinadora", "", ""]),
+        ]
+    );
+
+    // Una ciudad con la suya (y su alterna) también puede quedar solo con la de sus productos, y al revés.
+    let bello = e
+        .casos
+        .crear_recomendacion(&admin, recomendacion("Bello", TCC, Some(ENVIA)), ip())
+        .await
+        .unwrap();
+    let sin_la_suya =
+        DatosRecomendacion::nuevos("Bello", None, None, None, &[con(&[RELOJ], VELOCES)]).unwrap();
+    let editada = e
+        .casos
+        .editar_recomendacion(&admin, bello.id, bello.version, sin_la_suya, ip())
+        .await
+        .unwrap();
+    assert_eq!((editada.transportadora, editada.alterna), (None, None));
+    let otra_vez = e
+        .casos
+        .editar_recomendacion(
+            &admin,
+            bello.id,
+            editada.version,
+            bello_con(&[con(&[RELOJ], VELOCES)]),
+            ip(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(otra_vez.transportadora.map(|t| t.nombre).as_deref(), Some("TCC"));
 }
 
 #[tokio::test]
@@ -1572,7 +1633,7 @@ async fn los_productos_de_una_ciudad_son_activos_y_del_catalogo_de_colombia() {
         .map(|p| p.activo)
         .collect();
     assert_eq!(activos, [false, true]);
-    let en_otra = DatosRecomendacion::nuevos("Cali", TCC, None, None, &[con(&[CREMA], ENVIA)]).unwrap();
+    let en_otra = DatosRecomendacion::nuevos("Cali", Some(TCC), None, None, &[con(&[CREMA], ENVIA)]).unwrap();
     let error = e
         .casos
         .crear_recomendacion(&admin, en_otra, ip())
@@ -1918,17 +1979,18 @@ async fn los_formularios_solo_eligen_transportadoras_de_la_lista() {
         )
         .await
         .unwrap();
-    assert!(creada.transportadora.de_la_empresa);
+    assert!(creada.transportadora.as_ref().unwrap().de_la_empresa);
     e.elegir(&[TCC, ENVIA]).await;
 
     // Lo que ya tenía Veloces la conserva, marcada como fuera de la lista…
     let leida = e.casos.recomendaciones(&admin).await.unwrap().remove(0);
-    assert!(!leida.transportadora.de_la_empresa);
+    assert!(!leida.transportadora.as_ref().unwrap().de_la_empresa);
     assert!(leida.alterna.as_ref().unwrap().de_la_empresa);
     let oficina_leida = e.casos.oficinas(&admin, false).await.unwrap().remove(0);
     assert!(!oficina_leida.transportadora.as_ref().unwrap().de_la_empresa);
     let datos =
-        DatosRecomendacion::nuevos("Bello", VELOCES, Some(TCC), Some("Solo contraentrega"), &[]).unwrap();
+        DatosRecomendacion::nuevos("Bello", Some(VELOCES), Some(TCC), Some("Solo contraentrega"), &[])
+            .unwrap();
     let editada = e
         .casos
         .editar_recomendacion(&admin, creada.id, creada.version, datos, ip())
@@ -2674,7 +2736,7 @@ async fn las_transportadoras_y_las_oficinas_se_descargan_en_un_excel_de_dos_hoja
     let admin = administrador(1);
     let medellin = DatosRecomendacion::nuevos(
         "Medellín",
-        TCC,
+        Some(TCC),
         Some(ENVIA),
         Some("Bodega en Itagüí"),
         &[

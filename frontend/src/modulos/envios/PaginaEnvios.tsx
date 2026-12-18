@@ -200,7 +200,12 @@ export function PaginaEnvios() {
                 <li key={r.id} className="tarjeta recomendacion" aria-label={r.ciudad}>
                   <div className="fila">
                     <span className="nombre">{r.ciudad}</span>
-                    <ConAlterna transportadora={delProducto.transportadora} alterna={delProducto.alterna} />
+                    {delProducto.transportadora ? (
+                      <ConAlterna transportadora={delProducto.transportadora} alterna={delProducto.alterna} />
+                    ) : (
+                      // La ciudad no tiene una para todos («Ninguna»): solo la de los productos de abajo.
+                      <span className="pequeno">{elegido ? 'Ninguna' : 'Solo por producto'}</span>
+                    )}
                   </div>
                   {r.municipio ? (
                     <div className="pequeno">

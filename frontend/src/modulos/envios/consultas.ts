@@ -66,24 +66,28 @@ export function useProductosParaElegir() {
   });
 }
 
-/** La transportadora de un producto en una ciudad: la suya, si va con otra allí, o la de la ciudad. */
+/** La transportadora de un producto en una ciudad: la suya, si va con otra allí, o la de la ciudad (`null` si la
+ * ciudad no tiene una para todos, solo la de algunos productos). */
 export function paraElProducto(
   r: Recomendacion,
   producto: number | null,
-): { transportadora: TransportadoraElegida; alterna?: TransportadoraElegida | null; nota?: string | null; propia: boolean } {
+): { transportadora: TransportadoraElegida | null; alterna?: TransportadoraElegida | null; nota?: string | null; propia: boolean } {
   const suya = producto === null ? undefined : r.por_producto.find((p) => p.productos.some((x) => x.id === producto));
-  return suya ? { ...suya, propia: true } : { ...r, propia: false };
+  return suya
+    ? { ...suya, propia: true }
+    : { transportadora: r.transportadora ?? null, alterna: r.alterna, nota: r.nota, propia: false };
 }
 
 /** La transportadora de la lista de la empresa para una ciudad: por su municipio o, si no se reconoció, por el
  * nombre sin tildes (como el sistema anterior). Para la columna «En tu lista» del tablero, que va por ciudad: la de
- * los productos que van con otra no cuenta. */
+ * los productos que van con otra no cuenta (y una ciudad que solo tiene esas no tiene ninguna). */
 export function useTransportadoraDeLaLista(): (ciudad: string, municipio?: number | null) => string | null {
   const recomendaciones = useRecomendaciones();
   return useMemo(() => {
     const porMunicipio = new Map<number, string>();
     const porNombre = new Map<string, string>();
     for (const r of recomendaciones.data ?? []) {
+      if (!r.transportadora) continue;
       if (r.municipio) porMunicipio.set(r.municipio.id, r.transportadora.nombre);
       porNombre.set(normalizar(r.ciudad), r.transportadora.nombre);
     }

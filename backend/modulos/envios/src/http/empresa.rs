@@ -167,8 +167,10 @@ pub(crate) struct RecomendacionRespuesta {
     ciudad: String,
     /// El municipio que se reconoció (`null` si no se reconoció: un corregimiento, una errata…).
     municipio: Option<MunicipioRespuesta>,
-    /// La de todos los productos, menos los de `por_producto`.
-    transportadora: TransportadoraElegida,
+    /// La de todos los productos, menos los de `por_producto`. `null`: ninguna (la ciudad solo tiene la de los
+    /// productos de `por_producto`; los demás no tienen transportadora recomendada allí).
+    transportadora: Option<TransportadoraElegida>,
+    /// La alterna de la de la ciudad (sin ella, no hay).
     alterna: Option<TransportadoraElegida>,
     nota: Option<String>,
     /// Los productos que van con otra en esta ciudad, juntos los que van igual. Un producto está una sola vez.
@@ -182,7 +184,7 @@ impl From<Recomendacion> for RecomendacionRespuesta {
             id: r.id,
             ciudad: r.ciudad,
             municipio: r.municipio.map(Into::into),
-            transportadora: r.transportadora.into(),
+            transportadora: r.transportadora.map(Into::into),
             alterna: r.alterna.map(Into::into),
             nota: r.nota,
             por_producto: r.por_producto.into_iter().map(Into::into).collect(),
@@ -205,8 +207,10 @@ pub(crate) struct RecomendacionDeProductosPeticion {
 pub(crate) struct RecomendacionPeticion {
     #[schema(example = "Bello")]
     ciudad: String,
-    /// La de todos los productos, menos los de `por_producto`.
-    transportadora_id: i16,
+    /// La de todos los productos, menos los de `por_producto`. `null` o sin enviar: ninguna («Ninguna» en el
+    /// formulario); entonces `por_producto` lleva al menos una y no hay `alterna_id`.
+    transportadora_id: Option<i16>,
+    /// La alterna de la de la ciudad: solo si hay una.
     alterna_id: Option<i16>,
     nota: Option<String>,
     /// Los productos que van con otra transportadora en esta ciudad (hasta 300). Si no viene, todos van con la de

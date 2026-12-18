@@ -52,8 +52,15 @@ function gruposDe(recomendacion: Recomendacion | null): Grupo[] {
   }));
 }
 
+/** La transportadora de la ciudad en el formulario: `''` sin elegir (una ciudad nueva), `NINGUNA` o su id. */
+type Principal = number | '';
+
+/** «Ninguna»: la ciudad no tiene una para todos los productos, solo la de algunos. */
+const NINGUNA = 0;
+
 /** ENV-02 · Agregar, editar o borrar la recomendación de una ciudad. Se eligen las transportadoras de la lista
- * de la empresa: la de la ciudad y, si algunos productos salen mejor con otra (otra bodega), la de esos productos. */
+ * de la empresa: la de la ciudad y, si algunos productos salen mejor con otra (otra bodega), la de esos productos.
+ * La de la ciudad puede ser «Ninguna»: entonces solo cuentan las de los productos (al menos una) y no hay alterna. */
 export function FormularioRecomendacion({
   recomendacion,
   deLaEmpresa,
@@ -64,7 +71,8 @@ export function FormularioRecomendacion({
   alCerrar: () => void;
 }) {
   const [ciudad, setCiudad] = useState(recomendacion?.ciudad ?? '');
-  const [principal, setPrincipal] = useState(recomendacion?.transportadora.id ?? 0);
+  const [principal, setPrincipal] = useState<Principal>(recomendacion ? (recomendacion.transportadora?.id ?? NINGUNA) : '');
+  const ninguna = principal === NINGUNA;
   const [alterna, setAlterna] = useState(recomendacion?.alterna?.id ?? 0);
   const [nota, setNota] = useState(recomendacion?.nota ?? '');
   const [grupos, setGrupos] = useState<Grupo[]>(() => gruposDe(recomendacion));
@@ -90,6 +98,13 @@ export function FormularioRecomendacion({
     setGrupos((actuales) => [...actuales, { clave: siguiente.current, productos: [], transportadora: 0, alterna: 0, nota: '' }]);
     siguiente.current += 1;
   };
+  /** Con «Ninguna» no hay alterna, y se abre la primera transportadora por producto si no hay ninguna. */
+  const elegirPrincipal = (valor: Principal) => {
+    setPrincipal(valor);
+    if (valor !== NINGUNA) return;
+    setAlterna(0);
+    if (grupos.length === 0) agregarGrupo();
+  };
   /** Los productos de los otros grupos, con la transportadora con que ya van. */
   const ocupadosPara = (clave: number) => {
     const ocupados = new Map<number, string>();
@@ -105,8 +120,8 @@ export function FormularioRecomendacion({
     evento.preventDefault();
     const datos = {
       ciudad,
-      transportadora_id: principal,
-      alterna_id: alterna || null,
+      transportadora_id: principal || null,
+      alterna_id: (principal && alterna) || null,
       nota: nota || null,
       por_producto: grupos.map((g) => ({
         productos: g.productos,
@@ -136,27 +151,34 @@ export function FormularioRecomendacion({
         )}
         <Campo etiqueta="Ciudad" ayuda="Como llega en los pedidos (ej: Bello)." value={ciudad} required maxLength={80}
           onChange={(e) => setCiudad(e.target.value)} error={de('ciudad')} />
-        <CampoLista etiqueta="Transportadora" value={principal} required onChange={(e) => setPrincipal(Number(e.target.value))}
-          ayuda={notaDe(deLaEmpresa, principal)} error={de('transportadora_id')}>
-          <option value={0} disabled>
+        <CampoLista etiqueta="Transportadora" value={principal} required
+          onChange={(e) => elegirPrincipal(e.target.value === '' ? '' : Number(e.target.value))}
+          ayuda={ninguna ? 'Sin transportadora para todos: abajo eliges la de cada producto.' : notaDe(deLaEmpresa, principal || 0)}
+          error={de('transportadora_id')}>
+          <option value="" disabled>
             Elige la transportadora
           </option>
+          <option value={NINGUNA}>Ninguna</option>
           <OpcionesDeTransportadoras deLaEmpresa={deLaEmpresa} elegida={recomendacion?.transportadora} />
         </CampoLista>
-        <CampoLista etiqueta="Alterna (opcional)" value={alterna} onChange={(e) => setAlterna(Number(e.target.value))}
-          ayuda={notaDe(deLaEmpresa, alterna)} error={de('alterna_id')}>
-          <option value={0}>Ninguna</option>
-          <OpcionesDeTransportadoras deLaEmpresa={deLaEmpresa} elegida={recomendacion?.alterna} />
-        </CampoLista>
+        {!ninguna && (
+          <CampoLista etiqueta="Alterna (opcional)" value={alterna} onChange={(e) => setAlterna(Number(e.target.value))}
+            ayuda={notaDe(deLaEmpresa, alterna)} error={de('alterna_id')}>
+            <option value={0}>Ninguna</option>
+            <OpcionesDeTransportadoras deLaEmpresa={deLaEmpresa} elegida={recomendacion?.alterna} />
+          </CampoLista>
+        )}
         <Campo etiqueta="Nota (opcional)" ayuda="Ej: solo si la bodega es de Bogotá." value={nota} maxLength={300}
           onChange={(e) => setNota(e.target.value)} error={de('nota')} />
 
         <div className="por-producto-formulario">
-          <h4>Productos con otra transportadora</h4>
+          <h4>{ninguna ? 'Transportadora por producto' : 'Productos con otra transportadora'}</h4>
           <p className="pequeno">
-            {grupos.length === 0
-              ? 'Todos los productos van con la transportadora de la ciudad. Si alguno sale de otra bodega y le conviene otra, agrégala aquí.'
-              : 'La transportadora de arriba es para los demás productos.'}
+            {ninguna
+              ? 'La ciudad no tiene transportadora para todos: elige aquí la de cada producto. Los demás quedan sin transportadora recomendada en esta ciudad.'
+              : grupos.length === 0
+                ? 'Todos los productos van con la transportadora de la ciudad. Si alguno sale de otra bodega y le conviene otra, agrégala aquí.'
+                : 'La transportadora de arriba es para los demás productos.'}
           </p>
           {grupos.map((g, i) => {
             const n = i + 1;
@@ -200,12 +222,16 @@ export function FormularioRecomendacion({
             </div>
           )}
           <button type="button" className="boton" onClick={agregarGrupo}>
-            {grupos.length === 0 ? 'Otra transportadora para algunos productos' : 'Otra transportadora para otros productos'}
+            {ninguna
+              ? 'Transportadora para otros productos'
+              : grupos.length === 0
+                ? 'Otra transportadora para algunos productos'
+                : 'Otra transportadora para otros productos'}
           </button>
         </div>
 
         <div className="acciones">
-          <button type="submit" className="boton primario" disabled={guardado.isPending || !principal}>
+          <button type="submit" className="boton primario" disabled={guardado.isPending || principal === ''}>
             Guardar
           </button>
           <button type="button" className="boton" onClick={alCerrar}>

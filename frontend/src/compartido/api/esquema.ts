@@ -4544,7 +4544,10 @@ export interface components {
             transportadora: components["schemas"]["TransportadoraElegida"];
         };
         RecomendacionPeticion: {
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description La alterna de la de la ciudad: solo si hay una.
+             */
             alterna_id?: number | null;
             /** @example Bello */
             ciudad: string;
@@ -4556,9 +4559,10 @@ export interface components {
             por_producto?: components["schemas"]["RecomendacionDeProductosPeticion"][];
             /**
              * Format: int32
-             * @description La de todos los productos, menos los de `por_producto`.
+             * @description La de todos los productos, menos los de `por_producto`. `null` o sin enviar: ninguna («Ninguna» en el
+             *     formulario); entonces `por_producto` lleva al menos una y no hay `alterna_id`.
              */
-            transportadora_id: number;
+            transportadora_id?: number | null;
         };
         /** @description La transportadora recomendada para una ciudad, y la de los productos que van con otra. */
         RecomendacionRespuesta: {
@@ -4574,8 +4578,7 @@ export interface components {
             nota?: string | null;
             /** @description Los productos que van con otra en esta ciudad, juntos los que van igual. Un producto está una sola vez. */
             por_producto: components["schemas"]["RecomendacionDeProductosRespuesta"][];
-            /** @description La de todos los productos, menos los de `por_producto`. */
-            transportadora: components["schemas"]["TransportadoraElegida"];
+            transportadora?: components["schemas"]["TransportadoraElegida"] | null;
             /** Format: int32 */
             version: number;
         };

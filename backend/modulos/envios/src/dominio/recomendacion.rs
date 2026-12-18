@@ -4,7 +4,8 @@
 //!
 //! La de la ciudad vale para todos los productos menos los que tienen otra allí ([`DeProductos`]): cada uno
 //! sale de su bodega, y desde otra ciudad puede convenir otra transportadora. Un producto tiene a lo sumo una en
-//! cada ciudad.
+//! cada ciudad. La ciudad puede no tener una para todos («Ninguna»), solo la de algunos productos: entonces no
+//! tiene alterna, y los demás productos quedan sin transportadora recomendada allí.
 
 use std::collections::HashSet;
 
@@ -38,8 +39,9 @@ pub(crate) struct DeProductos {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DatosRecomendacion {
     pub(crate) ciudad: String,
-    /// La de todos los productos, menos los de `por_producto`.
-    pub(crate) transportadora: IdTransportadora,
+    /// La de todos los productos, menos los de `por_producto`. `None`: ninguna (solo la de `por_producto`, que
+    /// entonces tiene al menos una; la ciudad no tiene alterna).
+    pub(crate) transportadora: Option<IdTransportadora>,
     pub(crate) alterna: Option<IdTransportadora>,
     pub(crate) nota: Option<String>,
     /// Los productos que van con otra en esta ciudad. Cada uno está una sola vez.
@@ -49,7 +51,7 @@ pub(crate) struct DatosRecomendacion {
 impl DatosRecomendacion {
     pub(crate) fn nuevos(
         ciudad: &str,
-        transportadora: i16,
+        transportadora: Option<i16>,
         alterna: Option<i16>,
         nota: Option<&str>,
         por_producto: &[ProductosEscritos<'_>],
@@ -64,14 +66,23 @@ impl DatosRecomendacion {
         .map_err(|e| errores.push(e))
         .ok();
         let nota = nota_valida(nota).map_err(|e| errores.push(e)).ok();
-        if alterna == Some(transportadora) {
-            errores.push(alterna_repetida("alterna_id"));
+        match transportadora {
+            Some(_) if alterna == transportadora => errores.push(alterna_repetida("alterna_id")),
+            None if por_producto.is_empty() => errores.push(ErrorDeCampo::nuevo(
+                "transportadora_id",
+                "Elige la transportadora de la ciudad o la de algunos productos.",
+            )),
+            None if alterna.is_some() => errores.push(ErrorDeCampo::nuevo(
+                "alterna_id",
+                "Sin transportadora para la ciudad no hay alterna: elige primero la transportadora.",
+            )),
+            _ => {}
         }
         let por_producto = de_productos(por_producto, &mut errores);
         match (ciudad, nota) {
             (Some(ciudad), Some(nota)) if errores.is_empty() => Ok(Self {
                 ciudad,
-                transportadora: IdTransportadora::nuevo(transportadora),
+                transportadora: transportadora.map(IdTransportadora::nuevo),
                 alterna: alterna.map(IdTransportadora::nuevo),
                 nota,
                 por_producto,
@@ -164,19 +175,19 @@ mod pruebas {
     fn una_recomendacion_valida_queda_limpia() {
         let datos = DatosRecomendacion::nuevos(
             "  Bogotá ",
-            1,
+            Some(1),
             Some(6),
             Some(" Derocha  solo con bodega en Bogotá "),
             &[],
         )
         .unwrap();
         assert_eq!(datos.ciudad, "Bogotá");
-        assert_eq!(datos.transportadora, IdTransportadora::nuevo(1));
+        assert_eq!(datos.transportadora, Some(IdTransportadora::nuevo(1)));
         assert_eq!(datos.alterna, Some(IdTransportadora::nuevo(6)));
         assert_eq!(datos.nota.as_deref(), Some("Derocha solo con bodega en Bogotá"));
         assert!(datos.por_producto.is_empty(), "la misma para todos los productos");
         assert_eq!(
-            DatosRecomendacion::nuevos("Cali", 1, None, Some("  "), &[])
+            DatosRecomendacion::nuevos("Cali", Some(1), None, Some("  "), &[])
                 .unwrap()
                 .nota,
             None
@@ -185,13 +196,14 @@ mod pruebas {
 
     #[test]
     fn la_alterna_no_puede_ser_la_misma() {
-        let errores = DatosRecomendacion::nuevos("Cali", 2, Some(2), None, &[]).unwrap_err();
+        let errores = DatosRecomendacion::nuevos("Cali", Some(2), Some(2), None, &[]).unwrap_err();
         assert_eq!(errores[0].campo, "alterna_id");
     }
 
     #[test]
     fn junta_los_errores_de_ciudad_nota_y_alterna() {
-        let errores = DatosRecomendacion::nuevos(" x ", 3, Some(3), Some(&"n".repeat(301)), &[]).unwrap_err();
+        let errores =
+            DatosRecomendacion::nuevos(" x ", Some(3), Some(3), Some(&"n".repeat(301)), &[]).unwrap_err();
         assert_eq!(campos(&errores), ["ciudad", "nota", "alterna_id"]);
     }
 
@@ -199,7 +211,7 @@ mod pruebas {
     fn unos_productos_van_con_otra_transportadora_en_la_ciudad() {
         let datos = DatosRecomendacion::nuevos(
             "Cali",
-            1,
+            Some(1),
             None,
             None,
             &[
@@ -234,10 +246,31 @@ mod pruebas {
     }
 
     #[test]
+    fn la_ciudad_puede_no_tener_transportadora_si_algunos_productos_la_tienen() {
+        let datos = DatosRecomendacion::nuevos(
+            "Cali",
+            None,
+            None,
+            Some("Los demás, sin recomendar"),
+            &[otra(&[7], 2)],
+        )
+        .unwrap();
+        assert_eq!(datos.transportadora, None);
+        assert_eq!(datos.por_producto[0].transportadora, IdTransportadora::nuevo(2));
+
+        // Sin la de la ciudad ni la de ningún producto no hay nada que recomendar.
+        let errores = DatosRecomendacion::nuevos("Cali", None, None, None, &[]).unwrap_err();
+        assert_eq!(campos(&errores), ["transportadora_id"]);
+        // Ni alterna de la ciudad.
+        let errores = DatosRecomendacion::nuevos("Cali", None, Some(3), None, &[otra(&[7], 2)]).unwrap_err();
+        assert_eq!(campos(&errores), ["alterna_id"]);
+    }
+
+    #[test]
     fn un_producto_va_con_una_sola_transportadora_en_la_ciudad() {
         let errores = DatosRecomendacion::nuevos(
             "Cali",
-            1,
+            Some(1),
             None,
             None,
             &[otra(&[3, 4], 2), otra(&[5], 3), otra(&[4], 4)],
@@ -256,7 +289,7 @@ mod pruebas {
         let larga = "n".repeat(301);
         let errores = DatosRecomendacion::nuevos(
             "",
-            1,
+            Some(1),
             None,
             None,
             &[
@@ -286,8 +319,9 @@ mod pruebas {
     #[test]
     fn hasta_300_productos_por_ciudad() {
         let muchos: Vec<i64> = (1..=301).collect();
-        let errores = DatosRecomendacion::nuevos("Cali", 1, None, None, &[otra(&muchos, 2)]).unwrap_err();
+        let errores =
+            DatosRecomendacion::nuevos("Cali", Some(1), None, None, &[otra(&muchos, 2)]).unwrap_err();
         assert_eq!(campos(&errores), ["por_producto"]);
-        assert!(DatosRecomendacion::nuevos("Cali", 1, None, None, &[otra(&muchos[1..], 2)]).is_ok());
+        assert!(DatosRecomendacion::nuevos("Cali", Some(1), None, None, &[otra(&muchos[1..], 2)]).is_ok());
     }
 }

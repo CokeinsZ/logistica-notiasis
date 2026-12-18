@@ -272,7 +272,7 @@ impl<C: Send> CasosDeUso<C> {
             .otros
             .recomendacion(&mut c, empresa, &el_pedido)
             .await?
-            .map(|r| RecomendacionDelPedido::de(r, &el_pedido, &nombres_de_productos));
+            .and_then(|r| RecomendacionDelPedido::de(r, &el_pedido, &nombres_de_productos));
         let mut atribuciones: HashMap<i64, Atribucion> = self
             .repositorio
             .atribuciones_del_pedido(&mut c, empresa, pedido)

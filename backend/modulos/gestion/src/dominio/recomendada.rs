@@ -1,5 +1,6 @@
 //! ENV-12 · La transportadora recomendada para un pedido, en su ficha: la que la empresa recomienda en la ciudad del
-//! cliente (`envios`) o, si los productos del pedido van con otra allí, la de esos productos.
+//! cliente (`envios`) o, si los productos del pedido van con otra allí, la de esos productos. Si la ciudad no tiene
+//! una para todos (solo la de algunos productos), los demás productos no tienen recomendada.
 
 use std::collections::{HashMap, HashSet};
 
@@ -35,7 +36,8 @@ impl Recomendada {
 pub(crate) struct RecomendacionDeLaCiudad {
     /// Como la escribió la empresa.
     pub(crate) ciudad: String,
-    pub(crate) de_la_ciudad: Recomendada,
+    /// La de los productos que no van con otra. `None`: la ciudad no tiene una para todos.
+    pub(crate) de_la_ciudad: Option<Recomendada>,
     /// Los productos del pedido (IDs del catálogo) y la suya.
     pub(crate) por_producto: Vec<(Vec<i64>, Recomendada)>,
 }
@@ -45,15 +47,20 @@ pub(crate) struct RecomendacionDeLaCiudad {
 pub(crate) struct RecomendacionDelPedido {
     pub(crate) ciudad: String,
     /// Una línea por transportadora: primero la de los productos que van con otra, con sus nombres; al final, la de
-    /// la ciudad (`None`) si algo del pedido va con ella.
+    /// la ciudad (`None`) si algo del pedido va con ella y la ciudad tiene una. Al menos una.
     pub(crate) lineas: Vec<(Option<Vec<String>>, Recomendada)>,
     /// Todo el pedido va con una transportadora y la que tiene en Dropi no es esa ni su alterna.
     pub(crate) otra_en_dropi: bool,
 }
 
 impl RecomendacionDelPedido {
-    /// `nombres`: el de cada producto del catálogo del pedido.
-    pub(crate) fn de(r: RecomendacionDeLaCiudad, pedido: &Pedido, nombres: &HashMap<i64, String>) -> Self {
+    /// `nombres`: el de cada producto del catálogo del pedido. `None` si no hay nada que recomendar: la ciudad no
+    /// tiene una para todos y ningún producto del pedido tiene la suya.
+    pub(crate) fn de(
+        r: RecomendacionDeLaCiudad,
+        pedido: &Pedido,
+        nombres: &HashMap<i64, String>,
+    ) -> Option<Self> {
         let con_otra: HashSet<i64> = r
             .por_producto
             .iter()
@@ -81,20 +88,23 @@ impl RecomendacionDelPedido {
                 (Some(productos), recomendada)
             })
             .collect();
-        if algo_con_la_ciudad {
-            lineas.push((None, r.de_la_ciudad));
+        // Algo del pedido va con la de la ciudad, pero la ciudad no tiene: eso queda sin recomendada.
+        let algo_sin_recomendada = algo_con_la_ciudad && r.de_la_ciudad.is_none();
+        if algo_con_la_ciudad && let Some(de_la_ciudad) = r.de_la_ciudad {
+            lineas.push((None, de_la_ciudad));
         }
         let otra_en_dropi = match lineas.as_slice() {
-            [(_, unica)] => {
+            [] => return None,
+            [(_, unica)] if !algo_sin_recomendada => {
                 !pedido.transportadora.trim().is_empty() && !unica.incluye(pedido.transportadora_id)
             }
             _ => false,
         };
-        Self {
+        Some(Self {
             ciudad: r.ciudad,
             lineas,
             otra_en_dropi,
-        }
+        })
     }
 }
 
@@ -125,11 +135,11 @@ mod pruebas {
     fn medellin(por_producto: Vec<(Vec<i64>, Recomendada)>) -> RecomendacionDeLaCiudad {
         RecomendacionDeLaCiudad {
             ciudad: "Medellín".into(),
-            de_la_ciudad: Recomendada {
+            de_la_ciudad: Some(Recomendada {
                 alterna: Some(transportadora(3, "Envía")),
                 nota: Some("Bodega en Itagüí".into()),
                 ..recomendada(2, "TCC")
-            },
+            }),
             por_producto,
         }
     }
@@ -167,7 +177,8 @@ mod pruebas {
             medellin(Vec::new()),
             &con_lineas(&[Some(102)], "ENVIA", Some(3)),
             &nombres(),
-        );
+        )
+        .unwrap();
         assert_eq!(resumen(&r), [(None, "TCC")]);
         assert!(!r.otra_en_dropi, "Envía es la alterna");
 
@@ -175,16 +186,19 @@ mod pruebas {
             medellin(Vec::new()),
             &con_lineas(&[Some(102)], "INTERRAPIDISIMO", Some(4)),
             &nombres(),
-        );
+        )
+        .unwrap();
         assert!(r.otra_en_dropi);
         // Una transportadora que no está en el catálogo tampoco es la recomendada; sin ninguna, no se compara.
         let r = RecomendacionDelPedido::de(
             medellin(Vec::new()),
             &con_lineas(&[Some(102)], "SERVIENTREGA", None),
             &nombres(),
-        );
+        )
+        .unwrap();
         assert!(r.otra_en_dropi);
-        let r = RecomendacionDelPedido::de(medellin(Vec::new()), &con_lineas(&[None], " ", None), &nombres());
+        let r = RecomendacionDelPedido::de(medellin(Vec::new()), &con_lineas(&[None], " ", None), &nombres())
+            .unwrap();
         assert!(!r.otra_en_dropi);
     }
 
@@ -194,7 +208,8 @@ mod pruebas {
             medellin(vec![(vec![101], recomendada(1, "Coordinadora"))]),
             &con_lineas(&[Some(101), Some(101)], "TCC", Some(2)),
             &nombres(),
-        );
+        )
+        .unwrap();
         assert_eq!(
             resumen(&r),
             [(Some(vec!["Crema facial".to_owned()]), "Coordinadora")]
@@ -208,7 +223,8 @@ mod pruebas {
             medellin(vec![(vec![101], recomendada(1, "Coordinadora"))]),
             &con_lineas(&[Some(101), None], "INTERRAPIDISIMO", Some(4)),
             &nombres(),
-        );
+        )
+        .unwrap();
         assert_eq!(
             resumen(&r),
             [
@@ -218,5 +234,46 @@ mod pruebas {
         );
         assert!(!r.otra_en_dropi);
         assert_eq!(r.ciudad, "Medellín");
+    }
+
+    #[test]
+    fn sin_la_de_la_ciudad_solo_salen_los_productos_que_tienen_la_suya() {
+        let solo_la_crema = || RecomendacionDeLaCiudad {
+            de_la_ciudad: None,
+            ..medellin(vec![(vec![101], recomendada(1, "Coordinadora"))])
+        };
+        // Todo el pedido es crema: sale la suya y se compara con la de Dropi.
+        let r = RecomendacionDelPedido::de(
+            solo_la_crema(),
+            &con_lineas(&[Some(101)], "TCC", Some(2)),
+            &nombres(),
+        )
+        .unwrap();
+        assert_eq!(
+            resumen(&r),
+            [(Some(vec!["Crema facial".to_owned()]), "Coordinadora")]
+        );
+        assert!(r.otra_en_dropi);
+        // Con algo más, eso queda sin recomendada: sale la de la crema, pero no se compara.
+        let r = RecomendacionDelPedido::de(
+            solo_la_crema(),
+            &con_lineas(&[Some(101), Some(102)], "TCC", Some(2)),
+            &nombres(),
+        )
+        .unwrap();
+        assert_eq!(
+            resumen(&r),
+            [(Some(vec!["Crema facial".to_owned()]), "Coordinadora")]
+        );
+        assert!(!r.otra_en_dropi);
+        // Sin crema no hay nada que recomendar.
+        let sin_crema = RecomendacionDeLaCiudad {
+            por_producto: Vec::new(),
+            ..solo_la_crema()
+        };
+        assert_eq!(
+            RecomendacionDelPedido::de(sin_crema, &con_lineas(&[Some(102)], "TCC", Some(2)), &nombres()),
+            None
+        );
     }
 }
