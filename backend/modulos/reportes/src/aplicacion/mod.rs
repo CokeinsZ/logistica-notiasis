@@ -3,9 +3,12 @@
 //! - `tablero`: «Ahora mismo» (REP-01) y los pedidos del periodo con sus tablas y duplicados (REP-02 a REP-04,
 //!   CLI-03), con `ver_pedidos`. El valor entregado, solo con `ver_valores` y por moneda.
 //! - `desempeno`: hoy por franja, y por día (REP-05), y los motivos de cancelación (REP-07), con `ver_desempeno`.
+//! - `calculadora`: las cifras reales para llenar la calculadora (CAL-05), con `ver_pedidos`; el dinero, con
+//!   `ver_valores`.
 //!
 //! El «hoy» es el de la zona horaria de la empresa (antes era el del aparato de cada persona).
 
+pub(crate) mod calculadora;
 pub(crate) mod desempeno;
 pub(crate) mod errores;
 #[cfg(test)]

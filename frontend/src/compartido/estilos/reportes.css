@@ -326,3 +326,56 @@ details.cortes-detalle summary {
 .lista-pedidos .ancha {
   min-width: 180px;
 }
+
+/* La calculadora (fase 10): las opciones arriba, los campos en rejilla (una columna en el celular), los resultados
+   por grupos con las tarjetas del tablero y el estado de resultados con sus subtotales. */
+.calculadora-opciones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.calculadora-opciones .chips {
+  align-items: center;
+}
+.calculadora-moneda {
+  font-size: 14px;
+  font-weight: 600;
+}
+.calculadora-moneda select {
+  border: 1px solid var(--linea);
+  background: var(--fondo);
+  color: var(--tinta);
+  border-radius: 9px;
+  padding: 6px 8px;
+  font: inherit;
+  font-weight: 400;
+}
+.calculadora-campos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+  gap: 0 14px;
+  align-items: end;
+}
+.calculadora-grupo h4 {
+  font-size: 14px;
+  font-weight: 650;
+  margin: 14px 2px 2px;
+}
+.calculadora-grupo:first-child h4 {
+  margin-top: 4px;
+}
+.reportes .tabla.estado-de-resultados tr.subtotal th,
+.reportes .tabla.estado-de-resultados tr.subtotal td {
+  font-weight: 650;
+  background: var(--chip);
+}
+.reportes .tabla.estado-de-resultados th .pequeno {
+  font-weight: 400;
+}
+.reportes .tabla.estado-de-resultados tr.total th,
+.reportes .tabla.estado-de-resultados tr.total td {
+  font-weight: 700;
+  border-top: 2px solid var(--linea);
+}

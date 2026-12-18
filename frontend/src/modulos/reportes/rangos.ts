@@ -35,6 +35,8 @@ const atajos = (...claves: string[]): Atajo[] => claves.map((clave) => ({ clave,
 export const ATAJOS_AHORA = atajos('total', 'hoy', 'ayer', '7', '30', 'mes');
 export const ATAJOS_PERIODO = atajos('hoy', 'ayer', '7', '30', '90', 'mes', 'ano');
 export const ATAJOS_DESEMPENO = atajos('hoy', 'ayer', '7', '30', 'mes');
+/** La calculadora: periodos largos, para que las cifras no dependan de un día raro. */
+export const ATAJOS_CALCULADORA = atajos('7', '30', '90', 'mes');
 
 /** El último día de un mes (`2026-02` → `2026-02-28`). */
 function finDeMes(mes: string): string {

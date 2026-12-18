@@ -225,6 +225,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/calculadora/cifras": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Las cifras reales para llenar la calculadora (CAL-05): de los pedidos creados en el periodo, en cada moneda, el %
+         *     de confirmación (de los decididos), el % de entrega (de los terminados) y, con `ver_valores`, el precio y el flete
+         *     promedio de los confirmados. Sin fechas, los de hoy; hasta dos años. Pide `ver_pedidos`.
+         */
+        get: operations["cifras_de_la_calculadora"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/clientes/{cliente}/marcas/{id}": {
         parameters: {
             query?: never;
@@ -2431,6 +2452,55 @@ export interface components {
             /**
              * Format: int32
              * @description Entregados, devueltos, perdidos y cancelados.
+             */
+            terminados: number;
+        };
+        CifrasDeLaCalculadoraRespuesta: {
+            desde: string;
+            hasta: string;
+            /** @description El día de la empresa. */
+            hoy: string;
+            /** @description Una por moneda (nunca se suman monedas distintas), por su código; vacía si no hay pedidos. */
+            monedas: components["schemas"]["CifrasDeMonedaRespuesta"][];
+            /** @description Quien pregunta ve los valores (`ver_valores`): el precio y el flete promedio. */
+            valores: boolean;
+        };
+        /** @description Las cifras reales de los pedidos creados en el periodo en una moneda. */
+        CifrasDeMonedaRespuesta: {
+            /**
+             * Format: int32
+             * @description Confirmados y cancelados: la base del % de confirmación.
+             */
+            decididos: number;
+            /**
+             * Format: int64
+             * @description El flete promedio de los confirmados, en la unidad menor. `null` sin confirmados o sin `ver_valores`.
+             */
+            flete_promedio?: number | null;
+            /** @description Los pedidos creados en el periodo en esta moneda, por grupo (los mismos del tablero). */
+            grupos: components["schemas"]["ConteoPorGrupo"];
+            /** @example COP */
+            moneda: string;
+            /**
+             * Format: double
+             * @description Confirmados ÷ decididos, en %, con un decimal. `null` sin decididos.
+             * @example 72.5
+             */
+            porcentaje_confirmacion?: number | null;
+            /**
+             * Format: double
+             * @description Entregados ÷ terminados, en %, con un decimal. `null` sin terminados.
+             * @example 81.3
+             */
+            porcentaje_entrega?: number | null;
+            /**
+             * Format: int64
+             * @description El total promedio de los confirmados, en la unidad menor. `null` sin confirmados o sin `ver_valores`.
+             */
+            precio_promedio?: number | null;
+            /**
+             * Format: int32
+             * @description Entregados, devueltos y perdidos: la base del % de entrega.
              */
             terminados: number;
         };
@@ -5599,6 +5669,49 @@ export interface operations {
             };
             /** @description No existe */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    cifras_de_la_calculadora: {
+        parameters: {
+            query?: {
+                /** @description El primer día (AAAA-MM-DD). */
+                desde?: string;
+                /** @description El último día (AAAA-MM-DD). */
+                hasta?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Correcto */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CifrasDeLaCalculadoraRespuesta"];
+                };
+            };
+            /** @description Sin `ver_pedidos` (sin_permiso) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Una fecha mal escrita, al revés o un periodo de más de dos años (datos_invalidos) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

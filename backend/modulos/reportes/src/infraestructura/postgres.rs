@@ -18,6 +18,7 @@ use crate::aplicacion::puertos::{
     Agregados, Ciudad, ClienteDuplicado, ConfirmadosDe, Duplicados, EstadoContado, FilaDeResultados,
     PedidoDuplicado, RepositorioReportes, SinMarcar, ValorPorMoneda,
 };
+use crate::dominio::calculadora::{PedidosDeMoneda, avanzo};
 use crate::dominio::cancelaciones::{FilaDeCancelados, ProductoDelOrigen};
 use crate::dominio::rendimiento::{Cruce, TiempoDeEntrega};
 use crate::dominio::{Periodo, PorGrupo, Resultado};
@@ -83,6 +84,17 @@ struct FilaTiempo {
 
 /// Ordena de más a menos pedidos; entre iguales, por nombre (el sistema anterior los dejaba en el orden en que
 /// aparecían).
+/// CAL-05 · Los pedidos de una moneda y un grupo, con la suma de sus totales y de los fletes que se conocen.
+#[derive(sqlx::FromRow)]
+struct FilaDeMoneda {
+    moneda: String,
+    grupo: String,
+    pedidos: i64,
+    valor: i64,
+    flete: i64,
+    con_flete: i64,
+}
+
 fn de_mas_a_menos<T>(filas: &mut [T], total: impl Fn(&T) -> u32, nombre: impl Fn(&T) -> String) {
     filas.sort_by(|a, b| total(b).cmp(&total(a)).then_with(|| nombre(a).cmp(&nombre(b))));
 }
@@ -397,6 +409,59 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
                 pedidos: contar(f.pedidos),
             })
             .collect())
+    }
+
+    async fn por_moneda(
+        &self,
+        c: &mut UnidadDeTrabajo,
+        empresa: IdEmpresa,
+        periodo: Periodo,
+        tienda: Option<i64>,
+    ) -> Result<Vec<PedidosDeMoneda>, ErrorPersistencia> {
+        // Lo borrado antes del 18/12/2026 no guardó la suma de los fletes (NULL): esas filas no entran en el
+        // promedio del flete, pero sí en los conteos y en el valor.
+        let filas: Vec<FilaDeMoneda> = sqlx::query_as(
+            "SELECT moneda, grupo, sum(pedidos)::bigint AS pedidos, coalesce(sum(total), 0)::bigint AS valor, \
+                    coalesce(sum(flete), 0)::bigint AS flete, coalesce(sum(con_flete), 0)::bigint AS con_flete \
+             FROM ( \
+               SELECT moneda, grupo::text AS grupo, 1 AS pedidos, total::bigint AS total, flete::bigint AS flete, \
+                      1 AS con_flete \
+               FROM pedidos.v_pedido \
+               WHERE empresa_id = $1 AND fecha_creacion BETWEEN $2 AND $3 AND ($4::bigint IS NULL OR fuente_id = $4) \
+               UNION ALL \
+               SELECT moneda, grupo::text, pedidos, total, flete, CASE WHEN flete IS NULL THEN 0 ELSE pedidos END \
+               FROM reportes.pedidos_borrados \
+               WHERE empresa_id = $1 AND fecha BETWEEN $2 AND $3 AND ($4::bigint IS NULL OR fuente_id = $4) \
+             ) p \
+             GROUP BY moneda, grupo \
+             ORDER BY moneda, grupo",
+        )
+        .bind(empresa.valor())
+        .bind(periodo.desde.to_sqlx())
+        .bind(periodo.hasta.to_sqlx())
+        .bind(tienda)
+        .fetch_all(c.conexion())
+        .await
+        .map_err(a_error_persistencia)?;
+        let mut monedas: Vec<PedidosDeMoneda> = Vec::new();
+        for f in filas {
+            if monedas.last().is_none_or(|m| m.moneda != f.moneda) {
+                monedas.push(PedidosDeMoneda {
+                    moneda: f.moneda.clone(),
+                    ..PedidosDeMoneda::default()
+                });
+            }
+            let Some(m) = monedas.last_mut() else {
+                continue;
+            };
+            sumar(&mut m.grupos, &f.grupo, f.pedidos)?;
+            if avanzo(&f.grupo) {
+                m.valor_confirmados += f.valor;
+                m.flete_confirmados += f.flete;
+                m.confirmados_con_flete += contar(f.con_flete);
+            }
+        }
+        Ok(monedas)
     }
 
     async fn duplicados(

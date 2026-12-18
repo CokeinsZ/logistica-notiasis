@@ -29,19 +29,22 @@ pub(crate) async fn guardar(
     empresa: IdEmpresa,
     pedidos: &[i64],
 ) -> Result<TotalesGuardados, ErrorPersistencia> {
-    // Lo que agrupa el tablero (REP-01 a REP-04), sin los retirados (la vista no los trae).
+    // Lo que agrupa el tablero (REP-01 a REP-04), sin los retirados (la vista no los trae), con la suma de los
+    // fletes para la calculadora (CAL-05). Si la fila ya existía sin flete (guardada antes del 18/12/2026), sigue
+    // sin él: su suma no estaría completa.
     ejecutar(
         c,
         "INSERT INTO reportes.pedidos_borrados AS t \
            (empresa_id, fecha, fuente_id, grupo, estado, transportadora, departamento, ciudad, municipio_id, moneda, \
-            pedidos, total) \
+            pedidos, total, flete) \
          SELECT empresa_id, fecha_creacion, fuente_id, grupo, estado, transportadora, departamento, ciudad, \
-                municipio_id, moneda, count(*), coalesce(sum(total), 0) \
+                municipio_id, moneda, count(*), coalesce(sum(total), 0), coalesce(sum(flete), 0) \
          FROM pedidos.v_pedido WHERE empresa_id = $1 AND id = ANY($2) \
          GROUP BY empresa_id, fecha_creacion, fuente_id, grupo, estado, transportadora, departamento, ciudad, \
                   municipio_id, moneda \
          ON CONFLICT ON CONSTRAINT pedidos_borrados_uk \
-         DO UPDATE SET pedidos = t.pedidos + EXCLUDED.pedidos, total = t.total + EXCLUDED.total",
+         DO UPDATE SET pedidos = t.pedidos + EXCLUDED.pedidos, total = t.total + EXCLUDED.total, \
+                       flete = t.flete + EXCLUDED.flete",
         empresa,
         pedidos,
     )

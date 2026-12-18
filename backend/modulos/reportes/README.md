@@ -4,7 +4,8 @@ El tablero de pedidos y el desempeño del equipo (fase 6): cuántos pedidos hay 
 transportadora, ciudad y estado, el valor entregado por moneda, los clientes con más de un pedido y los resultados
 de quienes confirman, hoy y día por día (REP-01 a REP-05, CLI-03). En la fase 8, los motivos de cancelación por
 producto (REP-07), cómo le fue a cada transportadora en cada ciudad (ENV-10) y la efectividad real de cada persona
-(REP-06). Lee las vistas que publican `pedidos` y `gestion`, y les suma los totales de los pedidos que ya se
+(REP-06). En la fase 10, las cifras reales con las que se llena la calculadora (CAL-05; la calculadora corre en el
+navegador). Lee las vistas que publican `pedidos` y `gestion`, y les suma los totales de los pedidos que ya se
 borraron (sus únicas tablas).
 
 Sigue la plantilla de [`envios`](../envios/README.md): capas, reglas y cómo agregar un caso de uso.
@@ -13,16 +14,17 @@ Sigue la plantilla de [`envios`](../envios/README.md): capas, reglas y cómo agr
 
 | | |
 |---|---|
-| Esquema | `reportes`: `pedidos_borrados`, `productos_borrados`, `resultados_borrados`, `sin_marcar_borrados`, `cancelaciones_borradas`, `cancelaciones_por_producto_borradas` y `efectividad_borrada`, los totales de lo que borró el [borrado mensual](../../../docs/borrado-mensual.md), sin datos personales. Cada total lleva su tienda (`fuente_id`; nulo en lo borrado antes del 17/12/2026). Lee `pedidos.v_pedido`, `v_linea`, `v_fuente_del_pedido` (la tienda de cada pedido), `gestion.v_gestion`, `v_atribucion` y `v_motivo` (sin datos personales, con la RLS de quien consulta) |
+| Esquema | `reportes`: `pedidos_borrados`, `productos_borrados`, `resultados_borrados`, `sin_marcar_borrados`, `cancelaciones_borradas`, `cancelaciones_por_producto_borradas` y `efectividad_borrada`, los totales de lo que borró el [borrado mensual](../../../docs/borrado-mensual.md), sin datos personales. Cada total lleva su tienda (`fuente_id`; nulo en lo borrado antes del 17/12/2026); `pedidos_borrados` lleva además la suma de los fletes (`flete`, para la calculadora; nula en lo borrado antes del 18/12/2026). Lee `pedidos.v_pedido`, `v_linea`, `v_fuente_del_pedido` (la tienda de cada pedido), `gestion.v_gestion`, `v_atribucion` y `v_motivo` (sin datos personales, con la RLS de quien consulta) |
 | Fachada (`api.rs`) | El puerto `Equipo` (nombres de las personas y quiénes confirman), que implementa `crates/app/src/reacciones.rs` con `empresas`. Para el borrado mensual (`crates/app/src/borrado.rs`): `guardar_totales` de los pedidos que se van a borrar (con su tienda) y `huella`, todo lo que muestran los reportes de la empresa o de una tienda, para comparar antes y después. EMP-19: `exportar` (los totales de lo borrado en CSV). |
-| Casos de uso | `aplicacion/tablero.rs` (ahora mismo, el periodo y las transportadoras por ciudad; sus reglas, en `dominio/rendimiento.rs`), `aplicacion/desempeno.rs` (hoy, día por día, los motivos de cancelación y la efectividad real; sus reglas, en `dominio/cancelaciones.rs` y `dominio/efectividad.rs`) |
+| Casos de uso | `aplicacion/tablero.rs` (ahora mismo, el periodo y las transportadoras por ciudad; sus reglas, en `dominio/rendimiento.rs`), `aplicacion/desempeno.rs` (hoy, día por día, los motivos de cancelación y la efectividad real; sus reglas, en `dominio/cancelaciones.rs` y `dominio/efectividad.rs`), `aplicacion/calculadora.rs` (las cifras reales de la calculadora; sus reglas, en `dominio/calculadora.rs`) |
 | Otros módulos | La zona horaria de la empresa, con `configuracion::api::zona_horaria` (`infraestructura/otros_modulos.rs`) |
-| Rutas | `GET /tablero/ahora?desde=&hasta=` · `GET /tablero/periodo?desde=&hasta=` · `GET /tablero/transportadoras-por-ciudad?desde=&hasta=` · `GET /desempeno/hoy` · `GET /desempeno?desde=&hasta=` · `GET /desempeno/motivos?desde=&hasta=` · `GET /desempeno/efectividad?desde=&hasta=` |
-| Pantalla | `frontend/src/modulos/reportes/`: el tablero en `/app/tablero` y el desempeño (con los cortes de `cortes`) en `/app/desempeno` |
+| Rutas | `GET /tablero/ahora?desde=&hasta=` · `GET /tablero/periodo?desde=&hasta=` · `GET /tablero/transportadoras-por-ciudad?desde=&hasta=` · `GET /desempeno/hoy` · `GET /desempeno?desde=&hasta=` · `GET /desempeno/motivos?desde=&hasta=` · `GET /desempeno/efectividad?desde=&hasta=` · `GET /calculadora/cifras?desde=&hasta=` |
+| Pantalla | `frontend/src/modulos/reportes/`: el tablero en `/app/tablero`, el desempeño (con los cortes de `cortes`) en `/app/desempeno` y la calculadora en `/app/calculadora` (sus fórmulas, en `calculadora.ts`) |
 
 Quién puede qué:
 
-- **`ver_pedidos`**: el tablero, con las transportadoras por ciudad. El valor entregado sale solo con **`ver_valores`**.
+- **`ver_pedidos`**: el tablero, con las transportadoras por ciudad, y la calculadora con sus cifras reales. El valor
+  entregado y el precio y el flete promedio de la calculadora salen solo con **`ver_valores`**.
 - **`ver_desempeno`**: el desempeño de todo el equipo, con los motivos de cancelación y la efectividad real (en el
   sistema anterior, solo el administrador). Lo propio de cada persona está en Mi día (`gestion`).
 
@@ -82,6 +84,14 @@ Son las del sistema anterior (`dropiMetricas_` y `desempeno_`), con las diferenc
     retirados: las tiendas suman lo mismo que «Todas»). Lo borrado se guarda con su tienda; lo borrado antes del
     17/12/2026 no la tiene y solo cuenta con «Todas las tiendas». El borrado mensual compara la huella de la
     empresa y la de cada tienda.
+15. **La calculadora** (CAL-01 a CAL-05, fase 10): sus fórmulas son las de Optimux
+    ([docs/analisis-optimux.md §6](../../../docs/analisis-optimux.md#6-calculadora-c1-a-c9)) y corren en el navegador
+    (`frontend/src/modulos/reportes/calculadora.ts`). El servidor solo da las cifras reales de los pedidos creados en
+    el periodo, en cada moneda (nunca se mezclan): **% de confirmación** = confirmados ÷ decididos (confirmados y
+    cancelados: los pendientes todavía no dicen nada); **% de entrega** = entregados ÷ terminados (entregados,
+    devueltos y perdidos, la efectividad de ENV-10); **precio** y **flete promedio** de los confirmados, redondeados
+    en la unidad menor. Los porcentajes, con un decimal como el tablero. Suman lo borrado; del flete, solo las filas
+    que lo guardaron (desde el 18/12/2026). Las cifras por moneda entran en la huella del borrado.
 
 ## Pruebas
 
@@ -92,8 +102,10 @@ cargo test -p app --test reportes           # con PostgreSQL: el tablero con dos
 cargo test -p app --test motivos            # con PostgreSQL: los motivos de cancelación por producto (REP-07)
 cargo test -p app --test transportadoras_por_ciudad   # ENV-10, con el historial de la sincronización
 cargo test -p app --test efectividad_real   # REP-06, con las salidas de pendiente que atribuye la sincronización
+cargo test -p app --test calculadora        # CAL-05: las cifras por moneda, el dinero con ver_valores, la tienda y el borrado
 cargo test -p app --test borrado            # el borrado mensual: los reportes dan lo mismo antes y después
 cargo test -p app --test tiendas            # con una tienda, el tablero y el desempeño son solo suyos, también tras borrar
 cargo test -p app --test matriz_de_acceso   # cada ruta con y sin sesión y que no se vea nada de otra empresa
-make e2e                                    # e2e/pruebas/tablero.spec.ts, paridad.spec.ts, motivos.spec.ts y tiendas.spec.ts
+make e2e                                    # e2e/pruebas/tablero.spec.ts, paridad.spec.ts, motivos.spec.ts, tiendas.spec.ts y
+                                            # calculadora.spec.ts (sus fórmulas con un caso hecho a mano y la pantalla)
 ```

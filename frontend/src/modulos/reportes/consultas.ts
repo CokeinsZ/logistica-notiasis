@@ -19,6 +19,8 @@ export type ProductoCancelado = components['schemas']['ProductoCanceladoRespuest
 export type CiudadConTransportadoras = components['schemas']['CiudadConTransportadorasRespuesta'];
 export type Rendimiento = components['schemas']['RendimientoRespuesta'];
 export type CifrasDeEfectividad = components['schemas']['CifrasDeEfectividadRespuesta'];
+export type CifrasDeLaCalculadora = components['schemas']['CifrasDeLaCalculadoraRespuesta'];
+export type CifrasDeMoneda = components['schemas']['CifrasDeMonedaRespuesta'];
 
 // Las claves empiezan por el tema de los cambios en vivo que las recarga (`cascaron/eventos.ts`): el tablero
 // con `pedidos`; el desempeño con `pedidos` y `gestion`; los cortes con `cortes`.
@@ -49,6 +51,17 @@ export function useTransportadorasPorCiudad(rango: Rango, activo: boolean) {
     queryKey: ['tablero', ambito(), 'transportadoras-por-ciudad', rango.desde ?? '', rango.hasta ?? ''],
     queryFn: async () =>
       datos(await api.GET('/api/v1/tablero/transportadoras-por-ciudad', { params: { query: rango } })),
+    enabled: activo,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** CAL-05 · Las cifras reales de los pedidos creados en el rango, por moneda, para llenar la calculadora. Con la
+ * clave del tablero: se recargan con los mismos cambios en vivo. */
+export function useCifrasDeLaCalculadora(rango: Rango, activo: boolean) {
+  return useQuery({
+    queryKey: ['tablero', ambito(), 'calculadora', rango.desde ?? '', rango.hasta ?? ''],
+    queryFn: async () => datos(await api.GET('/api/v1/calculadora/cifras', { params: { query: rango } })),
     enabled: activo,
     placeholderData: keepPreviousData,
   });

@@ -2,3 +2,5 @@
 // cortes y sus horas (REP-05, COR-01 a COR-03, CFG-02). La lista de cada tarjeta y su descarga son de `pedidos`.
 export { PaginaTablero } from './PaginaTablero';
 export { PaginaDesempeno } from './PaginaDesempeno';
+// Fase 10: la calculadora de rentabilidad (CAL-01 a CAL-05), lo primero que se toma de Optimux.
+export { PaginaCalculadora } from './PaginaCalculadora';

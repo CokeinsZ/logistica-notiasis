@@ -496,6 +496,59 @@
         }
       }
     },
+    "/api/v1/calculadora/cifras": {
+      "get": {
+        "tags": [
+          "reportes"
+        ],
+        "summary": "Las cifras reales para llenar la calculadora (CAL-05): de los pedidos creados en el periodo, en cada moneda, el %\nde confirmación (de los decididos), el % de entrega (de los terminados) y, con `ver_valores`, el precio y el flete\npromedio de los confirmados. Sin fechas, los de hoy; hasta dos años. Pide `ver_pedidos`.",
+        "operationId": "cifras_de_la_calculadora",
+        "parameters": [
+          {
+            "name": "desde",
+            "in": "query",
+            "description": "El primer día (AAAA-MM-DD).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "hasta",
+            "in": "query",
+            "description": "El último día (AAAA-MM-DD).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Correcto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CifrasDeLaCalculadoraRespuesta"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin `ver_pedidos` (sin_permiso)",
+            "content": {
+              "application/problem+json": {}
+            }
+          },
+          "422": {
+            "description": "Una fecha mal escrita, al revés o un periodo de más de dos años (datos_invalidos)",
+            "content": {
+              "application/problem+json": {}
+            }
+          }
+        }
+      }
+    },
     "/api/v1/clientes/{cliente}/marcas/{id}": {
       "delete": {
         "tags": [
@@ -6725,6 +6778,105 @@
             "type": "integer",
             "format": "int32",
             "description": "Entregados, devueltos, perdidos y cancelados.",
+            "minimum": 0
+          }
+        }
+      },
+      "CifrasDeLaCalculadoraRespuesta": {
+        "type": "object",
+        "required": [
+          "hoy",
+          "desde",
+          "hasta",
+          "monedas",
+          "valores"
+        ],
+        "properties": {
+          "desde": {
+            "type": "string"
+          },
+          "hasta": {
+            "type": "string"
+          },
+          "hoy": {
+            "type": "string",
+            "description": "El día de la empresa."
+          },
+          "monedas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CifrasDeMonedaRespuesta"
+            },
+            "description": "Una por moneda (nunca se suman monedas distintas), por su código; vacía si no hay pedidos."
+          },
+          "valores": {
+            "type": "boolean",
+            "description": "Quien pregunta ve los valores (`ver_valores`): el precio y el flete promedio."
+          }
+        }
+      },
+      "CifrasDeMonedaRespuesta": {
+        "type": "object",
+        "description": "Las cifras reales de los pedidos creados en el periodo en una moneda.",
+        "required": [
+          "moneda",
+          "grupos",
+          "decididos",
+          "terminados"
+        ],
+        "properties": {
+          "decididos": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Confirmados y cancelados: la base del % de confirmación.",
+            "minimum": 0
+          },
+          "flete_promedio": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "El flete promedio de los confirmados, en la unidad menor. `null` sin confirmados o sin `ver_valores`."
+          },
+          "grupos": {
+            "$ref": "#/components/schemas/ConteoPorGrupo",
+            "description": "Los pedidos creados en el periodo en esta moneda, por grupo (los mismos del tablero)."
+          },
+          "moneda": {
+            "type": "string",
+            "example": "COP"
+          },
+          "porcentaje_confirmacion": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Confirmados ÷ decididos, en %, con un decimal. `null` sin decididos.",
+            "example": 72.5
+          },
+          "porcentaje_entrega": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Entregados ÷ terminados, en %, con un decimal. `null` sin terminados.",
+            "example": 81.3
+          },
+          "precio_promedio": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "El total promedio de los confirmados, en la unidad menor. `null` sin confirmados o sin `ver_valores`."
+          },
+          "terminados": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Entregados, devueltos y perdidos: la base del % de entrega.",
             "minimum": 0
           }
         }
@@ -14018,7 +14170,7 @@
     },
     {
       "name": "reportes",
-      "description": "El tablero de pedidos (por grupo, día, transportadora, ciudad y estado, con los duplicados, y cómo le fue a cada transportadora en cada ciudad) y el desempeño del equipo, con los motivos de cancelación"
+      "description": "El tablero de pedidos (por grupo, día, transportadora, ciudad y estado, con los duplicados, y cómo le fue a cada transportadora en cada ciudad), el desempeño del equipo con los motivos de cancelación y las cifras reales para la calculadora"
     },
     {
       "name": "cortes",

@@ -16,6 +16,7 @@ use plataforma::base_datos::UnidadDeTrabajo;
 use crate::aplicacion::puertos::{
     Agregados, ConfirmadosDe, FilaDeResultados, RepositorioReportes, SinMarcar,
 };
+use crate::dominio::calculadora::PedidosDeMoneda;
 use crate::dominio::cancelaciones::FilaDeCancelados;
 use crate::dominio::rendimiento::Cruce;
 use crate::dominio::{Periodo, PorGrupo};
@@ -63,8 +64,8 @@ pub async fn guardar_totales(
     borrados::guardar(c, empresa, pedidos).await
 }
 
-/// Lo que muestran el tablero y el desempeño de la empresa en todo su historial (sin los clientes duplicados, que
-/// necesitan los datos personales). Se compara antes y después de borrar.
+/// Lo que muestran el tablero, el desempeño y las cifras de la calculadora de la empresa en todo su historial (sin
+/// los clientes duplicados, que necesitan los datos personales). Se compara antes y después de borrar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Huella {
     por_grupo: PorGrupo,
@@ -76,6 +77,8 @@ pub struct Huella {
     cruces: Vec<Cruce>,
     /// REP-06.
     efectividad: Vec<ConfirmadosDe>,
+    /// CAL-05: por moneda, con el valor y el flete de lo confirmado.
+    por_moneda: Vec<PedidosDeMoneda>,
 }
 
 /// Retención · La [`Huella`] de los reportes de la empresa (o de una de sus tiendas: una fuente de `pedidos`). Si los
@@ -101,6 +104,7 @@ pub async fn huella(
         efectividad: ReportesPg
             .confirmados_por_persona(c, empresa, todo, tienda)
             .await?,
+        por_moneda: ReportesPg.por_moneda(c, empresa, todo, tienda).await?,
     })
 }
 

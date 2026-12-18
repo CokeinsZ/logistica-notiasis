@@ -5,7 +5,9 @@
 //!   (`ver_pedidos`).
 //! - `desempeno`: `GET /desempeno/hoy`, `GET /desempeno`, `GET /desempeno/motivos` (REP-07) y
 //!   `GET /desempeno/efectividad` (REP-06) (`ver_desempeno`).
+//! - `calculadora`: `GET /calculadora/cifras` (CAL-05) (`ver_pedidos`; el dinero, con `ver_valores`).
 
+mod calculadora;
 mod desempeno;
 mod tablero;
 
@@ -35,10 +37,11 @@ pub(crate) fn enrutador() -> OpenApiRouter<Estado> {
         .routes(routes!(desempeno::desempeno_por_dia))
         .routes(routes!(desempeno::motivos_de_cancelacion))
         .routes(routes!(desempeno::efectividad_real))
+        .routes(routes!(calculadora::cifras_de_la_calculadora))
 }
 
 #[derive(OpenApi)]
-#[openapi(tags((name = "reportes", description = "El tablero de pedidos (por grupo, día, transportadora, ciudad y estado, con los duplicados, y cómo le fue a cada transportadora en cada ciudad) y el desempeño del equipo, con los motivos de cancelación")))]
+#[openapi(tags((name = "reportes", description = "El tablero de pedidos (por grupo, día, transportadora, ciudad y estado, con los duplicados, y cómo le fue a cada transportadora en cada ciudad), el desempeño del equipo con los motivos de cancelación y las cifras reales para la calculadora")))]
 struct Documentacion;
 
 /// Un periodo de días (los dos incluidos), en la zona de la empresa.

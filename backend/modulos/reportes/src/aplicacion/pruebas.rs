@@ -20,6 +20,7 @@ use super::puertos::{
 };
 use super::{CasosDeUso, ErrorReportes};
 use crate::api::Equipo;
+use crate::dominio::calculadora::PedidosDeMoneda;
 use crate::dominio::cancelaciones::{FilaDeCancelados, MotivoContado, ProductoDelOrigen};
 use crate::dominio::rendimiento::{Cruce, TiempoDeEntrega};
 use crate::dominio::{Cifras, Periodo, PorGrupo, Resultado};
@@ -84,6 +85,8 @@ struct Datos {
     tiempos: Vec<TiempoDeEntrega>,
     /// REP-06.
     confirmados: Vec<ConfirmadosDe>,
+    /// CAL-05.
+    por_moneda: Vec<PedidosDeMoneda>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -301,6 +304,19 @@ impl RepositorioReportes<()> for Doble {
         self.0.lock().unwrap().tiendas.push(tienda);
         Ok(self.0.lock().unwrap().tiempos.clone())
     }
+
+    async fn por_moneda(
+        &self,
+        _c: &mut (),
+        _empresa: IdEmpresa,
+        periodo: Periodo,
+        tienda: Option<i64>,
+    ) -> Result<Vec<PedidosDeMoneda>, ErrorPersistencia> {
+        let mut datos = self.0.lock().unwrap();
+        datos.tiendas.push(tienda);
+        datos.consultas.push(periodo);
+        Ok(datos.por_moneda.clone())
+    }
 }
 
 #[async_trait]
@@ -413,8 +429,9 @@ async fn cada_consulta_lleva_la_tienda_de_trabajo() {
     casos.desempeno_por_dia(&en_una, None, None).await.unwrap();
     casos.motivos_de_cancelacion(&en_una, None, None).await.unwrap();
     casos.efectividad_real(&en_una, None, None).await.unwrap();
+    casos.cifras_de_la_calculadora(&en_una, None, None).await.unwrap();
     let tiendas = std::mem::take(&mut doble.0.lock().unwrap().tiendas);
-    assert_eq!(tiendas.len(), 10, "{tiendas:?}");
+    assert_eq!(tiendas.len(), 11, "{tiendas:?}");
     assert!(tiendas.iter().all(|t| *t == Some(7)), "{tiendas:?}");
 
     casos.tablero_ahora(&administrador(), None, None).await.unwrap();
@@ -789,4 +806,89 @@ async fn la_efectividad_real_pide_ver_desempeno_y_va_por_persona_con_lo_sin_marc
         .unwrap();
     assert_eq!(e.periodo.desde, date(2026, 8, 7));
     assert_eq!(doble.0.lock().unwrap().consultas.last(), Some(&e.periodo));
+}
+
+#[tokio::test]
+async fn las_cifras_de_la_calculadora_piden_ver_pedidos_y_el_dinero_ver_valores() {
+    let doble = Doble::default();
+    doble.0.lock().unwrap().por_moneda = vec![
+        PedidosDeMoneda {
+            moneda: "COP".to_owned(),
+            grupos: PorGrupo {
+                pendiente_confirmacion: 1,
+                cancelado: 1,
+                en_camino: 1,
+                entregado: 2,
+                devolucion: 1,
+                ..PorGrupo::default()
+            },
+            valor_confirmados: 400_000,
+            flete_confirmados: 88_000,
+            confirmados_con_flete: 4,
+        },
+        PedidosDeMoneda {
+            moneda: "GTQ".to_owned(),
+            grupos: PorGrupo {
+                entregado: 1,
+                ..PorGrupo::default()
+            },
+            valor_confirmados: 12_345,
+            flete_confirmados: 2_500,
+            confirmados_con_flete: 1,
+        },
+    ];
+    let casos = casos(&doble);
+    assert!(matches!(
+        casos
+            .cifras_de_la_calculadora(&con(&[Permiso::VerDesempeno]), None, None)
+            .await,
+        Err(ErrorReportes::SinPermiso)
+    ));
+
+    // Sin `ver_valores`: los porcentajes sí, el precio y el flete no.
+    let c = casos
+        .cifras_de_la_calculadora(&con(&[Permiso::VerPedidos]), None, None)
+        .await
+        .unwrap();
+    assert!(!c.valores);
+    assert_eq!((c.hoy, c.periodo.desde, c.periodo.hasta), (HOY, HOY, HOY));
+    let cop = &c.monedas[0];
+    // 4 confirmados de 5 decididos; 2 entregados de 3 terminados.
+    assert_eq!((cop.confirmacion, cop.entrega), (Some(80.0), Some(66.7)));
+    assert_eq!((cop.precio_promedio, cop.flete_promedio), (None, None));
+
+    let c = casos
+        .cifras_de_la_calculadora(
+            &con(&[Permiso::VerPedidos, Permiso::VerValores]),
+            Some(AYER),
+            Some(HOY),
+        )
+        .await
+        .unwrap();
+    assert!(c.valores);
+    assert_eq!((c.periodo.desde, c.periodo.hasta), (AYER, HOY));
+    let monedas: Vec<_> = c.monedas.iter().map(|m| m.moneda.as_str()).collect();
+    assert_eq!(monedas, ["COP", "GTQ"], "cada moneda aparte");
+    assert_eq!(
+        (c.monedas[0].precio_promedio, c.monedas[0].flete_promedio),
+        (Some(100_000), Some(22_000))
+    );
+    assert_eq!(
+        (c.monedas[1].precio_promedio, c.monedas[1].flete_promedio),
+        (Some(12_345), Some(2_500))
+    );
+
+    // Las fechas al revés o de más de dos años, como en el tablero.
+    assert!(matches!(
+        casos
+            .cifras_de_la_calculadora(&administrador(), Some(HOY), Some(AYER))
+            .await,
+        Err(ErrorReportes::Datos(_))
+    ));
+    assert!(matches!(
+        casos
+            .cifras_de_la_calculadora(&administrador(), Some(date(2024, 12, 4)), Some(HOY))
+            .await,
+        Err(ErrorReportes::Datos(_))
+    ));
 }

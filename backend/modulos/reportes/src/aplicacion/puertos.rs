@@ -9,6 +9,7 @@ use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use nucleo::{ErrorPersistencia, IdEmpresa, IdUsuario};
 
+use crate::dominio::calculadora::PedidosDeMoneda;
 use crate::dominio::cancelaciones::FilaDeCancelados;
 use crate::dominio::rendimiento::{Cruce, TiempoDeEntrega};
 use crate::dominio::{Periodo, PorGrupo, Resultado};
@@ -206,6 +207,16 @@ pub(crate) trait RepositorioReportes<C: Send>: Send + Sync + fmt::Debug {
         periodo: Periodo,
         tienda: Option<i64>,
     ) -> Result<Vec<TiempoDeEntrega>, ErrorPersistencia>;
+
+    /// CAL-05 · Los pedidos creados en el periodo (sin retirar), en cada moneda: por grupo y con las sumas de los
+    /// totales y los fletes de los confirmados, también los borrados. Ordenados por moneda.
+    async fn por_moneda(
+        &self,
+        c: &mut C,
+        empresa: IdEmpresa,
+        periodo: Periodo,
+        tienda: Option<i64>,
+    ) -> Result<Vec<PedidosDeMoneda>, ErrorPersistencia>;
 }
 
 /// Lo que se necesita de los ajustes de la empresa.

@@ -16,7 +16,7 @@ import { PaginaPlantillas } from '@modulos/notificaciones';
 import { PaginaEstados, PaginaPedidos } from '@modulos/pedidos';
 import { PaginaPlataforma } from '@modulos/plataforma';
 import { PaginaProductos } from '@modulos/productos';
-import { PaginaDesempeno, PaginaTablero } from '@modulos/reportes';
+import { PaginaCalculadora, PaginaDesempeno, PaginaTablero } from '@modulos/reportes';
 
 /** EMP-21 · Empezó una pausa activa (la API responde 403 `pausa_activa`): el selector trae hasta cuándo y la app
  * muestra la pantalla de pausa. */
@@ -66,6 +66,7 @@ const enrutador = createBrowserRouter([
           { path: 'pedidos', element: <Permitida seccion="pedidos"><PaginaPedidos FichaDeGestion={FichaGestion} /></Permitida> },
           { path: 'tablero', element: <Permitida seccion="tablero"><PaginaTablero /></Permitida> },
           { path: 'desempeno', element: <Permitida seccion="desempeno"><PaginaDesempeno /></Permitida> },
+          { path: 'calculadora', element: <Permitida seccion="calculadora"><PaginaCalculadora /></Permitida> },
           { path: 'dropi', element: <Permitida seccion="dropi"><PaginaDropi /></Permitida> },
           { path: 'estados', element: <Permitida seccion="estados"><PaginaEstados /></Permitida> },
           { path: 'envios', element: <Permitida seccion="envios"><PaginaEnvios /></Permitida> },
