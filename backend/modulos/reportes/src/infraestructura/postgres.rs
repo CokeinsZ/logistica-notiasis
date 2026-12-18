@@ -18,10 +18,12 @@ use crate::aplicacion::puertos::{
     Agregados, Ciudad, ClienteDuplicado, ConfirmadosDe, Duplicados, EstadoContado, FilaDeResultados,
     PedidoDuplicado, RepositorioReportes, SinMarcar, ValorPorMoneda,
 };
-use crate::dominio::calculadora::{PedidosDeMoneda, avanzo};
-use crate::dominio::cancelaciones::{FilaDeCancelados, ProductoDelOrigen};
+use crate::dominio::cancelaciones::{FilaDeCancelados, ProductoDelOrigen, ValorDeMotivo};
+use crate::dominio::dinero::{PedidosDeMoneda, Sumas};
 use crate::dominio::rendimiento::{Cruce, TiempoDeEntrega};
+use crate::dominio::rentabilidad::FilaDeRentabilidad;
 use crate::dominio::{Periodo, PorGrupo, Resultado};
+use crate::infraestructura::dinero::{POR_DIA_DE_PRODUCTO, partes_de_producto};
 
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct ReportesPg;
@@ -84,7 +86,7 @@ struct FilaTiempo {
 
 /// Ordena de más a menos pedidos; entre iguales, por nombre (el sistema anterior los dejaba en el orden en que
 /// aparecían).
-/// CAL-05 · Los pedidos de una moneda y un grupo, con la suma de sus totales y de los fletes que se conocen.
+/// DIN-04, DIN-05 y CAL-05 · Los pedidos de una moneda y un grupo, con sus sumas de dinero.
 #[derive(sqlx::FromRow)]
 struct FilaDeMoneda {
     moneda: String,
@@ -93,6 +95,61 @@ struct FilaDeMoneda {
     valor: i64,
     flete: i64,
     con_flete: i64,
+    costo: i64,
+    con_costo: i64,
+    ganancia: i64,
+    con_ganancia: i64,
+    exactas: i64,
+}
+
+impl FilaDeMoneda {
+    fn sumas(&self) -> Sumas {
+        Sumas {
+            pedidos: contar(self.pedidos),
+            valor: self.valor,
+            flete: self.flete,
+            con_flete: contar(self.con_flete),
+            costo: self.costo,
+            con_costo: contar(self.con_costo),
+            ganancia: self.ganancia,
+            con_ganancia: contar(self.con_ganancia),
+            exactas: contar(self.exactas),
+        }
+    }
+}
+
+/// DIN-07 · Los pedidos de un producto en una moneda y un grupo, con su parte del dinero.
+#[derive(sqlx::FromRow)]
+struct FilaDeProducto {
+    producto_id_externo: Option<i64>,
+    nombre_producto: String,
+    moneda: String,
+    grupo: String,
+    pedidos: i64,
+    valor: i64,
+    flete: i64,
+    con_flete: i64,
+    costo: i64,
+    con_costo: i64,
+    ganancia: i64,
+    con_ganancia: i64,
+    exactas: i64,
+}
+
+impl FilaDeProducto {
+    fn sumas(&self) -> Sumas {
+        Sumas {
+            pedidos: contar(self.pedidos),
+            valor: self.valor,
+            flete: self.flete,
+            con_flete: contar(self.con_flete),
+            costo: self.costo,
+            con_costo: contar(self.con_costo),
+            ganancia: self.ganancia,
+            con_ganancia: contar(self.con_ganancia),
+            exactas: contar(self.exactas),
+        }
+    }
 }
 
 fn de_mas_a_menos<T>(filas: &mut [T], total: impl Fn(&T) -> u32, nombre: impl Fn(&T) -> String) {
@@ -415,30 +472,41 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
         &self,
         c: &mut UnidadDeTrabajo,
         empresa: IdEmpresa,
-        periodo: Periodo,
+        desde: Option<Date>,
+        hasta: Option<Date>,
         tienda: Option<i64>,
     ) -> Result<Vec<PedidosDeMoneda>, ErrorPersistencia> {
-        // Lo borrado antes del 18/12/2026 no guardó la suma de los fletes (NULL): esas filas no entran en el
-        // promedio del flete, pero sí en los conteos y en el valor.
+        // El dinero de cada pedido sale de `pedidos.v_dinero` (el costo, si todas sus líneas lo tienen; la ganancia
+        // exacta o la estimada). Lo borrado antes del 18/12/2026 no guardó el flete (NULL) y lo de antes de la fase 11,
+        // ni el costo ni la ganancia: esas filas cuentan en los conteos y en el valor, no en lo demás.
         let filas: Vec<FilaDeMoneda> = sqlx::query_as(
             "SELECT moneda, grupo, sum(pedidos)::bigint AS pedidos, coalesce(sum(total), 0)::bigint AS valor, \
-                    coalesce(sum(flete), 0)::bigint AS flete, coalesce(sum(con_flete), 0)::bigint AS con_flete \
+                    coalesce(sum(flete), 0)::bigint AS flete, coalesce(sum(con_flete), 0)::bigint AS con_flete, \
+                    coalesce(sum(costo), 0)::bigint AS costo, coalesce(sum(con_costo), 0)::bigint AS con_costo, \
+                    coalesce(sum(ganancia), 0)::bigint AS ganancia, \
+                    coalesce(sum(con_ganancia), 0)::bigint AS con_ganancia, \
+                    coalesce(sum(exactas), 0)::bigint AS exactas \
              FROM ( \
-               SELECT moneda, grupo::text AS grupo, 1 AS pedidos, total::bigint AS total, flete::bigint AS flete, \
-                      1 AS con_flete \
-               FROM pedidos.v_pedido \
-               WHERE empresa_id = $1 AND fecha_creacion BETWEEN $2 AND $3 AND ($4::bigint IS NULL OR fuente_id = $4) \
+               SELECT p.moneda, p.grupo::text AS grupo, 1 AS pedidos, p.total::bigint AS total, \
+                      p.flete::bigint AS flete, 1 AS con_flete, d.costo, (d.costo IS NOT NULL)::int AS con_costo, \
+                      d.ganancia, (d.ganancia IS NOT NULL)::int AS con_ganancia, d.exacta::int AS exactas \
+               FROM pedidos.v_pedido p \
+               JOIN pedidos.v_dinero d ON d.empresa_id = p.empresa_id AND d.pedido_id = p.id \
+               WHERE p.empresa_id = $1 AND ($2::date IS NULL OR p.fecha_creacion >= $2) \
+                 AND ($3::date IS NULL OR p.fecha_creacion <= $3) AND ($4::bigint IS NULL OR p.fuente_id = $4) \
                UNION ALL \
-               SELECT moneda, grupo::text, pedidos, total, flete, CASE WHEN flete IS NULL THEN 0 ELSE pedidos END \
+               SELECT moneda, grupo::text, pedidos, total, flete, CASE WHEN flete IS NULL THEN 0 ELSE pedidos END, \
+                      costo, coalesce(con_costo, 0), ganancia, coalesce(con_ganancia, 0), coalesce(exactas, 0) \
                FROM reportes.pedidos_borrados \
-               WHERE empresa_id = $1 AND fecha BETWEEN $2 AND $3 AND ($4::bigint IS NULL OR fuente_id = $4) \
+               WHERE empresa_id = $1 AND ($2::date IS NULL OR fecha >= $2) AND ($3::date IS NULL OR fecha <= $3) \
+                 AND ($4::bigint IS NULL OR fuente_id = $4) \
              ) p \
              GROUP BY moneda, grupo \
              ORDER BY moneda, grupo",
         )
         .bind(empresa.valor())
-        .bind(periodo.desde.to_sqlx())
-        .bind(periodo.hasta.to_sqlx())
+        .bind(desde.map(ToSqlx::to_sqlx))
+        .bind(hasta.map(ToSqlx::to_sqlx))
         .bind(tienda)
         .fetch_all(c.conexion())
         .await
@@ -454,14 +522,116 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
             let Some(m) = monedas.last_mut() else {
                 continue;
             };
-            sumar(&mut m.grupos, &f.grupo, f.pedidos)?;
-            if avanzo(&f.grupo) {
-                m.valor_confirmados += f.valor;
-                m.flete_confirmados += f.flete;
-                m.confirmados_con_flete += contar(f.con_flete);
-            }
+            m.grupos.insert(f.grupo.clone(), f.sumas());
         }
         Ok(monedas)
+    }
+
+    async fn valor_de_cancelados(
+        &self,
+        c: &mut UnidadDeTrabajo,
+        empresa: IdEmpresa,
+        periodo: Periodo,
+        tienda: Option<i64>,
+    ) -> Result<Vec<ValorDeMotivo>, ErrorPersistencia> {
+        // Los mismos cancelados de `cancelados` (el resultado que gana en cada pedido y día para el equipo), con el
+        // total y la moneda de su pedido: los retirados no tienen valor.
+        let filas: Vec<(Option<String>, String, i64)> = sqlx::query_as(
+            "WITH g AS ( \
+               SELECT id, pedido_id, fecha_operacion, registrada_en, resultado, motivo_id, \
+                      CASE resultado WHEN 'confirmado' THEN 3 WHEN 'cancelado' THEN 2 ELSE 1 END AS prioridad \
+               FROM gestion.v_gestion \
+               WHERE empresa_id = $1 AND proceso = 'confirmacion' AND fecha_operacion BETWEEN $2 AND $3 \
+                 AND ($4::bigint IS NULL OR EXISTS (SELECT 1 FROM pedidos.v_fuente_del_pedido f \
+                      WHERE f.empresa_id = $1 AND f.id = v_gestion.pedido_id AND f.fuente_id = $4))), \
+             equipo AS ( \
+               SELECT DISTINCT ON (fecha_operacion, pedido_id) fecha_operacion, pedido_id, resultado, motivo_id \
+               FROM g ORDER BY fecha_operacion, pedido_id, prioridad DESC, registrada_en DESC, id DESC) \
+             SELECT motivo, moneda, sum(valor)::bigint FROM ( \
+               SELECT m.nombre AS motivo, p.moneda, sum(p.total) AS valor \
+               FROM equipo e \
+               JOIN pedidos.v_pedido p ON p.empresa_id = $1 AND p.id = e.pedido_id \
+               LEFT JOIN gestion.v_motivo m ON m.empresa_id = $1 AND m.id = e.motivo_id \
+               WHERE e.resultado = 'cancelado' \
+               GROUP BY m.nombre, p.moneda \
+               UNION ALL \
+               SELECT motivo, moneda, sum(valor) FROM reportes.cancelaciones_borradas \
+               WHERE empresa_id = $1 AND fecha BETWEEN $2 AND $3 AND ($4::bigint IS NULL OR fuente_id = $4) \
+                 AND moneda IS NOT NULL AND valor IS NOT NULL \
+               GROUP BY motivo, moneda \
+             ) t GROUP BY motivo, moneda ORDER BY motivo, moneda",
+        )
+        .bind(empresa.valor())
+        .bind(periodo.desde.to_sqlx())
+        .bind(periodo.hasta.to_sqlx())
+        .bind(tienda)
+        .fetch_all(c.conexion())
+        .await
+        .map_err(a_error_persistencia)?;
+        Ok(filas
+            .into_iter()
+            .map(|(motivo, moneda, valor)| ValorDeMotivo {
+                motivo,
+                moneda,
+                valor,
+            })
+            .collect())
+    }
+
+    async fn rentabilidad(
+        &self,
+        c: &mut UnidadDeTrabajo,
+        empresa: IdEmpresa,
+        periodo: Periodo,
+        tienda: Option<i64>,
+    ) -> Result<Vec<FilaDeRentabilidad>, ErrorPersistencia> {
+        // Cada línea se lleva su parte del dinero de su pedido: según su costo si todas las líneas lo tienen; si no,
+        // según sus unidades. Lo borrado sin moneda (antes de la fase 11) no entra.
+        let partes = partes_de_producto("l.empresa_id = $1 AND l.fecha_creacion BETWEEN $2 AND $3");
+        let filas: Vec<FilaDeProducto> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "WITH {partes}, por_dia AS ({POR_DIA_DE_PRODUCTO}) \
+             SELECT producto_id_externo, nombre_producto, moneda, grupo, sum(pedidos)::bigint AS pedidos, \
+                    coalesce(sum(valor), 0)::bigint AS valor, coalesce(sum(flete), 0)::bigint AS flete, \
+                    coalesce(sum(con_flete), 0)::bigint AS con_flete, coalesce(sum(costo), 0)::bigint AS costo, \
+                    coalesce(sum(con_costo), 0)::bigint AS con_costo, \
+                    coalesce(sum(ganancia), 0)::bigint AS ganancia, \
+                    coalesce(sum(con_ganancia), 0)::bigint AS con_ganancia, \
+                    coalesce(sum(exactas), 0)::bigint AS exactas \
+             FROM ( \
+               SELECT producto_id_externo, nombre_producto, moneda, grupo, pedidos, valor, flete, pedidos AS con_flete, \
+                      costo, con_costo, ganancia, con_ganancia, exactas \
+               FROM por_dia \
+               WHERE ($4::bigint IS NULL OR fuente_id = $4) \
+               UNION ALL \
+               SELECT producto_id_externo, nombre_producto, moneda, grupo::text, pedidos, valor, flete, \
+                      CASE WHEN flete IS NULL THEN 0 ELSE pedidos END, costo, con_costo, ganancia, con_ganancia, \
+                      exactas \
+               FROM reportes.productos_borrados \
+               WHERE empresa_id = $1 AND fecha BETWEEN $2 AND $3 AND ($4::bigint IS NULL OR fuente_id = $4) \
+                 AND moneda IS NOT NULL \
+             ) t \
+             GROUP BY 1, 2, 3, 4 \
+             ORDER BY 1, 2, 3, 4"
+        )))
+        .bind(empresa.valor())
+        .bind(periodo.desde.to_sqlx())
+        .bind(periodo.hasta.to_sqlx())
+        .bind(tienda)
+        .fetch_all(c.conexion())
+        .await
+        .map_err(a_error_persistencia)?;
+        Ok(filas
+            .into_iter()
+            .map(|f| FilaDeRentabilidad {
+                producto: ProductoDelOrigen {
+                    id_externo: f.producto_id_externo,
+                    nombre: f.nombre_producto.clone(),
+                },
+                moneda: f.moneda.clone(),
+                grupo: f.grupo.clone(),
+                sumas: f.sumas(),
+            })
+            .collect())
     }
 
     async fn duplicados(

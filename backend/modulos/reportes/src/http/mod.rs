@@ -6,9 +6,12 @@
 //! - `desempeno`: `GET /desempeno/hoy`, `GET /desempeno`, `GET /desempeno/motivos` (REP-07) y
 //!   `GET /desempeno/efectividad` (REP-06) (`ver_desempeno`).
 //! - `calculadora`: `GET /calculadora/cifras` (CAL-05) (`ver_pedidos`; el dinero, con `ver_valores`).
+//! - `dinero`: las respuestas del dinero (fase 11) y `GET /tablero/rentabilidad` (DIN-07) (`ver_pedidos` y
+//!   `ver_valores`).
 
 mod calculadora;
 mod desempeno;
+mod dinero;
 mod tablero;
 
 use std::sync::Arc;
@@ -38,6 +41,7 @@ pub(crate) fn enrutador() -> OpenApiRouter<Estado> {
         .routes(routes!(desempeno::motivos_de_cancelacion))
         .routes(routes!(desempeno::efectividad_real))
         .routes(routes!(calculadora::cifras_de_la_calculadora))
+        .routes(routes!(dinero::rentabilidad))
 }
 
 #[derive(OpenApi)]
@@ -76,6 +80,15 @@ impl PeriodoPeticion {
             )),
         }
     }
+}
+
+/// Una suma de dinero en una moneda (nunca se suman monedas distintas).
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ValorPorMonedaRespuesta {
+    #[schema(example = "COP")]
+    pub(crate) moneda: String,
+    /// En la unidad menor de la moneda.
+    pub(crate) total: i64,
 }
 
 /// Cuántos pedidos hay en cada grupo.

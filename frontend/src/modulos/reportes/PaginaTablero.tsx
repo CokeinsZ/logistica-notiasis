@@ -11,6 +11,7 @@ import { useTransportadoraDeLaLista } from '@modulos/envios';
 import { claseDeGrupo, FichaPedido, GRUPOS, ListaDePedidos, type FiltroDeLista, type GrupoEstado } from '@modulos/pedidos';
 
 import { useTableroAhora, useTableroPeriodo, type ConteoPorGrupo, type TableroPeriodo } from './consultas';
+import { ComportamientoDiario, DineroAhoraMismo, DineroDelPeriodoTarjetas, RentabilidadPorProducto, valorDelGrupo } from './DineroDelTablero';
 import { numero, porcentaje } from './formato';
 import { GraficoApilado, type Serie } from './GraficoApilado';
 import { ATAJOS_AHORA, ATAJOS_PERIODO, enOrden, resolver, textoDeRango, type Eleccion, type Rango } from './rangos';
@@ -76,6 +77,7 @@ function Indicador({
   parte,
   clase,
   color,
+  monto,
   alAbrir,
 }: {
   titulo: string;
@@ -84,6 +86,8 @@ function Indicador({
   parte?: string;
   clase?: string;
   color?: string;
+  /** DIN-04 · El valor de esos pedidos, con `ver_valores`. */
+  monto?: ReactNode;
   alAbrir?: () => void;
 }) {
   const contenido = (
@@ -98,6 +102,7 @@ function Indicador({
         {parte && <> <em>{parte}</em></>}
       </strong>
       <small>{detalle}</small>
+      {monto && <small className="monto-de-tarjeta">{monto}</small>}
     </>
   );
   return alAbrir ? (
@@ -300,6 +305,11 @@ export function PaginaTablero() {
           />
         </div>
       )}
+      {ahora.data?.dinero && ahora.data.dinero.length > 0 && (
+        <div className={ahora.isPlaceholderData ? 'recargando' : undefined}>
+          <DineroAhoraMismo dinero={ahora.data.dinero} />
+        </div>
+      )}
 
       <h3 className="parte" id="parte-periodo">
         Pedidos creados en el periodo
@@ -324,13 +334,21 @@ export function PaginaTablero() {
         <div className={periodo.isPlaceholderData ? 'recargando' : undefined}>
           <p className="pequeno">Pedidos creados {textoDeRango({ desde: p.desde, hasta: p.hasta })}.</p>
           <div className="indicadores" role="group" aria-labelledby="parte-periodo">
-            <Indicador titulo="Pedidos creados" valor={numero(t.total)} parte="100%" detalle="total del periodo" alAbrir={enPeriodo('Pedidos creados', TODOS_LOS_GRUPOS)} />
+            <Indicador
+              titulo="Pedidos creados"
+              valor={numero(t.total)}
+              parte="100%"
+              detalle="total del periodo"
+              monto={valorDelGrupo(p.dinero, 'total')}
+              alAbrir={enPeriodo('Pedidos creados', TODOS_LOS_GRUPOS)}
+            />
             <Indicador
               titulo="Confirmados"
               valor={numero(t.confirmados)}
               parte={parte(t.confirmados)}
               detalle="del total de pedidos"
               clase="texto-bien"
+              monto={valorDelGrupo(p.dinero, 'confirmados')}
               alAbrir={enPeriodo('Confirmados', CONFIRMADOS)}
             />
             <Indicador
@@ -340,6 +358,7 @@ export function PaginaTablero() {
               detalle="del total de pedidos"
               clase={t.pendiente_confirmacion ? 'texto-mal' : undefined}
               color={COLOR.pendiente_confirmacion}
+              monto={valorDelGrupo(p.dinero, 'pendiente_confirmacion')}
               alAbrir={enPeriodo('Pendientes de confirmar', ['pendiente_confirmacion'])}
             />
             <Indicador
@@ -348,6 +367,7 @@ export function PaginaTablero() {
               parte={parte(t.cancelado)}
               detalle="del total de pedidos"
               color={COLOR.cancelado}
+              monto={valorDelGrupo(p.dinero, 'cancelado')}
               alAbrir={enPeriodo('Cancelados', ['cancelado'])}
             />
             <Indicador
@@ -356,6 +376,7 @@ export function PaginaTablero() {
               parte={parte(t.por_despachar)}
               detalle="confirmados, aún no salen"
               color={COLOR.por_despachar}
+              monto={valorDelGrupo(p.dinero, 'por_despachar')}
               alAbrir={enPeriodo('Por despachar', ['por_despachar'])}
             />
             <Indicador
@@ -364,6 +385,7 @@ export function PaginaTablero() {
               parte={parte(t.en_camino)}
               detalle="en tránsito con la transportadora"
               color={COLOR.en_camino}
+              monto={valorDelGrupo(p.dinero, 'en_camino')}
               alAbrir={enPeriodo('En camino', ['en_camino'])}
             />
             <Indicador
@@ -372,6 +394,7 @@ export function PaginaTablero() {
               parte={parte(t.en_oficina)}
               detalle="para reclamar"
               color={COLOR.en_oficina}
+              monto={valorDelGrupo(p.dinero, 'en_oficina')}
               alAbrir={enPeriodo('En oficina para reclamar', ['en_oficina'])}
             />
             <Indicador
@@ -381,6 +404,7 @@ export function PaginaTablero() {
               detalle="requieren gestión"
               clase={t.novedad ? 'texto-mal' : undefined}
               color={COLOR.novedad}
+              monto={valorDelGrupo(p.dinero, 'novedad')}
               alAbrir={enPeriodo('Con novedad', ['novedad'])}
             />
             <Indicador
@@ -390,6 +414,7 @@ export function PaginaTablero() {
               detalle="del total de pedidos"
               clase="texto-bien"
               color={COLOR.entregado}
+              monto={valorDelGrupo(p.dinero, 'entregado')}
               alAbrir={enPeriodo('Entregados', ['entregado'])}
             />
             <Indicador
@@ -399,6 +424,7 @@ export function PaginaTablero() {
               detalle="del total de pedidos"
               clase={t.devolucion ? 'texto-mal' : undefined}
               color={COLOR.devolucion}
+              monto={valorDelGrupo(p.dinero, 'devolucion')}
               alAbrir={enPeriodo('Devoluciones', ['devolucion'])}
             />
             <Indicador
@@ -407,6 +433,7 @@ export function PaginaTablero() {
               parte={parte(t.indemnizado_perdido)}
               detalle="indemnizados, siniestros, incautados"
               color={COLOR.indemnizado_perdido}
+              monto={valorDelGrupo(p.dinero, 'indemnizado_perdido')}
               alAbrir={enPeriodo('Indemnizado o perdido', ['indemnizado_perdido'])}
             />
             {t.sin_estado > 0 && (
@@ -446,6 +473,17 @@ export function PaginaTablero() {
               />
             )}
           </div>
+
+          {p.dinero && p.dinero.length > 0 && (
+            <>
+              <h3 className="parte">Dinero del periodo</h3>
+              <p className="pequeno">
+                De los confirmados (lo que avanzó). La ganancia es lo que deja un pedido si se entrega: la exacta de Dropi cuando ya llegó su
+                detalle y, mientras tanto, la estimada (total − costo del producto − flete).
+              </p>
+              <DineroDelPeriodoTarjetas dinero={p.dinero} />
+            </>
+          )}
 
           <h3 className="parte">Pedidos por día y estado</h3>
           <div className="tarjeta">
@@ -500,6 +538,20 @@ export function PaginaTablero() {
               </details>
             )}
           </div>
+
+          {p.dias.length > 0 && (
+            <>
+              <h3 className="parte">Comportamiento diario</h3>
+              <ComportamientoDiario desde={p.desde} hasta={p.hasta} dias={p.dias} />
+            </>
+          )}
+
+          {p.dinero && (
+            <>
+              <h3 className="parte">Rentabilidad por producto</h3>
+              <RentabilidadPorProducto rango={{ desde: p.desde, hasta: p.hasta }} />
+            </>
+          )}
 
           <h3 className="parte">Por transportadora</h3>
           {p.transportadoras.length === 0 ? (

@@ -8,6 +8,7 @@ use nucleo::{ErrorPersistencia, IdEmpresa};
 use plataforma::base_datos::{UnidadDeTrabajo, a_error_persistencia};
 
 use crate::api::TotalesGuardados;
+use crate::infraestructura::dinero::{POR_DIA_DE_PRODUCTO, partes_de_producto};
 
 async fn ejecutar(
     c: &mut UnidadDeTrabajo,
@@ -24,43 +25,74 @@ async fn ejecutar(
     Ok(())
 }
 
+/// Como [`ejecutar`], con una consulta armada en el código con partes fijas (nunca con datos: van como parámetros).
+async fn ejecutar_dinamica(
+    c: &mut UnidadDeTrabajo,
+    consulta: String,
+    empresa: IdEmpresa,
+    pedidos: &[i64],
+) -> Result<(), ErrorPersistencia> {
+    sqlx::query(sqlx::AssertSqlSafe(consulta))
+        .bind(empresa.valor())
+        .bind(pedidos)
+        .execute(c.conexion())
+        .await
+        .map_err(a_error_persistencia)?;
+    Ok(())
+}
+
 pub(crate) async fn guardar(
     c: &mut UnidadDeTrabajo,
     empresa: IdEmpresa,
     pedidos: &[i64],
 ) -> Result<TotalesGuardados, ErrorPersistencia> {
-    // Lo que agrupa el tablero (REP-01 a REP-04), sin los retirados (la vista no los trae), con la suma de los
-    // fletes para la calculadora (CAL-05). Si la fila ya existía sin flete (guardada antes del 18/12/2026), sigue
-    // sin él: su suma no estaría completa.
+    // Lo que agrupa el tablero (REP-01 a REP-04), sin los retirados (la vista no los trae), con su dinero: la suma de
+    // los fletes (CAL-05) y de los costos y las ganancias de los que los tienen (DIN-04, DIN-05). Si la fila ya existía
+    // sin esas sumas (guardada antes), sigue sin ellas: no estarían completas.
     ejecutar(
         c,
         "INSERT INTO reportes.pedidos_borrados AS t \
            (empresa_id, fecha, fuente_id, grupo, estado, transportadora, departamento, ciudad, municipio_id, moneda, \
-            pedidos, total, flete) \
-         SELECT empresa_id, fecha_creacion, fuente_id, grupo, estado, transportadora, departamento, ciudad, \
-                municipio_id, moneda, count(*), coalesce(sum(total), 0), coalesce(sum(flete), 0) \
-         FROM pedidos.v_pedido WHERE empresa_id = $1 AND id = ANY($2) \
-         GROUP BY empresa_id, fecha_creacion, fuente_id, grupo, estado, transportadora, departamento, ciudad, \
-                  municipio_id, moneda \
+            pedidos, total, flete, costo, con_costo, ganancia, con_ganancia, exactas) \
+         SELECT p.empresa_id, p.fecha_creacion, p.fuente_id, p.grupo, p.estado, p.transportadora, p.departamento, \
+                p.ciudad, p.municipio_id, p.moneda, count(*), coalesce(sum(p.total), 0), coalesce(sum(p.flete), 0), \
+                coalesce(sum(d.costo), 0), count(d.costo), coalesce(sum(d.ganancia), 0), count(d.ganancia), \
+                count(*) FILTER (WHERE d.exacta) \
+         FROM pedidos.v_pedido p JOIN pedidos.v_dinero d ON d.empresa_id = p.empresa_id AND d.pedido_id = p.id \
+         WHERE p.empresa_id = $1 AND p.id = ANY($2) \
+         GROUP BY p.empresa_id, p.fecha_creacion, p.fuente_id, p.grupo, p.estado, p.transportadora, p.departamento, \
+                  p.ciudad, p.municipio_id, p.moneda \
          ON CONFLICT ON CONSTRAINT pedidos_borrados_uk \
          DO UPDATE SET pedidos = t.pedidos + EXCLUDED.pedidos, total = t.total + EXCLUDED.total, \
-                       flete = t.flete + EXCLUDED.flete",
+                       flete = t.flete + EXCLUDED.flete, costo = t.costo + EXCLUDED.costo, \
+                       con_costo = t.con_costo + EXCLUDED.con_costo, ganancia = t.ganancia + EXCLUDED.ganancia, \
+                       con_ganancia = t.con_ganancia + EXCLUDED.con_ganancia, exactas = t.exactas + EXCLUDED.exactas",
         empresa,
         pedidos,
     )
     .await?;
-    // Las unidades de cada producto.
-    ejecutar(
+    // Las unidades de cada producto y su parte del dinero de cada pedido (DIN-07), redondeada por día como en la
+    // rentabilidad.
+    ejecutar_dinamica(
         c,
-        "INSERT INTO reportes.productos_borrados AS t \
-           (empresa_id, fecha, fuente_id, grupo, producto_id, producto_id_externo, nombre_producto, pedidos, unidades) \
-         SELECT l.empresa_id, l.fecha_creacion, p.fuente_id, p.grupo, l.producto_id, l.producto_id_externo, \
-                l.nombre_producto, count(DISTINCT l.pedido_id), sum(l.cantidad) \
-         FROM pedidos.v_linea l JOIN pedidos.v_pedido p ON p.id = l.pedido_id AND p.empresa_id = l.empresa_id \
-         WHERE l.empresa_id = $1 AND l.pedido_id = ANY($2) \
-         GROUP BY 1, 2, 3, 4, 5, 6, 7 \
-         ON CONFLICT ON CONSTRAINT productos_borrados_uk \
-         DO UPDATE SET pedidos = t.pedidos + EXCLUDED.pedidos, unidades = t.unidades + EXCLUDED.unidades",
+        format!(
+            "WITH {partes}, por_dia AS ({POR_DIA_DE_PRODUCTO}) \
+             INSERT INTO reportes.productos_borrados AS t \
+               (empresa_id, fecha, fuente_id, grupo, producto_id, producto_id_externo, nombre_producto, pedidos, \
+                unidades, moneda, valor, flete, costo, con_costo, ganancia, con_ganancia, exactas) \
+             SELECT $1, fecha_creacion, fuente_id, grupo::pedidos.grupo_estado, producto_id, producto_id_externo, \
+                    nombre_producto, pedidos, unidades, moneda, valor, flete, costo, con_costo, ganancia, \
+                    con_ganancia, exactas \
+             FROM por_dia \
+             ON CONFLICT ON CONSTRAINT productos_borrados_uk \
+             DO UPDATE SET pedidos = t.pedidos + EXCLUDED.pedidos, unidades = t.unidades + EXCLUDED.unidades, \
+                           moneda = coalesce(t.moneda, EXCLUDED.moneda), valor = t.valor + EXCLUDED.valor, \
+                           flete = t.flete + EXCLUDED.flete, costo = t.costo + EXCLUDED.costo, \
+                           con_costo = t.con_costo + EXCLUDED.con_costo, ganancia = t.ganancia + EXCLUDED.ganancia, \
+                           con_ganancia = t.con_ganancia + EXCLUDED.con_ganancia, \
+                           exactas = t.exactas + EXCLUDED.exactas",
+            partes = partes_de_producto("l.empresa_id = $1 AND l.pedido_id = ANY($2)"),
+        ),
         empresa,
         pedidos,
     )
@@ -111,12 +143,15 @@ pub(crate) async fn guardar(
            SELECT DISTINCT ON (fecha_operacion, pedido_id) \
                   empresa_id, fecha_operacion, pedido_id, fuente_id, resultado, motivo_id \
            FROM g ORDER BY fecha_operacion, pedido_id, prioridad DESC, registrada_en DESC, id DESC) \
-         INSERT INTO reportes.cancelaciones_borradas AS t (empresa_id, fecha, fuente_id, motivo, pedidos) \
-         SELECT e.empresa_id, e.fecha_operacion, e.fuente_id, m.nombre, count(*) \
+         INSERT INTO reportes.cancelaciones_borradas AS t (empresa_id, fecha, fuente_id, motivo, pedidos, moneda, valor) \
+         SELECT e.empresa_id, e.fecha_operacion, e.fuente_id, m.nombre, count(*), min(p.moneda), \
+                coalesce(sum(p.total), 0) \
          FROM equipo e LEFT JOIN gestion.v_motivo m ON m.empresa_id = e.empresa_id AND m.id = e.motivo_id \
+         LEFT JOIN pedidos.v_pedido p ON p.empresa_id = e.empresa_id AND p.id = e.pedido_id \
          WHERE e.resultado = 'cancelado' \
          GROUP BY 1, 2, 3, 4 \
-         ON CONFLICT ON CONSTRAINT cancelaciones_borradas_uk DO UPDATE SET pedidos = t.pedidos + EXCLUDED.pedidos",
+         ON CONFLICT ON CONSTRAINT cancelaciones_borradas_uk DO UPDATE SET pedidos = t.pedidos + EXCLUDED.pedidos, \
+            moneda = coalesce(t.moneda, EXCLUDED.moneda), valor = t.valor + coalesce(EXCLUDED.valor, 0)",
         empresa,
         pedidos,
     )

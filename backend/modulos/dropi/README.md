@@ -15,11 +15,11 @@ en [integracion-dropi.md](../../../docs/diseno/integracion-dropi.md).
 |---|---|
 | Esquema | `pais` (compartido, [ADR 0014](../../../docs/decisiones/0014-varios-paises.md)), `cuenta`, `ejecucion`, `conciliacion`, `refresco` |
 | Casos de uso | `aplicacion/mod.rs`: cuentas (conectar, editar, probar el token), estado de la sincronización, últimas vueltas, pedir una sincronización o un pedido |
-| Worker | `infraestructura/planificador.rs` (cada 30 s), `manejadores.rs` (`dropi.sincronizar`, `dropi.probar_cuenta`), `sincronizador.rs` (una vuelta), `limitador.rs`, `cliente.rs` (HTTP) y `traduccion.rs` (JSON de Dropi → `pedidos::api::PedidoRecibido`) |
+| Worker | `infraestructura/planificador.rs` (cada 30 s), `manejadores.rs` (`dropi.sincronizar`, `dropi.probar_cuenta`), `sincronizador.rs` (una vuelta; desde la fase 11, con la estrategia «detalle»), `limitador.rs`, `cliente.rs` (HTTP) y `traduccion.rs` (JSON de Dropi → `pedidos::api::PedidoRecibido`, también el costo, el recaudo y la ganancia) |
 | Rutas | `GET /dropi/paises` · `GET·POST /dropi/cuentas` · `PUT /dropi/cuentas/{id}` · `POST /dropi/cuentas/{id}/prueba` · `GET /dropi/estado` · `GET /dropi/ejecuciones` · `POST /dropi/sincronizaciones` · `POST /pedidos/{id}/refresco` |
 | Exportación (EMP-19) | `api::exportar`: las cuentas en CSV, sin el token cifrado ni la versión de su clave. Las vueltas, conciliaciones y refrescos no salen (son registros técnicos) |
 | Pantalla | `frontend/src/modulos/dropi/`, en `/app/dropi` (asistente de conexión, cuentas y estado) y el botón «Traer de Dropi» (en Mi día, «Por pasar a Dropi», novedades y oficina, pedidos, el tablero y Dropi) |
-| Simulador | `simulador.rs` (DRO-12): `notiasis simulador-dropi`, el servicio `dropi-simulador` de `make dev` (también en `127.0.0.1:8090`) y las pruebas. `POST /simulador/pedidos/{id}/estado` (no es de Dropi) cambia el estado de un pedido como si alguien lo confirmara en dropi.co: lo usan las E2E de la fase 5 |
+| Simulador | `simulador.rs` (DRO-12): `notiasis simulador-dropi`, el servicio `dropi-simulador` de `make dev` (también en `127.0.0.1:8090`) y las pruebas. `POST /simulador/pedidos/{id}/estado` (no es de Dropi) cambia el estado de un pedido como si alguien lo confirmara en dropi.co: lo usan las E2E de la fase 5. Desde la fase 11 manda también el dinero como Dropi: el costo (`sale_price`, el 40 % del precio), el recaudo y, en el pedido completo, la ganancia de la tienda, el costo del pedido y la comisión |
 | Consola | `notiasis rotar-clave-dropi` vuelve a cifrar los tokens con una clave nueva ([ADR 0009](../../../docs/decisiones/0009-tokens-dropi-cifrados.md)) |
 
 Quién puede qué:
@@ -56,11 +56,21 @@ Quién puede qué:
    Dropi» sin una cuenta pedida trae solo la suya. Las cuentas (para conectarlas y editarlas) y las últimas vueltas
    de una cuenta pedida no cambian con la tienda.
 
+9. **El detalle** (DIN-03, fase 11): la estrategia «detalle» pide el pedido completo (`GET /myorders/{id}`) de los
+   que lo necesitan (lo decide `pedidos`): su ganancia exacta (`dropshipper_amount_to_win`), la comisión y el costo
+   del día del pedido (`supplier_price`). Corre cada 2 minutos mientras haya pedidos que lo necesiten
+   (`dropi.cuenta.detalles_pendientes`, que se anota al terminar cada vuelta) y siempre al final de la vuelta. Usa
+   solo lo que sobra del límite: a lo sumo 20 pedidos y 30 segundos por vuelta, y para si en la ventana quedan 10
+   peticiones libres o menos; nunca espera turno. Una vuelta que pidió una persona no la corre. Si Dropi ya no tiene
+   un pedido o responde algo raro, el pedido queda anotado sin ganancia exacta (no se vuelve a pedir hasta que
+   termine en otro grupo); sin token o sin Dropi, se corta la vuelta como cualquier otra.
+
 ## Pruebas
 
 ```bash
 cargo test -p dropi                     # dominio (calendario, límite, recorrido, fallas), traducción con los
                                         # ejemplos anonimizados, cifrado, simulador y casos de uso con dobles
 cargo test -p app --test dropi          # con PostgreSQL y el simulador: tres empresas a la vez sin pasar el tope,
-                                        # paginación inestable, token aislado, pausas, conciliación, reinicio
+                                        # paginación inestable, token aislado, pausas, conciliación, reinicio y el
+                                        # detalle (la ganancia exacta con lo que sobra del límite)
 ```

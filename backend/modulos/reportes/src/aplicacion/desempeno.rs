@@ -14,7 +14,7 @@ use nucleo::texto::normalizar;
 
 use super::puertos::{FilaDeResultados, SinMarcar};
 use super::{CasosDeUso, ErrorReportes};
-use crate::dominio::cancelaciones::ResumenDeCancelados;
+use crate::dominio::cancelaciones::{ResumenDeCancelados, ValorDeMotivo};
 use crate::dominio::efectividad::Efectividad;
 use crate::dominio::{Cifras, CifrasDelDia, Periodo, rango_de_desempeno};
 
@@ -60,6 +60,8 @@ pub(crate) struct MotivosDeCancelacion {
     pub(crate) hoy: Date,
     pub(crate) periodo: Periodo,
     pub(crate) resumen: ResumenDeCancelados,
+    /// DIN-06 · Con `ver_valores`: el valor de los cancelados de cada motivo, por moneda (sin los retirados).
+    pub(crate) valores: Option<Vec<ValorDeMotivo>>,
 }
 
 /// REP-06 · La efectividad real del periodo.
@@ -217,11 +219,21 @@ impl<C: Send> CasosDeUso<C> {
             .repositorio
             .cancelados(&mut c, empresa, periodo, actor.tienda())
             .await?;
+        let valores = if actor.puede(Permiso::VerValores) {
+            Some(
+                self.repositorio
+                    .valor_de_cancelados(&mut c, empresa, periodo, actor.tienda())
+                    .await?,
+            )
+        } else {
+            None
+        };
         self.transacciones.confirmar(c).await?;
         Ok(MotivosDeCancelacion {
             hoy,
             periodo,
             resumen: ResumenDeCancelados::de(filas),
+            valores,
         })
     }
 

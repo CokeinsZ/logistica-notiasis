@@ -49,6 +49,13 @@ impl Ventana {
     pub(crate) fn registrar(&mut self, ahora: Instant) {
         self.marcas.push_back(ahora);
     }
+
+    /// Cuántas se pueden hacer ya, sin esperar.
+    pub(crate) fn disponibles(&mut self, ahora: Instant) -> usize {
+        // `espera` saca las que ya salieron de la ventana.
+        let _ = self.espera(ahora);
+        self.limite.saturating_sub(self.marcas.len())
+    }
 }
 
 /// Lo que Dropi dijo de su límite en una respuesta.
@@ -93,6 +100,15 @@ impl LimiteDeCuenta {
         self.ventana.registrar(ahora);
     }
 
+    /// Cuántas se pueden hacer ya, sin esperar (ninguna mientras esté bloqueada).
+    pub(crate) fn disponibles(&mut self, ahora: Instant) -> usize {
+        if self.bloqueada_hasta.is_some_and(|h| h > ahora) {
+            0
+        } else {
+            self.ventana.disponibles(ahora)
+        }
+    }
+
     /// Lo que dijo Dropi: con pocas restantes o un 429, la cuenta espera (lo que pida `Retry-After` o, si no
     /// lo dice, una ventana entera).
     pub(crate) fn registrar_respuesta(&mut self, ahora: Instant, senales: Senales) {
@@ -131,6 +147,31 @@ mod pruebas {
         );
         v.registrar(t0 + 60 * S);
         assert_eq!(v.espera(t0 + 60 * S), S, "ahora la más vieja es la del segundo 1");
+    }
+
+    #[test]
+    fn las_disponibles_son_las_que_quedan_en_la_ventana_y_ninguna_si_esta_bloqueada() {
+        let t0 = Instant::now();
+        let mut c = LimiteDeCuenta::nuevo(POR_CUENTA, VENTANA, MINIMO_RESTANTE);
+        assert_eq!(c.disponibles(t0), 30);
+        for i in 0..12 {
+            c.registrar_peticion(t0 + i * S);
+        }
+        assert_eq!(c.disponibles(t0 + 12 * S), 18);
+        assert_eq!(
+            c.disponibles(t0 + 61 * S),
+            20,
+            "salieron las de los segundos 0 y 1"
+        );
+        c.registrar_respuesta(
+            t0 + 62 * S,
+            Senales {
+                restantes: Some(15),
+                ..Senales::default()
+            },
+        );
+        assert_eq!(c.disponibles(t0 + 63 * S), 0, "Dropi dijo que quedan pocas");
+        assert_eq!(c.disponibles(t0 + 123 * S), 30);
     }
 
     #[test]

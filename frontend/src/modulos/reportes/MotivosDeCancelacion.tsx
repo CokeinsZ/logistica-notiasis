@@ -5,6 +5,7 @@ import { Desplazable } from '@compartido/ui';
 
 import { useMotivosDeCancelacion, type ProductoCancelado } from './consultas';
 import { numero, porcentaje } from './formato';
+import { Montos } from './Montos';
 import type { Rango } from './rangos';
 
 /** Cómo se reconoce un producto en la lista: por su ID en Dropi o, sin él, por su nombre. */
@@ -21,6 +22,8 @@ export function MotivosDeCancelacion({ rango, listo }: { rango: Rango; listo: bo
   const producto = m?.productos.find((p) => clave(p) === elegido);
   const motivos = producto ? producto.motivos : (m?.motivos ?? []);
   const total = producto ? producto.pedidos : (m?.cancelados ?? 0);
+  // DIN-06 · El valor, con `ver_valores` y de todos los productos (por producto no se reparte).
+  const conValor = !producto && m?.valor_total != null;
 
   return (
     <>
@@ -37,6 +40,12 @@ export function MotivosDeCancelacion({ rango, listo }: { rango: Rango; listo: bo
           <p className="pequeno">
             Los {numero(m.cancelados)} pedidos que el equipo canceló en estos días (los cancelados de arriba), por qué se cancelaron. Un pedido
             con dos productos cuenta en los dos. Los motivos se cambian en Motivos.
+            {m.valor_total != null && m.valor_total.length > 0 && (
+              <>
+                {' '}
+                Valían <Montos valores={m.valor_total} /> (sin los que Dropi ya no tiene).
+              </>
+            )}
           </p>
           <div className="campo">
             <label htmlFor={`${id}-producto`}>Producto</label>
@@ -68,6 +77,11 @@ export function MotivosDeCancelacion({ rango, listo }: { rango: Rango; listo: bo
                   <th scope="col" className="numero">
                     % de los cancelados
                   </th>
+                  {conValor && (
+                    <th scope="col" className="numero">
+                      Valor
+                    </th>
+                  )}
                 </tr>
               </thead>
               <tbody>
@@ -76,6 +90,11 @@ export function MotivosDeCancelacion({ rango, listo }: { rango: Rango; listo: bo
                     <th scope="row">{x.motivo ?? 'Sin motivo'}</th>
                     <td className="numero">{numero(x.pedidos)}</td>
                     <td className="numero">{porcentaje(x.pedidos, total)}</td>
+                    {conValor && (
+                      <td className="numero sin-salto">
+                        <Montos valores={x.valores ?? []} />
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

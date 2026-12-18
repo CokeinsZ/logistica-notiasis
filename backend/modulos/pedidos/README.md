@@ -10,10 +10,10 @@ Sigue la plantilla de [`envios`](../envios/README.md): capas, reglas y cómo agr
 
 | | |
 |---|---|
-| Esquema | `fuente` (una por cuenta de Dropi, con su país), `estado_externo` (por país, con su grupo), `pedido`, `linea`, `historial_estado`, `retencion` (hasta qué día se borraron los pedidos de la empresa) |
+| Esquema | `fuente` (una por cuenta de Dropi, con su país), `estado_externo` (por país, con su grupo), `pedido` (desde la fase 11, con `con_recaudo`), `linea` (con su `costo`, DIN-01), `dinero` (lo que dijo el origen al pedir el pedido completo, DIN-03), `historial_estado`, `retencion` (hasta qué día se borraron los pedidos de la empresa) |
 | Funciones | `pedidos.buscar(texto, límite, fuente)` (`SECURITY DEFINER`, siempre dentro de `nucleo.empresa_actual()`, [ADR 0010](../../../docs/decisiones/0010-jit-off-y-busqueda-security-definer.md); con una fuente, solo sus pedidos); triggers que copian el grupo del estado al pedido y lo propagan cuando cambia |
-| Vistas publicadas | Para `reportes` y `cortes`, sin datos personales: `v_pedido`, `v_linea`, `v_historial_estado`, `v_resumen_cliente` y, para la tienda de trabajo, `v_fuente` (las tiendas) y `v_fuente_del_pedido` (la tienda de cada pedido, también de los retirados) |
-| Fachada (`api.rs`) | Corren en la transacción de quien llama. Para `dropi`: `registrar` (una página de pedidos), `retirar_ausentes` (regla del 70 %), `guardados_por_dia` (la conciliación, DRO-08), `crear_fuente` y `renombrar_fuente`. Para `gestion`: `fuentes` (las tiendas, por país y nombre), `de_la_fuente` (de unos pedidos, los de una tienda: la tienda de trabajo), `pendientes`, `para_gestion`, `para_gestionar` (bloquea el pedido mientras se registra la gestión), `de_los_clientes` (GES-14), `en_seguimiento` (los pedidos en novedad u oficina, con desde cuándo están en su grupo: GES-18, GES-19), `historial` y `ultima_salida_de_pendiente` (GES-08). Para `productos` y `envios`: `ubicar`, `relacionar_producto` (PED-08, cuando cambia el catálogo) y `direcciones_con` (ENV-09: las direcciones con una frase, «reclama en oficina», agrupadas con su lugar, transportadora, cuántos pedidos y el último, para que `envios` cuente los usos de sus oficinas y proponga otras). Para el [borrado mensual](../../../docs/borrado-mensual.md): `para_borrar`, `borrar` y `borrados_hasta`. Para la operación: `creados_por_empresa` (OPS-03). EMP-19: `exportar` (fuentes, estados, pedidos, líneas, historial y retención en CSV). |
+| Vistas publicadas | Para `reportes` y `cortes`, sin datos personales: `v_pedido`, `v_linea` (con el costo de cada unidad), `v_historial_estado`, `v_resumen_cliente`, `v_dinero` (el costo y la ganancia de cada pedido, fase 11) y, para la tienda de trabajo, `v_fuente` (las tiendas) y `v_fuente_del_pedido` (la tienda de cada pedido, también de los retirados) |
+| Fachada (`api.rs`) | Corren en la transacción de quien llama. Para `dropi`: `registrar` (una página de pedidos), `retirar_ausentes` (regla del 70 %), `guardados_por_dia` (la conciliación, DRO-08), `crear_fuente`, `renombrar_fuente` y, para la estrategia «detalle» (DIN-03), `sin_detalle`, `cuantos_sin_detalle` y `detalle_no_disponible`. Para `gestion`: `fuentes` (las tiendas, por país y nombre), `de_la_fuente` (de unos pedidos, los de una tienda: la tienda de trabajo), `pendientes`, `para_gestion`, `para_gestionar` (bloquea el pedido mientras se registra la gestión), `de_los_clientes` (GES-14), `en_seguimiento` (los pedidos en novedad u oficina, con desde cuándo están en su grupo: GES-18, GES-19), `historial` y `ultima_salida_de_pendiente` (GES-08). Para `productos` y `envios`: `ubicar`, `relacionar_producto` (PED-08, cuando cambia el catálogo) y `direcciones_con` (ENV-09: las direcciones con una frase, «reclama en oficina», agrupadas con su lugar, transportadora, cuántos pedidos y el último, para que `envios` cuente los usos de sus oficinas y proponga otras). Para el [borrado mensual](../../../docs/borrado-mensual.md): `para_borrar`, `borrar` y `borrados_hasta`. Para la operación: `creados_por_empresa` (OPS-03). EMP-19: `exportar` (fuentes, estados, pedidos, líneas, historial y retención en CSV). |
 | Casos de uso | `aplicacion/mod.rs`: buscar, listar por páginas y exportar (PED-10, PED-11), ficha (con el historial del cliente, CLI-02: cuántos pedidos tiene por grupo y los 20 más recientes, reconocido por su celular), estados y su grupo, productos sin catálogo, las tiendas de la empresa (EMP-22) |
 | Dominio | `dominio/exportacion.rs`: el CSV y el XLSX de la descarga (un ZIP mínimo con `flate2`, sin dependencias de hojas de cálculo) |
 | Otros módulos | La zona de la empresa para la hora de cada pedido en la descarga (`configuracion::api::zona_horaria`) |
@@ -69,6 +69,23 @@ Quién puede qué:
    búsqueda, las listas, sus descargas (la auditoría dice de qué tienda) y los productos sin catálogo son solo de
    ella. La ficha de un pedido, con el historial del cliente, y los estados no cambian con la tienda.
 
+10. **El dinero** (DIN-01 a DIN-03, fase 11; todo en la unidad menor de la moneda del pedido):
+    - **Costo** de cada línea: lo que cobra el proveedor por cada unidad. Desde una lista llega el precio de hoy del
+      producto: se guarda la primera vez que se ve la línea (también en un pedido que no cambió, si la línea no tenía)
+      y no se cambia después. Desde el pedido completo llega el del día del pedido, que manda (`costo_del_pedido`).
+      Al reemplazar las líneas de un pedido que cambió, cada una conserva el costo que tenía.
+    - **Con recaudo** (`con_recaudo`): si el cliente paga al recibir; lo que no llega no borra lo que había.
+    - **Lo del pedido completo** (`dinero`, uno por pedido): lo que gana la tienda si se entrega (puede ser negativo)
+      y la comisión, cuándo se pidió y en qué grupo estaba. Se guarda aunque el pedido no haya cambiado. Si el origen
+      no lo pudo dar, queda anotado sin ganancia (`detalle_no_disponible`).
+    - **Qué pedidos necesitan el detalle**: los que avanzaron (ni pendientes ni cancelados: de esos no se mueve dinero)
+      y nunca se pidieron, y los que terminaron (entregados, devueltos o perdidos) en otro grupo que el que tenían
+      cuando se pidió. Primero los terminados y, entre iguales, los más nuevos.
+    - **La ganancia** que usan los reportes (`v_dinero`): la exacta del origen o, mientras no llega, la estimada:
+      total − costo × cantidad − flete, si todas las líneas tienen costo. Con el pedido de ejemplo de Dropi las dos dan
+      lo mismo, salvo el medio peso del flete que se redondea.
+    - Se borra con el pedido (en cascada).
+
 ## Pruebas
 
 ```bash
@@ -77,4 +94,6 @@ cargo test -p app --test pedidos        # con PostgreSQL: registro, historial, g
                                         # búsqueda aislada por empresa, listas por páginas, descargas y
                                         # productos sin catálogo
 cargo test -p app --test tiendas        # la tienda de trabajo en todas las pantallas y en el borrado mensual
+cargo test -p app --test dinero         # DIN-01 a DIN-07: el costo, la ganancia estimada y la exacta en los reportes
+cargo test -p app --test dropi          # con el simulador: el detalle trae la ganancia exacta y el costo del pedido
 ```

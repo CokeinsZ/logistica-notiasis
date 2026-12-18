@@ -2,7 +2,8 @@
 
 Productos de cada empresa, por país de Dropi: IDs de Dropi, precios por cantidad con vigencia y proveedores (PRO-01
 a PRO-03, PRO-05). Con los IDs o el nombre se reconocen los productos de los pedidos (fase 4) y con los precios se revisa
-el valor de cada pedido (fase 5). El costo (PRO-06) llega en la fase 9.
+el valor de cada pedido (fase 5). El costo del producto no se escribe aquí: desde la fase 11 lo trae Dropi en cada
+línea del pedido (DIN-01, en `pedidos`; PRO-06 se reemplazó).
 
 Sigue la plantilla de [`envios`](../envios/README.md): capas, reglas y cómo agregar un caso de uso.
 

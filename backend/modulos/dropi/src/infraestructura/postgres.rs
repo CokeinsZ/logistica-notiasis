@@ -90,6 +90,7 @@ struct FilaCuenta {
     cambios_en: Option<jiff_sqlx::Timestamp>,
     conciliacion_en: Option<jiff_sqlx::Timestamp>,
     conciliacion_pendiente: i32,
+    detalles_pendientes: i32,
     prueba_en: Option<jiff_sqlx::Timestamp>,
     prueba_ok: Option<bool>,
     prueba_detalle: Option<String>,
@@ -134,6 +135,7 @@ impl TryFrom<FilaCuenta> for Cuenta {
                 conciliacion_en: f.conciliacion_en.map(|t| t.to_jiff()),
             },
             conciliacion_pendiente: conteo(f.conciliacion_pendiente, "días de conciliación")?,
+            detalles_pendientes: conteo(f.detalles_pendientes, "detalles pendientes")?,
             prueba,
             fallos_seguidos: u16::try_from(f.fallos_seguidos).map_err(|_| corrupto("fallos seguidos"))?,
             pausada_hasta: f.pausada_hasta.map(|t| t.to_jiff()),
@@ -152,7 +154,7 @@ fn consulta_de_cuentas(filtro: &'static str) -> sqlx::AssertSqlSafe<String> {
                 c.activa, \
                 {COLUMNAS_CONFIGURACION}, c.historial_desde, c.historial_cursor, c.historial_completo_en, \
                 c.pendientes_en, c.nuevos_en, c.cambios_en, c.conciliacion_en, \
-                cardinality(c.conciliacion_dias) AS conciliacion_pendiente, \
+                cardinality(c.conciliacion_dias) AS conciliacion_pendiente, c.detalles_pendientes, \
                 c.prueba_en, c.prueba_ok, c.prueba_detalle, c.fallos_seguidos, c.pausada_hasta, c.ultimo_error, \
                 EXISTS (SELECT 1 FROM dropi.ejecucion e WHERE e.cuenta_id = c.id AND e.estado = 'en_curso') AS sincronizando, \
                 c.version, c.creado_en \
@@ -531,6 +533,8 @@ pub(crate) struct CuentaDeTrabajo {
     historial_cursor: Option<jiff_sqlx::Date>,
     historial_ya: bool,
     refrescos: bool,
+    detalle_en: Option<jiff_sqlx::Timestamp>,
+    detalles_pendientes: i32,
     pub(crate) moneda: String,
     decimales: i16,
     zona_horaria: String,
@@ -582,6 +586,8 @@ impl CuentaDeTrabajo {
             historial_pendiente: desde.is_some_and(|d| cursor.is_none_or(|c| c >= d)),
             historial_ya: self.historial_ya,
             refrescos: self.refrescos,
+            detalle_en: ts(self.detalle_en),
+            detalles_pendientes: self.detalles_pendientes > 0,
         })
     }
 
@@ -631,6 +637,7 @@ fn consulta_de_trabajo(filtro: &'static str) -> sqlx::AssertSqlSafe<String> {
                 c.pendientes_en, c.nuevos_en, c.cambios_en, c.conciliacion_en, c.conciliacion_dias, \
                 c.conciliacion_cursor, c.historial_desde, c.historial_cursor, c.historial_ya, \
                 EXISTS (SELECT 1 FROM dropi.refresco r WHERE r.cuenta_id = c.id) AS refrescos, \
+                c.detalle_en, c.detalles_pendientes, \
                 p.moneda, p.decimales, p.zona_horaria, p.prefijo_telefono, p.digitos_celular, p.url_api \
          FROM dropi.cuenta c JOIN dropi.pais p ON p.codigo = c.pais \
          WHERE {filtro} ORDER BY c.id"
@@ -756,6 +763,7 @@ pub(crate) async fn anotar_estrategia(
         Estrategia::Nuevos => "nuevos_en",
         Estrategia::Cambios => "cambios_en",
         Estrategia::Conciliacion => "conciliacion_en",
+        Estrategia::Detalle => "detalle_en",
         Estrategia::Pedidos | Estrategia::Historial => return Ok(()),
     };
     // `columna` sale del `match` de arriba: nunca de datos.
@@ -764,6 +772,24 @@ pub(crate) async fn anotar_estrategia(
     )))
     .bind(cuenta)
     .bind(momento.to_sqlx())
+    .execute(c.conexion())
+    .await
+    .map_err(a_error_persistencia)?;
+    Ok(())
+}
+
+/// DIN-03 · Cuántos pedidos de la cuenta necesitan el pedido completo (lo cuenta `pedidos` al terminar cada vuelta):
+/// con más de cero, el planificador programa la estrategia «detalle».
+pub(crate) async fn anotar_detalles_pendientes(
+    c: &mut UnidadDeTrabajo,
+    cuenta: i64,
+    pendientes: u32,
+) -> Result<(), ErrorPersistencia> {
+    sqlx::query(
+        "UPDATE dropi.cuenta SET detalles_pendientes = $2 WHERE id = $1 AND detalles_pendientes <> $2",
+    )
+    .bind(cuenta)
+    .bind(i32::try_from(pendientes).unwrap_or(i32::MAX))
     .execute(c.conexion())
     .await
     .map_err(a_error_persistencia)?;

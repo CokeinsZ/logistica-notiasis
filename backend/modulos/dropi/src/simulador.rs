@@ -3,14 +3,17 @@
 //!
 //! - `GET /integrations/orders/myorders` con los mismos filtros, páginas de hasta 100 en orden ascendente y
 //!   `isSuccess: false` con HTTP 200 si `result_number` pasa de 100;
-//! - `GET /integrations/orders/myorders/{id}` con el historial de estados;
+//! - `GET /integrations/orders/myorders/{id}` con el historial de estados y el dinero del pedido (DIN-03): lo que gana
+//!   la tienda (`dropshipper_amount_to_win` = total − costo × cantidad − flete − comisión), el costo del día del pedido
+//!   (`supplier_price`) y la comisión (en uno de cada 5 pedidos, el 2 % del total);
 //! - 50 peticiones por minuto por token, con `x-ratelimit-limit`, `x-ratelimit-remaining` y, al pasarse,
 //!   `429 Too Many Attempts` con `Retry-After`;
 //! - `401 Access denied` si el token no empieza por `sim-`.
 //!
 //! Los pedidos salen de una semilla por token: los mismos cada vez, del 1 de enero de 2025 en adelante, y solo
 //! los ya creados según su reloj. Uno de cada 6 es de alguno de 40 clientes que vuelven a pedir (mismo celular); en
-//! Colombia, uno de cada 4 de los demás se reclama en una oficina («RECLAMA EN OFICINA - …», ENV-09).
+//! Colombia, uno de cada 4 de los demás se reclama en una oficina («RECLAMA EN OFICINA - …», ENV-09). El costo de cada
+//! producto (`sale_price`) es el 40 % de su precio, y uno de cada 10 va sin recaudo (`rate_type`).
 //! Algunos tokens se portan distinto:
 //!
 //! | Token | Qué hace |
@@ -144,6 +147,16 @@ impl PaisSimulado {
             (Self::Colombia, false) => format!("30{:08}", numero % 100_000_000),
             (Self::Guatemala, true) => format!("5{:07}", 3_000_000 + numero),
             (Self::Guatemala, false) => format!("4{:07}", numero % 10_000_000),
+        }
+    }
+
+    /// Lo que cobra el proveedor por una unidad (DIN-01): el 40 % del precio, en pesos redondeado a la centena y en
+    /// quetzales con centavos.
+    fn costo(self, precio: i64) -> f64 {
+        let costo = f64::from(i32::try_from(precio).unwrap_or(0)) * 0.4;
+        match self {
+            Self::Colombia => (costo / 100.0).round() * 100.0,
+            Self::Guatemala => (costo * 100.0).round() / 100.0,
         }
     }
 
@@ -309,6 +322,9 @@ impl PedidoSimulado {
         let transportadora = pais.transportadoras()[((s >> 8) % 4) as usize];
         let (producto, nombre, precio) = pais.productos()[((s >> 16) % 4) as usize];
         let cantidad = (s >> 24) % 3 + 1;
+        let total = precio * i64::try_from(cantidad).unwrap_or(1);
+        let costo = pais.costo(precio);
+        let flete = pais.flete(s);
         let estado = self.estado();
         let con_guia = !matches!(estado, "PENDIENTE CONFIRMACION" | "PENDIENTE" | "CANCELADO");
         // Uno de cada 6 pedidos es de alguno de los 40 clientes que vuelven a pedir, con su celular, su nombre y
@@ -352,17 +368,18 @@ impl PedidoSimulado {
             "dir": direccion,
             "colonia": if s.is_multiple_of(5) { Value::from("Centro") } else { Value::Null },
             "notes": Value::Null,
-            "total_order": precio * i64::try_from(cantidad).unwrap_or(1),
-            "shipping_amount": pais.flete(s),
+            "total_order": total,
+            "shipping_amount": flete,
             "shipping_company": transportadora,
             "distribution_company": {"id": (s >> 8) % 4 + 1, "name": transportadora},
             "shipping_guide": if con_guia { Value::from(format!("{}", 240_000_000 + s % 1_000_000)) } else { Value::Null },
             "shop": {"id": 1, "name": "Tienda Simulada", "type": "SIMULADOR"},
+            "rate_type": if (s >> 36).is_multiple_of(10) { "SIN RECAUDO" } else { "CON RECAUDO" },
             "orderdetails": [{
                 "quantity": cantidad,
                 "product_id": producto,
                 "variation": null,
-                "product": {"id": producto, "name": nombre, "sale_price": precio}
+                "product": {"id": producto, "name": nombre, "sale_price": costo}
             }],
             "tags": []
         });
@@ -370,6 +387,21 @@ impl PedidoSimulado {
             pedido["novedad_servientrega"] = Value::from(NOVEDADES[((s >> 28) % 4) as usize]);
         }
         if con_historial {
+            // DIN-03 · Solo en el pedido completo, como en Dropi.
+            let comision = if (s >> 50).is_multiple_of(5) {
+                (f64::from(i32::try_from(total).unwrap_or(0)) * 0.02 * 100.0).round() / 100.0
+            } else {
+                0.0
+            };
+            let unidades = f64::from(u32::try_from(cantidad).unwrap_or(1));
+            let ganancia = f64::from(i32::try_from(total).unwrap_or(0)) - costo * unidades - flete - comision;
+            pedido["orderdetails"][0]["supplier_price"] = Value::from(costo);
+            pedido["orderdetails"][0]["price"] = Value::from(precio);
+            pedido["monetary_data"] = json!({
+                "order_id": self.id,
+                "wb_comission_amount": if comision > 0.0 { Value::from(comision) } else { Value::Null }
+            });
+            pedido["dropshipper_amount_to_win"] = Value::from((ganancia * 100.0).round() / 100.0);
             pedido["history"] = self
                 .historial
                 .iter()
@@ -503,6 +535,11 @@ impl Simulador {
     /// si no es del token, todavía no existe o se borró.
     pub fn pedido(&self, token: &str, id: i64) -> Option<Value> {
         self.buscar(token, id).map(|p| p.json(false))
+    }
+
+    /// Un pedido completo, como lo manda `GET /myorders/{id}` (con su historial y su dinero).
+    pub fn pedido_completo(&self, token: &str, id: i64) -> Option<Value> {
+        self.buscar(token, id).map(|p| p.json(true))
     }
 
     /// Cuenta la petición contra el límite del token. `Err` con los segundos que faltan si se pasó.
@@ -1033,6 +1070,49 @@ mod pruebas {
             hoy,
         );
         assert!(creados.iter().all(|p| p.id != viejo.id));
+    }
+
+    #[test]
+    fn el_pedido_completo_trae_la_ganancia_de_la_tienda_y_la_lista_solo_el_costo_de_hoy() {
+        let sim = simulador();
+        let semana: Vec<PedidoSimulado> = (1..=7)
+            .flat_map(|d| sim.del_dia("sim-empresa-a-0001", date(2026, 11, d)))
+            .collect();
+        let mut con_comision = 0;
+        let mut sin_recaudo = 0;
+        for pedido in &semana {
+            let lista = pedido.json(false);
+            assert!(
+                lista.get("dropshipper_amount_to_win").is_none(),
+                "la lista no trae la ganancia"
+            );
+            assert!(lista["orderdetails"][0].get("supplier_price").is_none());
+            let completo = pedido.json(true);
+            let total = completo["total_order"].as_f64().unwrap();
+            let detalle = &completo["orderdetails"][0];
+            let costo = detalle["supplier_price"].as_f64().unwrap();
+            assert_eq!(costo, detalle["product"]["sale_price"].as_f64().unwrap());
+            assert!(costo > 0.0 && costo < total, "el costo es el 40 % del precio");
+            let unidades = detalle["quantity"].as_f64().unwrap();
+            let flete = completo["shipping_amount"].as_f64().unwrap();
+            let comision = completo["monetary_data"]["wb_comission_amount"]
+                .as_f64()
+                .unwrap_or(0.0);
+            if comision > 0.0 {
+                con_comision += 1;
+            }
+            if completo["rate_type"] == "SIN RECAUDO" {
+                sin_recaudo += 1;
+            }
+            let ganancia = completo["dropshipper_amount_to_win"].as_f64().unwrap();
+            assert!(
+                (ganancia - (total - costo * unidades - flete - comision)).abs() < 0.01,
+                "{completo}"
+            );
+        }
+        assert!(semana.len() > 50);
+        assert!(con_comision > 0 && con_comision < semana.len(), "{con_comision}");
+        assert!(sin_recaudo < semana.len() / 4, "{sin_recaudo}");
     }
 
     #[test]

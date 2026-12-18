@@ -15,7 +15,7 @@ use crate::api::{AlCambiarEstado, Fuente, PedidoRecibido, Registro, Retiro, Sali
 use crate::dominio::Grupo;
 use crate::dominio::lineas::{Linea, resumir};
 use crate::dominio::retiro::se_puede_retirar;
-use crate::infraestructura::retencion;
+use crate::infraestructura::{dinero, retencion};
 
 /// Tema de los cambios en vivo: las pantallas de pedidos de la empresa recargan.
 pub(crate) const TEMA: &str = "pedidos";
@@ -67,6 +67,7 @@ struct FilaPedido {
     tienda: Option<String>,
     notas_origen: Option<String>,
     novedad: Option<String>,
+    con_recaudo: Option<bool>,
     resumen_productos: String,
     unidades: u32,
 }
@@ -79,6 +80,8 @@ struct FilaLinea {
     nombre_producto: String,
     cantidad: u32,
     producto_id: Option<i64>,
+    costo: Option<i64>,
+    costo_del_pedido: bool,
 }
 
 #[derive(Serialize)]
@@ -176,6 +179,7 @@ pub(crate) async fn registrar(
             tienda: cortar_opcional(p.tienda.as_deref(), 120),
             notas_origen: cortar_opcional(p.notas.as_deref(), 1000),
             novedad: cortar_opcional(p.novedad.as_deref(), 300),
+            con_recaudo: p.con_recaudo,
             resumen_productos,
             unidades,
         });
@@ -198,14 +202,20 @@ pub(crate) async fn registrar(
     .collect();
 
     let guardados = guardar_pedidos(c, fuente, &filas).await?;
+    let por_numero: HashMap<i64, &PedidoRecibido> = pedidos.iter().map(|p| (p.id_externo, *p)).collect();
+    if !guardados.is_empty() {
+        guardar_lineas(c, empresa, &pais, &guardados, &por_numero).await?;
+    }
+    // DIN-01 y DIN-03 · El costo que les falta a las líneas y lo que llegó con los pedidos completos se guardan aunque
+    // el pedido no haya cambiado.
+    let reescritos: HashSet<i64> = guardados.iter().map(|g| g.id_externo).collect();
+    dinero::guardar_dinero(c, empresa, fuente.id, &pedidos, &reescritos, ahora).await?;
     if guardados.is_empty() {
         return Ok(Registro {
             estados_nuevos,
             ..Registro::default()
         });
     }
-    let por_numero: HashMap<i64, &PedidoRecibido> = pedidos.iter().map(|p| (p.id_externo, *p)).collect();
-    guardar_lineas(c, empresa, &pais, &guardados, &por_numero).await?;
 
     let mut registro = Registro {
         estados_nuevos,
@@ -322,16 +332,16 @@ async fn guardar_pedidos(
         "INSERT INTO pedidos.pedido AS p (empresa_id, fuente_id, id_externo, creado_en_origen, actualizado_en_origen, \
             fecha_creacion, estado_externo_id, grupo, cliente_id, nombre_cliente, telefono, departamento, ciudad, \
             municipio_id, direccion, transportadora, transportadora_id, guia, moneda, total, flete, tienda, \
-            notas_origen, novedad, resumen_productos, unidades) \
+            notas_origen, novedad, con_recaudo, resumen_productos, unidades) \
          SELECT $1, $2, f.id_externo, f.creado_en, f.actualizado_en, f.fecha_creacion, f.estado_id, 'sin_estado', \
             f.cliente_id, f.nombre_cliente, f.telefono, f.departamento, f.ciudad, f.municipio_id, f.direccion, \
             f.transportadora, f.transportadora_id, f.guia, f.moneda, f.total, f.flete, f.tienda, f.notas_origen, \
-            f.novedad, f.resumen_productos, f.unidades \
+            f.novedad, f.con_recaudo, f.resumen_productos, f.unidades \
          FROM jsonb_to_recordset($3) AS f(id_externo bigint, creado_en timestamptz, actualizado_en timestamptz, \
             fecha_creacion date, estado_id bigint, cliente_id bigint, nombre_cliente text, telefono text, \
             departamento text, ciudad text, municipio_id integer, direccion text, transportadora text, \
             transportadora_id smallint, guia text, moneda text, total bigint, flete bigint, tienda text, \
-            notas_origen text, novedad text, resumen_productos text, unidades integer) \
+            notas_origen text, novedad text, con_recaudo boolean, resumen_productos text, unidades integer) \
          ON CONFLICT (fuente_id, id_externo) DO UPDATE SET \
             creado_en_origen = EXCLUDED.creado_en_origen, \
             actualizado_en_origen = coalesce(EXCLUDED.actualizado_en_origen, p.actualizado_en_origen), \
@@ -342,18 +352,20 @@ async fn guardar_pedidos(
             transportadora_id = EXCLUDED.transportadora_id, guia = EXCLUDED.guia, moneda = EXCLUDED.moneda, \
             total = EXCLUDED.total, flete = EXCLUDED.flete, tienda = EXCLUDED.tienda, \
             notas_origen = EXCLUDED.notas_origen, novedad = EXCLUDED.novedad, \
+            con_recaudo = coalesce(EXCLUDED.con_recaudo, p.con_recaudo), \
             resumen_productos = EXCLUDED.resumen_productos, \
             unidades = EXCLUDED.unidades, retirado_en = NULL, sincronizado_en = now() \
          WHERE p.retirado_en IS NOT NULL OR \
             (p.creado_en_origen, coalesce(EXCLUDED.actualizado_en_origen, p.actualizado_en_origen), p.fecha_creacion, \
              p.estado_externo_id, p.cliente_id, p.nombre_cliente, p.telefono, p.departamento, p.ciudad, p.municipio_id, \
              p.direccion, p.transportadora, p.transportadora_id, p.guia, p.moneda, p.total, p.flete, p.tienda, \
-             p.notas_origen, p.novedad, p.resumen_productos, p.unidades) IS DISTINCT FROM \
+             p.notas_origen, p.novedad, coalesce(EXCLUDED.con_recaudo, p.con_recaudo), p.resumen_productos, \
+             p.unidades) IS DISTINCT FROM \
             (EXCLUDED.creado_en_origen, p.actualizado_en_origen, EXCLUDED.fecha_creacion, EXCLUDED.estado_externo_id, \
              EXCLUDED.cliente_id, EXCLUDED.nombre_cliente, EXCLUDED.telefono, EXCLUDED.departamento, EXCLUDED.ciudad, \
              EXCLUDED.municipio_id, EXCLUDED.direccion, EXCLUDED.transportadora, EXCLUDED.transportadora_id, \
              EXCLUDED.guia, EXCLUDED.moneda, EXCLUDED.total, EXCLUDED.flete, EXCLUDED.tienda, EXCLUDED.notas_origen, \
-             EXCLUDED.novedad, EXCLUDED.resumen_productos, EXCLUDED.unidades) \
+             EXCLUDED.novedad, p.con_recaudo, EXCLUDED.resumen_productos, EXCLUDED.unidades) \
          RETURNING p.id, p.id_externo, (xmax = 0) AS nuevo, p.grupo::text AS grupo, p.estado_externo_id",
     )
     .bind(fuente.empresa.valor())
@@ -364,7 +376,9 @@ async fn guardar_pedidos(
     .map_err(a_error_persistencia)
 }
 
-/// Las líneas de los pedidos que cambiaron se reemplazan, cada una con su producto del catálogo (PED-08).
+/// Las líneas de los pedidos que cambiaron se reemplazan, cada una con su producto del catálogo (PED-08). El costo
+/// (DIN-01) no se pierde: el del día del pedido que llega manda; si no llega, la línea conserva el que tenía (el mismo
+/// producto en la misma posición) y, si no tenía, toma el precio de hoy que trae la lista.
 async fn guardar_lineas(
     c: &mut UnidadDeTrabajo,
     empresa: IdEmpresa,
@@ -385,6 +399,8 @@ async fn guardar_lineas(
                 nombre_producto: cortar(&l.nombre, 300),
                 cantidad: l.cantidad,
                 producto_id: None,
+                costo: l.costo.map(|x| x.max(0)),
+                costo_del_pedido: l.costo_del_pedido && l.costo.is_some(),
             });
         }
     }
@@ -397,6 +413,31 @@ async fn guardar_lineas(
         fila.producto_id = producto;
     }
     let ids: Vec<i64> = guardados.iter().map(|g| g.id).collect();
+    let costos: HashMap<(i64, i64, Option<i64>), (i64, bool)> =
+        sqlx::query_as::<_, (i64, i16, Option<i64>, i64, bool)>(
+            "SELECT pedido_id, posicion, producto_id_externo, costo, costo_del_pedido FROM pedidos.linea \
+             WHERE empresa_id = $1 AND pedido_id = ANY($2) AND costo IS NOT NULL",
+        )
+        .bind(empresa.valor())
+        .bind(&ids)
+        .fetch_all(c.conexion())
+        .await
+        .map_err(a_error_persistencia)?
+        .into_iter()
+        .map(|(pedido, posicion, producto, costo, del_pedido)| {
+            ((pedido, i64::from(posicion), producto), (costo, del_pedido))
+        })
+        .collect();
+    for fila in &mut filas {
+        if fila.costo_del_pedido {
+            continue;
+        }
+        let posicion = i64::try_from(fila.posicion).unwrap_or(i64::MAX);
+        if let Some((costo, del_pedido)) = costos.get(&(fila.pedido_id, posicion, fila.producto_id_externo)) {
+            fila.costo = Some(*costo);
+            fila.costo_del_pedido = *del_pedido;
+        }
+    }
     sqlx::query("DELETE FROM pedidos.linea WHERE empresa_id = $1 AND pedido_id = ANY($2)")
         .bind(empresa.valor())
         .bind(&ids)
@@ -409,10 +450,11 @@ async fn guardar_lineas(
     let filas = serde_json::to_value(&filas).map_err(|e| ErrorPersistencia::Otro(e.to_string()))?;
     sqlx::query(
         "INSERT INTO pedidos.linea (empresa_id, pedido_id, posicion, producto_id_externo, nombre_producto, cantidad, \
-            producto_id) \
-         SELECT $1, f.pedido_id, f.posicion, f.producto_id_externo, f.nombre_producto, f.cantidad, f.producto_id \
+            producto_id, costo, costo_del_pedido) \
+         SELECT $1, f.pedido_id, f.posicion, f.producto_id_externo, f.nombre_producto, f.cantidad, f.producto_id, \
+            f.costo, f.costo_del_pedido \
          FROM jsonb_to_recordset($2) AS f(pedido_id bigint, posicion smallint, producto_id_externo bigint, \
-            nombre_producto text, cantidad integer, producto_id bigint)",
+            nombre_producto text, cantidad integer, producto_id bigint, costo bigint, costo_del_pedido boolean)",
     )
     .bind(empresa.valor())
     .bind(filas)

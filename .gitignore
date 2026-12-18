@@ -33,3 +33,9 @@ __pycache__/
 /docker-compose.override.yml
 /expl1.md
 /pruebas/
+
+# Descargas de la app (listas de pedidos, Excel de envíos, exportación de la empresa): traen datos de clientes
+/pedidos_*.csv
+/pedidos_*.xlsx
+/transportadoras-y-oficinas*.xlsx
+/notiasis-*.zip

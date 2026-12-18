@@ -349,7 +349,15 @@ pub const DESCRIPCIONES: &[(&str, &str)] = &[
         "pedidos/pedidos.csv",
         "Los pedidos: cliente, dirección, transportadora, guía, estado, valores y fechas.",
     ),
-    ("pedidos/lineas.csv", "Los productos de cada pedido."),
+    (
+        "pedidos/lineas.csv",
+        "Los productos de cada pedido, con lo que cobra el proveedor por cada unidad (costo).",
+    ),
+    (
+        "pedidos/dinero.csv",
+        "Lo que dijo Dropi del dinero de cada pedido al pedirlo completo: lo que gana la tienda si se entrega y la \
+         comisión.",
+    ),
     (
         "pedidos/historial_de_estados.csv",
         "Cada cambio de estado de cada pedido.",

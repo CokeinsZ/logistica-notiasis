@@ -59,6 +59,7 @@ fn cuenta(id: i64, nombre: &str) -> Cuenta {
         historial_completo_en: None,
         ultimas: Ultimas::default(),
         conciliacion_pendiente: 0,
+        detalles_pendientes: 0,
         prueba: None,
         fallos_seguidos: 0,
         pausada_hasta: None,

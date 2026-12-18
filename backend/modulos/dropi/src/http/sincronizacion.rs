@@ -43,6 +43,9 @@ pub(crate) struct EstadoDeCuentaRespuesta {
     historial_desde: Option<String>,
     historial_cursor: Option<String>,
     historial_completo_en: Option<String>,
+    /// DIN-03 · Los pedidos que esperan que se pida su detalle a Dropi (su ganancia exacta), al terminar la última
+    /// vuelta: mientras tanto van con la ganancia estimada.
+    detalles_pendientes: u32,
 }
 
 impl From<Cuenta> for EstadoDeCuentaRespuesta {
@@ -67,6 +70,7 @@ impl From<Cuenta> for EstadoDeCuentaRespuesta {
             historial_desde: c.historial_desde.map(|d| d.to_string()),
             historial_cursor: c.historial_cursor.map(|d| d.to_string()),
             historial_completo_en: ts(c.historial_completo_en),
+            detalles_pendientes: c.detalles_pendientes,
         }
     }
 }

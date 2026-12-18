@@ -30,6 +30,9 @@ pub(crate) struct CifrasDeMonedaRespuesta {
     precio_promedio: Option<i64>,
     /// El flete promedio de los confirmados, en la unidad menor. `null` sin confirmados o sin `ver_valores`.
     flete_promedio: Option<i64>,
+    /// El costo de los productos de un pedido, de los confirmados que lo tienen, en la unidad menor (fase 11). `null`
+    /// si ninguno lo tiene o sin `ver_valores`.
+    costo_promedio: Option<i64>,
 }
 
 impl From<CifrasReales> for CifrasDeMonedaRespuesta {
@@ -43,6 +46,7 @@ impl From<CifrasReales> for CifrasDeMonedaRespuesta {
             porcentaje_entrega: c.entrega,
             precio_promedio: c.precio_promedio,
             flete_promedio: c.flete_promedio,
+            costo_promedio: c.costo_promedio,
         }
     }
 }
@@ -60,8 +64,8 @@ pub(crate) struct CifrasDeLaCalculadoraRespuesta {
 }
 
 /// Las cifras reales para llenar la calculadora (CAL-05): de los pedidos creados en el periodo, en cada moneda, el %
-/// de confirmación (de los decididos), el % de entrega (de los terminados) y, con `ver_valores`, el precio y el flete
-/// promedio de los confirmados. Sin fechas, los de hoy; hasta dos años. Pide `ver_pedidos`.
+/// de confirmación (de los decididos), el % de entrega (de los terminados) y, con `ver_valores`, el precio, el flete y
+/// el costo promedio de los confirmados. Sin fechas, los de hoy; hasta dos años. Pide `ver_pedidos`.
 #[utoipa::path(get, path = "/calculadora/cifras", tag = "reportes", params(PeriodoPeticion),
     responses((status = 200, description = "Correcto", body = CifrasDeLaCalculadoraRespuesta),
               (status = 403, description = "Sin `ver_pedidos` (sin_permiso)", content_type = "application/problem+json"),

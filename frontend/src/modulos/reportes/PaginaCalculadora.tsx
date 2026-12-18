@@ -112,6 +112,10 @@ function Calculadora({ empresa }: { empresa: number }) {
       cambios.fleteDespacho = paraElCampo(deUnidadMenor(cifras.flete_promedio, cifras.moneda), decimales);
       llenos.push('flete de despacho');
     }
+    if (cifras.costo_promedio != null) {
+      cambios.costo = paraElCampo(deUnidadMenor(cifras.costo_promedio, cifras.moneda), decimales);
+      llenos.push('costo del producto');
+    }
     setGuardado((g) => ({ moneda: cifras.moneda, entradas: { ...g.entradas, ...cambios } }));
     setAviso(
       llenos.length
@@ -272,10 +276,15 @@ function CifrasReales({ moneda, alUsar }: { moneda: string; alUsar: (cifras: Cif
                   <>
                     <Cifra titulo="Precio promedio" valor={monto(m.precio_promedio == null ? null : deUnidadMenor(m.precio_promedio, m.moneda), m.moneda)} detalle="de los confirmados" />
                     <Cifra titulo="Flete promedio" valor={monto(m.flete_promedio == null ? null : deUnidadMenor(m.flete_promedio, m.moneda), m.moneda)} detalle="de los confirmados" />
+                    <Cifra
+                      titulo="Costo promedio"
+                      valor={monto(m.costo_promedio == null ? null : deUnidadMenor(m.costo_promedio, m.moneda), m.moneda)}
+                      detalle="del producto, por pedido"
+                    />
                   </>
                 )}
               </div>
-              {!delPeriodo.valores && <p className="pequeno">El precio y el flete promedio se ven con el permiso de ver valores.</p>}
+              {!delPeriodo.valores && <p className="pequeno">El precio, el flete y el costo promedio se ven con el permiso de ver valores.</p>}
               <div className="acciones">
                 <button type="button" className="boton primario" onClick={() => alUsar(m, periodo)}>
                   {delPeriodo.monedas.length > 1 ? `Usar las cifras en ${m.moneda}` : 'Usar estas cifras'}

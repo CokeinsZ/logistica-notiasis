@@ -7,6 +7,12 @@
 //! - líneas: `orderdetails`, con `product_id` (o `product.id`), `product.name` y `quantity`;
 //! - novedad (GES-18): `novedad_servientrega`, el texto de la última que reportó la transportadora (de cualquier
 //!   transportadora, a pesar del nombre). Dropi la deja después de solucionada.
+//! - dinero (DIN-01 a DIN-03, fase 11):
+//!   - con recaudo: `rate_type` («CON RECAUDO» o «SIN RECAUDO»);
+//!   - el costo de cada unidad: `orderdetails[].supplier_price`, el del día del pedido (solo en `GET /myorders/{id}`)
+//!     o, si no viene, `orderdetails[].product.sale_price`, el precio de hoy del producto (el de las listas);
+//!   - del pedido completo (`GET /myorders/{id}`, que trae `history`): lo que gana la tienda si se entrega,
+//!     `dropshipper_amount_to_win` (puede ser negativo), y la comisión, `monetary_data.wb_comission_amount`.
 //!
 //! Las fechas llegan sin zona, en la hora del país de la cuenta, y los montos en la unidad mayor de su moneda
 //! (a veces con decimales: `23714.5`): se guardan en la unidad menor, redondeados.
@@ -20,7 +26,7 @@ use jiff::Timestamp;
 use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
 use nucleo::{FormatoTelefono, Telefono};
-use pedidos::api::{LineaRecibida, PedidoRecibido};
+use pedidos::api::{DineroRecibido, LineaRecibida, PedidoRecibido};
 use serde_json::Value;
 
 /// Cómo leer los pedidos de una cuenta: los de su país (ADR 0014).
@@ -66,8 +72,8 @@ fn campo(pedido: &Value, nombre: &str) -> Option<String> {
     texto(pedido.get(nombre))
 }
 
-/// Un monto en la unidad menor de la moneda: `23714.5` con 0 decimales es `23715`.
-fn monto(valor: Option<&Value>, decimales: u8) -> Option<i64> {
+/// Un monto en la unidad menor de la moneda, con su signo: `23714.5` con 0 decimales es `23715`.
+fn monto_con_signo(valor: Option<&Value>, decimales: u8) -> Option<i64> {
     let numero = match valor? {
         Value::Number(n) => n.as_f64()?,
         Value::String(s) => s.trim().parse::<f64>().ok()?,
@@ -75,7 +81,29 @@ fn monto(valor: Option<&Value>, decimales: u8) -> Option<i64> {
     };
     let escalado = (numero * 10_f64.powi(i32::from(decimales))).round();
     // Fuera de rango o no finito: no es un monto.
-    (escalado.is_finite() && escalado.abs() < 1e15).then(|| (escalado as i64).max(0))
+    (escalado.is_finite() && escalado.abs() < 1e15).then_some(escalado as i64)
+}
+
+/// Un monto que no puede ser negativo (un total, un flete, un precio): lo negativo cuenta como 0.
+fn monto(valor: Option<&Value>, decimales: u8) -> Option<i64> {
+    monto_con_signo(valor, decimales).map(|m| m.max(0))
+}
+
+/// `rate_type`: «CON RECAUDO» (el cliente paga al recibir) o «SIN RECAUDO».
+fn con_recaudo(pedido: &Value) -> Option<bool> {
+    let tipo = campo(pedido, "rate_type")?.to_uppercase();
+    if tipo.starts_with("CON") {
+        Some(true)
+    } else if tipo.starts_with("SIN") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// DIN-03 · El pedido completo (`GET /myorders/{id}`) trae su historial y lo que gana la tienda; las listas, no.
+fn es_completo(pedido: &Value) -> bool {
+    pedido.get("history").is_some_and(Value::is_array) || pedido.get("dropshipper_amount_to_win").is_some()
 }
 
 /// Una fecha de Dropi: sin zona es la hora del país de la cuenta; con zona (por si algún día la manda), la
@@ -89,7 +117,7 @@ fn instante(valor: Option<&Value>, zona: &TimeZone) -> Option<Timestamp> {
     zona.to_ambiguous_timestamp(local).compatible().ok()
 }
 
-fn linea(detalle: &Value) -> Option<LineaRecibida> {
+fn linea(detalle: &Value, decimales: u8) -> Option<LineaRecibida> {
     let producto = detalle.get("product");
     let nombre = producto.and_then(|p| campo(p, "name"))?;
     let id = detalle
@@ -105,10 +133,15 @@ fn linea(detalle: &Value) -> Option<LineaRecibida> {
         })
         .and_then(|c| u32::try_from(c).ok())
         .unwrap_or(1);
+    // El del día del pedido, si viene; si no, el precio de hoy del producto.
+    let del_pedido = monto(detalle.get("supplier_price"), decimales);
+    let costo = del_pedido.or_else(|| producto.and_then(|p| monto(p.get("sale_price"), decimales)));
     Some(LineaRecibida {
         producto_id_externo: id,
         nombre,
         cantidad,
+        costo,
+        costo_del_pedido: del_pedido.is_some(),
     })
 }
 
@@ -160,8 +193,19 @@ pub(crate) fn traducir(pedido: &Value, lectura: &Lectura) -> Result<PedidoRecibi
     let lineas = pedido
         .get("orderdetails")
         .and_then(Value::as_array)
-        .map(|detalles| detalles.iter().filter_map(linea).collect())
+        .map(|detalles| {
+            detalles
+                .iter()
+                .filter_map(|d| linea(d, lectura.decimales))
+                .collect()
+        })
         .unwrap_or_default();
+    let dinero = es_completo(pedido).then(|| DineroRecibido {
+        ganancia: monto_con_signo(pedido.get("dropshipper_amount_to_win"), lectura.decimales),
+        comision: pedido
+            .get("monetary_data")
+            .and_then(|m| monto(m.get("wb_comission_amount"), lectura.decimales)),
+    });
     Ok(PedidoRecibido {
         id_externo: id,
         actualizado_en: instante(pedido.get("updated_at"), &lectura.zona),
@@ -181,6 +225,8 @@ pub(crate) fn traducir(pedido: &Value, lectura: &Lectura) -> Result<PedidoRecibi
         tienda: pedido.get("shop").and_then(|s| campo(s, "name")),
         notas: campo(pedido, "notes"),
         novedad: campo(pedido, "novedad_servientrega"),
+        con_recaudo: con_recaudo(pedido),
+        dinero,
         lineas,
     })
 }
@@ -249,7 +295,65 @@ mod pruebas {
                 producto_id_externo: Some(2_240_718),
                 nombre: "REGESKR  PIMIENTA DE CAYENA 3000 Mg".into(),
                 cantidad: 2,
-            }]
+                costo: Some(22_000),
+                costo_del_pedido: false,
+            }],
+            "de una lista, el precio de hoy del producto"
+        );
+        assert_eq!(p.con_recaudo, Some(true));
+        assert_eq!(p.dinero, None, "las listas no traen lo que gana la tienda");
+    }
+
+    #[test]
+    fn el_pedido_completo_trae_lo_que_gana_la_tienda_y_el_costo_de_su_dia() {
+        let detalle = ejemplo("por_id.json");
+        let p = traducir(&detalle["objects"], &colombia()).unwrap();
+        assert_eq!(
+            p.dinero,
+            Some(DineroRecibido {
+                ganancia: Some(42_186),
+                comision: None,
+            }),
+            "42185.5 se redondea"
+        );
+        assert_eq!(p.lineas[0].costo, Some(22_000));
+        assert!(
+            p.lineas[0].costo_del_pedido,
+            "supplier_price es el del día del pedido"
+        );
+        assert_eq!(p.con_recaudo, Some(true));
+        // La estimada (total − costo × cantidad − flete) da lo mismo que la exacta cuando no hay comisión.
+        let costo: i64 = p
+            .lineas
+            .iter()
+            .map(|l| l.costo.unwrap() * i64::from(l.cantidad))
+            .sum();
+        assert_eq!(
+            p.total - costo - p.flete,
+            42_185,
+            "con el flete ya redondeado: 23714.5 → 23715"
+        );
+
+        // Una ganancia negativa se conserva; una comisión, no.
+        let raro = json!({
+            "id": 8, "created_at": "2026-12-03T08:00:00", "status": "ENTREGADO", "history": [],
+            "rate_type": "SIN RECAUDO", "dropshipper_amount_to_win": "-1500.4",
+            "monetary_data": {"wb_comission_amount": 1200},
+            "orderdetails": [{"product": {"id": 9, "name": "Crema", "sale_price": 9000}, "quantity": 1}]
+        });
+        let p = traducir(&raro, &colombia()).unwrap();
+        assert_eq!(
+            p.dinero,
+            Some(DineroRecibido {
+                ganancia: Some(-1_500),
+                comision: Some(1_200),
+            })
+        );
+        assert_eq!(p.con_recaudo, Some(false));
+        assert_eq!(
+            (p.lineas[0].costo, p.lineas[0].costo_del_pedido),
+            (Some(9_000), false),
+            "sin supplier_price, el precio de hoy"
         );
     }
 
@@ -323,12 +427,16 @@ mod pruebas {
                 LineaRecibida {
                     producto_id_externo: Some(9),
                     nombre: "Crema".into(),
-                    cantidad: 3
+                    cantidad: 3,
+                    costo: None,
+                    costo_del_pedido: false,
                 },
                 LineaRecibida {
                     producto_id_externo: None,
                     nombre: "Sin cantidad".into(),
-                    cantidad: 1
+                    cantidad: 1,
+                    costo: None,
+                    costo_del_pedido: false,
                 },
             ]
         );

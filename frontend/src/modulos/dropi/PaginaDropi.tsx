@@ -29,6 +29,8 @@ const ESTRATEGIAS: Record<string, string> = {
   cambios: 'Cambios',
   conciliacion: 'Conciliación',
   historial: 'Historial',
+  // DIN-03 · El pedido completo, para la ganancia exacta.
+  detalle: 'Detalle (ganancia)',
 };
 
 const RESULTADOS: Record<string, { texto: string; clase: string }> = {
@@ -212,6 +214,12 @@ function Sincronizacion({ administra }: { administra: boolean }) {
                 {c.historial_completo_en
                   ? `completo (${fechaYHora(c.historial_completo_en)}).`
                   : `trayendo, va en el ${dia(c.historial_cursor)}.`}
+              </div>
+            )}
+            {c.detalles_pendientes > 0 && (
+              <div className="pequeno">
+                {c.detalles_pendientes} {c.detalles_pendientes === 1 ? 'pedido espera' : 'pedidos esperan'} su detalle de Dropi: mientras
+                tanto, los reportes usan su ganancia estimada.
               </div>
             )}
             {c.fallos_seguidos > 0 && c.ultimo_error && (

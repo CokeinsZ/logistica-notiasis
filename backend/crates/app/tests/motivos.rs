@@ -304,6 +304,8 @@ async fn el_desempeno_cuenta_los_cancelados_por_motivo_y_producto() {
         producto_id_externo: Some(777),
         nombre: "Serum".into(),
         cantidad: 1,
+        costo: None,
+        costo_del_pedido: false,
     };
     let con_dos = a
         .pedido(PedidoRecibido {
@@ -338,13 +340,15 @@ async fn el_desempeno_cuenta_los_cancelados_por_motivo_y_producto() {
     assert_eq!(r.estado, StatusCode::FORBIDDEN, "pide ver_desempeno");
     let m = a.get("/api/v1/desempeno/motivos", &a.admin).await;
     assert_eq!(m["cancelados"], 2);
+    // DIN-06 · Con `ver_valores` (el administrador), cada motivo con el valor de sus cancelados.
     assert_eq!(
         m["motivos"],
         json!([
-            { "motivo": "No contesta", "pedidos": 1 },
-            { "motivo": "Ya no lo quiere", "pedidos": 1 }
+            { "motivo": "No contesta", "pedidos": 1, "valores": [{ "moneda": "COP", "total": 99_000 }] },
+            { "motivo": "Ya no lo quiere", "pedidos": 1, "valores": [{ "moneda": "COP", "total": 99_000 }] }
         ])
     );
+    assert_eq!(m["valor_total"], json!([{ "moneda": "COP", "total": 198_000 }]));
     assert_eq!(
         m["productos"],
         json!([
@@ -353,15 +357,15 @@ async fn el_desempeno_cuenta_los_cancelados_por_motivo_y_producto() {
                 "nombre": "Crema facial",
                 "pedidos": 2,
                 "motivos": [
-                    { "motivo": "No contesta", "pedidos": 1 },
-                    { "motivo": "Ya no lo quiere", "pedidos": 1 }
+                    { "motivo": "No contesta", "pedidos": 1, "valores": null },
+                    { "motivo": "Ya no lo quiere", "pedidos": 1, "valores": null }
                 ]
             },
             {
                 "producto_id_externo": 777,
                 "nombre": "Serum",
                 "pedidos": 1,
-                "motivos": [{ "motivo": "Ya no lo quiere", "pedidos": 1 }]
+                "motivos": [{ "motivo": "Ya no lo quiere", "pedidos": 1, "valores": null }]
             }
         ])
     );

@@ -1,10 +1,11 @@
 //! CAL-05 · Las cifras reales para llenar la calculadora (fase 10): de los pedidos creados en el periodo, en cada
-//! moneda, el % de confirmación y de entrega, el precio promedio y el flete promedio (las reglas, en
-//! `dominio/calculadora.rs`). Pide `ver_pedidos`; el precio y el flete, además `ver_valores`. La calculadora misma
+//! moneda, el % de confirmación y de entrega y el precio, el flete y (desde la fase 11) el costo promedio (las reglas,
+//! en `dominio/calculadora.rs`). Pide `ver_pedidos`; el dinero, además `ver_valores`. La calculadora misma
 //! corre en el navegador: no necesita al servidor.
 
 use contratos::acceso::{ActorDeEmpresa, Permiso};
 use jiff::civil::Date;
+use nucleo::ErrorPersistencia;
 
 use super::tablero::MAXIMO_DIAS_TABLERO;
 use super::{CasosDeUso, ErrorReportes};
@@ -46,20 +47,27 @@ impl<C: Send> CasosDeUso<C> {
         )?;
         let pedidos = self
             .repositorio
-            .por_moneda(&mut c, empresa, periodo, actor.tienda())
+            .por_moneda(
+                &mut c,
+                empresa,
+                Some(periodo.desde),
+                Some(periodo.hasta),
+                actor.tienda(),
+            )
             .await?;
         self.transacciones.confirmar(c).await?;
-        let monedas = pedidos
-            .iter()
-            .map(|p| {
-                let mut c = cifras(p);
-                if !valores {
-                    c.precio_promedio = None;
-                    c.flete_promedio = None;
-                }
-                c
-            })
-            .collect();
+        let mut monedas = Vec::with_capacity(pedidos.len());
+        for p in &pedidos {
+            let mut c = cifras(p).ok_or_else(|| {
+                ErrorPersistencia::Otro(format!("valor inesperado en la base: un grupo de {}", p.moneda))
+            })?;
+            if !valores {
+                c.precio_promedio = None;
+                c.flete_promedio = None;
+                c.costo_promedio = None;
+            }
+            monedas.push(c);
+        }
         Ok(CifrasDeLaCalculadora {
             hoy,
             periodo,

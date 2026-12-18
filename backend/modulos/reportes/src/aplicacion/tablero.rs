@@ -2,6 +2,9 @@
 //! tablas y los clientes con más de un pedido. Pide `ver_pedidos`; el valor entregado, además `ver_valores`.
 //! ENV-10 · Cómo le fue a cada transportadora en cada ciudad con los pedidos del periodo (las reglas, en
 //! `dominio/rendimiento.rs`).
+//! DIN-04 y DIN-05 (fase 11) · Con `ver_valores`, el dinero de «Ahora mismo» y del periodo, por moneda
+//! (`dominio/dinero.rs`). DIN-07 · La rentabilidad por producto, con `ver_pedidos` y `ver_valores`
+//! (`dominio/rentabilidad.rs`).
 
 use contratos::acceso::{ActorDeEmpresa, Permiso};
 use jiff::civil::Date;
@@ -10,7 +13,9 @@ use nucleo::ErrorDeCampo;
 
 use super::puertos::{Agregados, Duplicados};
 use super::{CasosDeUso, ErrorReportes};
+use crate::dominio::dinero::PedidosDeMoneda;
 use crate::dominio::rendimiento::{CiudadConTransportadoras, LIMITE_CIUDADES_RENDIMIENTO, por_ciudad};
+use crate::dominio::rentabilidad::Rentabilidad;
 use crate::dominio::{Periodo, PorGrupo};
 
 /// Hasta cuántos días de pedidos se ven a la vez en el tablero (dos años).
@@ -26,6 +31,8 @@ pub(crate) struct TableroAhora {
     /// El día de la empresa.
     pub(crate) hoy: Date,
     pub(crate) grupos: PorGrupo,
+    /// DIN-05 · Con `ver_valores`: el dinero de cada moneda, por grupo.
+    pub(crate) dinero: Option<Vec<PedidosDeMoneda>>,
 }
 
 /// REP-02 a REP-04 y CLI-03 · Los pedidos creados en el periodo.
@@ -40,6 +47,16 @@ pub(crate) struct TableroDelPeriodo {
     pub(crate) duplicados: Duplicados,
     /// Quien pregunta ve los valores.
     pub(crate) valores: bool,
+    /// DIN-04 · Con `ver_valores`: el dinero de cada moneda, por grupo.
+    pub(crate) dinero: Option<Vec<PedidosDeMoneda>>,
+}
+
+/// DIN-07 · La rentabilidad por producto de los pedidos creados en el periodo.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct RentabilidadDelPeriodo {
+    pub(crate) hoy: Date,
+    pub(crate) periodo: Periodo,
+    pub(crate) rentabilidad: Rentabilidad,
 }
 
 /// ENV-10 · Cómo le fue a cada transportadora en cada ciudad con los pedidos creados en el periodo.
@@ -77,8 +94,17 @@ impl<C: Send> CasosDeUso<C> {
             .repositorio
             .por_grupo(&mut c, empresa, desde, hasta, actor.tienda())
             .await?;
+        let dinero = if actor.puede(Permiso::VerValores) {
+            Some(
+                self.repositorio
+                    .por_moneda(&mut c, empresa, desde, hasta, actor.tienda())
+                    .await?,
+            )
+        } else {
+            None
+        };
         self.transacciones.confirmar(c).await?;
-        Ok(TableroAhora { hoy, grupos })
+        Ok(TableroAhora { hoy, grupos, dinero })
     }
 
     /// REP-02 a REP-04 y CLI-03 · Los pedidos creados en el periodo (sin fechas, los de hoy; hasta dos años).
@@ -110,6 +136,21 @@ impl<C: Send> CasosDeUso<C> {
             .repositorio
             .duplicados(&mut c, empresa, periodo, LIMITE_DUPLICADOS, actor.tienda())
             .await?;
+        let dinero = if valores {
+            Some(
+                self.repositorio
+                    .por_moneda(
+                        &mut c,
+                        empresa,
+                        Some(periodo.desde),
+                        Some(periodo.hasta),
+                        actor.tienda(),
+                    )
+                    .await?,
+            )
+        } else {
+            None
+        };
         self.transacciones.confirmar(c).await?;
         agregados.ciudades.truncate(LIMITE_CIUDADES);
         if !valores {
@@ -122,6 +163,40 @@ impl<C: Send> CasosDeUso<C> {
             agregados,
             duplicados,
             valores,
+            dinero,
+        })
+    }
+
+    /// DIN-07 · La rentabilidad por producto de los pedidos creados en el periodo (sin fechas, los de hoy; hasta dos
+    /// años). Pide `ver_pedidos` y `ver_valores`: es todo dinero.
+    pub(crate) async fn rentabilidad(
+        &self,
+        actor: &ActorDeEmpresa,
+        desde: Option<Date>,
+        hasta: Option<Date>,
+    ) -> Result<RentabilidadDelPeriodo, ErrorReportes> {
+        Self::exigir(actor, Permiso::VerPedidos)?;
+        Self::exigir(actor, Permiso::VerValores)?;
+        al_derecho(desde, hasta)?;
+        let empresa = actor.empresa;
+        let mut c = self.transacciones.iniciar(actor.alcance()).await?;
+        let hoy = self.momento(&mut c, empresa).await?.1.date();
+        let periodo = Periodo::nuevo(
+            desde,
+            hasta,
+            hoy,
+            MAXIMO_DIAS_TABLERO,
+            "El periodo puede ser de hasta dos años.",
+        )?;
+        let filas = self
+            .repositorio
+            .rentabilidad(&mut c, empresa, periodo, actor.tienda())
+            .await?;
+        self.transacciones.confirmar(c).await?;
+        Ok(RentabilidadDelPeriodo {
+            hoy,
+            periodo,
+            rentabilidad: Rentabilidad::de(filas),
         })
     }
 

@@ -16,9 +16,10 @@ use plataforma::base_datos::UnidadDeTrabajo;
 use crate::aplicacion::puertos::{
     Agregados, ConfirmadosDe, FilaDeResultados, RepositorioReportes, SinMarcar,
 };
-use crate::dominio::calculadora::PedidosDeMoneda;
-use crate::dominio::cancelaciones::FilaDeCancelados;
+use crate::dominio::cancelaciones::{FilaDeCancelados, ValorDeMotivo};
+use crate::dominio::dinero::PedidosDeMoneda;
 use crate::dominio::rendimiento::Cruce;
+use crate::dominio::rentabilidad::FilaDeRentabilidad;
 use crate::dominio::{Periodo, PorGrupo};
 use crate::infraestructura::borrados;
 use crate::infraestructura::postgres::ReportesPg;
@@ -77,8 +78,12 @@ pub struct Huella {
     cruces: Vec<Cruce>,
     /// REP-06.
     efectividad: Vec<ConfirmadosDe>,
-    /// CAL-05: por moneda, con el valor y el flete de lo confirmado.
+    /// CAL-05, DIN-04 y DIN-05: por moneda y grupo, con su dinero.
     por_moneda: Vec<PedidosDeMoneda>,
+    /// DIN-06.
+    valor_de_cancelados: Vec<ValorDeMotivo>,
+    /// DIN-07.
+    rentabilidad: Vec<FilaDeRentabilidad>,
 }
 
 /// Retención · La [`Huella`] de los reportes de la empresa (o de una de sus tiendas: una fuente de `pedidos`). Si los
@@ -104,7 +109,9 @@ pub async fn huella(
         efectividad: ReportesPg
             .confirmados_por_persona(c, empresa, todo, tienda)
             .await?,
-        por_moneda: ReportesPg.por_moneda(c, empresa, todo, tienda).await?,
+        por_moneda: ReportesPg.por_moneda(c, empresa, None, None, tienda).await?,
+        valor_de_cancelados: ReportesPg.valor_de_cancelados(c, empresa, todo, tienda).await?,
+        rentabilidad: ReportesPg.rentabilidad(c, empresa, todo, tienda).await?,
     })
 }
 

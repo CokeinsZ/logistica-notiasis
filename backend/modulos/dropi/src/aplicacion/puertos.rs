@@ -57,6 +57,8 @@ pub(crate) struct Cuenta {
     pub(crate) ultimas: Ultimas,
     /// Días que le faltan a la conciliación en curso.
     pub(crate) conciliacion_pendiente: u32,
+    /// DIN-03 · Los pedidos que esperan su pedido completo (la ganancia exacta), al terminar la última vuelta.
+    pub(crate) detalles_pendientes: u32,
     pub(crate) prueba: Option<Prueba>,
     pub(crate) fallos_seguidos: u16,
     pub(crate) pausada_hasta: Option<Timestamp>,

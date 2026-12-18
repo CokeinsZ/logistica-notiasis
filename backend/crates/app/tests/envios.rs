@@ -1013,6 +1013,8 @@ fn linea(producto: i64, nombre: &str) -> LineaRecibida {
         producto_id_externo: Some(producto),
         nombre: nombre.into(),
         cantidad: 1,
+        costo: None,
+        costo_del_pedido: false,
     }
 }
 

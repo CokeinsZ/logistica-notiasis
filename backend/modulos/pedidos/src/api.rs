@@ -17,7 +17,7 @@ use jiff::tz::TimeZone;
 use nucleo::{ErrorPersistencia, IdEmpresa, Telefono};
 use plataforma::base_datos::{UnidadDeTrabajo, a_error_persistencia};
 
-use crate::infraestructura::{direcciones, para_gestion, registro, retencion};
+use crate::infraestructura::{dinero, direcciones, para_gestion, registro, retencion};
 
 /// Un pedido como lo entrega el origen, ya traducido a los conceptos de la plataforma (lo arma `dropi`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,6 +47,10 @@ pub struct PedidoRecibido {
     /// GES-18 · El texto de la última novedad que reportó la transportadora («No contesta Cliente»). Puede
     /// quedar después de solucionada; puede traer el nombre del cliente (dato personal).
     pub novedad: Option<String>,
+    /// Si va con recaudo (el cliente paga al recibir). `None` si el origen no lo dice.
+    pub con_recaudo: Option<bool>,
+    /// DIN-03 · Lo que dice el origen cuando entrega el pedido completo (no desde una lista): `None` desde una lista.
+    pub dinero: Option<DineroRecibido>,
     pub lineas: Vec<LineaRecibida>,
 }
 
@@ -55,6 +59,20 @@ pub struct LineaRecibida {
     pub producto_id_externo: Option<i64>,
     pub nombre: String,
     pub cantidad: u32,
+    /// DIN-01 · Lo que cobra el proveedor por cada unidad, en la unidad menor. `None` si el origen no lo dice.
+    pub costo: Option<i64>,
+    /// El costo es el del día del pedido (llegó con el pedido completo), no el precio de hoy del producto (de una
+    /// lista). El del pedido manda; el de hoy solo se guarda si la línea no tenía costo.
+    pub costo_del_pedido: bool,
+}
+
+/// DIN-03 · El dinero exacto de un pedido completo, en la unidad menor de la moneda de la fuente.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DineroRecibido {
+    /// Lo que gana la tienda si se entrega (puede ser negativo). `None` si el origen no lo dice.
+    pub ganancia: Option<i64>,
+    /// La comisión que cobra el origen. `None` si no lo dice.
+    pub comision: Option<i64>,
 }
 
 /// La fuente de una página de pedidos y cómo leer sus fechas y montos (los de su cuenta, ADR 0014).
@@ -115,6 +133,40 @@ pub async fn registrar(
     al_cambiar: &dyn AlCambiarEstado,
 ) -> Result<Registro, ErrorPersistencia> {
     registro::registrar(c, fuente, pedidos, ahora, al_cambiar).await
+}
+
+/// DIN-03 · Hasta `limite` pedidos de la fuente que necesitan que se pida su detalle al origen (su ganancia exacta y el
+/// costo del día del pedido), por su número en el origen: los que avanzaron (ni pendientes ni cancelados) y nunca se
+/// pidieron, y los que terminaron (entregados, devueltos o perdidos) en otro grupo que el que tenían cuando se pidieron.
+/// Primero los terminados y, entre iguales, los más nuevos.
+pub async fn sin_detalle(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    fuente: i64,
+    limite: u32,
+) -> Result<Vec<i64>, ErrorPersistencia> {
+    dinero::sin_detalle(c, empresa, fuente, limite).await
+}
+
+/// DIN-03 · Cuántos pedidos de la fuente necesitan su detalle (ver [`sin_detalle`]).
+pub async fn cuantos_sin_detalle(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    fuente: i64,
+) -> Result<u32, ErrorPersistencia> {
+    dinero::cuantos_sin_detalle(c, empresa, fuente).await
+}
+
+/// DIN-03 · El origen no pudo dar el detalle de un pedido (ya no lo tiene, o respondió algo que no se entiende): queda
+/// sin dinero exacto y no se vuelve a pedir hasta que termine en otro grupo.
+pub async fn detalle_no_disponible(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    fuente: i64,
+    id_externo: i64,
+    ahora: Timestamp,
+) -> Result<(), ErrorPersistencia> {
+    dinero::detalle_no_disponible(c, empresa, fuente, id_externo, ahora).await
 }
 
 /// Cómo quedó un día al retirar los ausentes.
@@ -466,6 +518,7 @@ pub async fn exportar(
             ("pedidos/estados.csv", "pedidos.estado_externo", &[]),
             ("pedidos/pedidos.csv", "pedidos.pedido", &[]),
             ("pedidos/lineas.csv", "pedidos.linea", &[]),
+            ("pedidos/dinero.csv", "pedidos.dinero", &[]),
             (
                 "pedidos/historial_de_estados.csv",
                 "pedidos.historial_estado",

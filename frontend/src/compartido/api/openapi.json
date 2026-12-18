@@ -501,7 +501,7 @@
         "tags": [
           "reportes"
         ],
-        "summary": "Las cifras reales para llenar la calculadora (CAL-05): de los pedidos creados en el periodo, en cada moneda, el %\nde confirmación (de los decididos), el % de entrega (de los terminados) y, con `ver_valores`, el precio y el flete\npromedio de los confirmados. Sin fechas, los de hoy; hasta dos años. Pide `ver_pedidos`.",
+        "summary": "Las cifras reales para llenar la calculadora (CAL-05): de los pedidos creados en el periodo, en cada moneda, el %\nde confirmación (de los decididos), el % de entrega (de los terminados) y, con `ver_valores`, el precio, el flete y\nel costo promedio de los confirmados. Sin fechas, los de hoy; hasta dos años. Pide `ver_pedidos`.",
         "operationId": "cifras_de_la_calculadora",
         "parameters": [
           {
@@ -1058,7 +1058,7 @@
         "tags": [
           "reportes"
         ],
-        "summary": "Los motivos de cancelación (REP-07): los pedidos que el equipo canceló en el periodo (uno por pedido y día, como\nen el desempeño), por motivo y por producto. El periodo es el del desempeño por día: por omisión, los últimos 7\ndías; si empieza más de 120 días antes de `hasta`, empieza 120 días antes. Pide `ver_desempeno`.",
+        "summary": "Los motivos de cancelación (REP-07): los pedidos que el equipo canceló en el periodo (uno por pedido y día, como\nen el desempeño), por motivo y por producto; con `ver_valores`, también su valor (DIN-06). El periodo es el del\ndesempeño por día: por omisión, los últimos 7 días; si empieza más de 120 días antes de `hasta`, empieza 120 días\nantes. Pide `ver_desempeno`.",
         "operationId": "motivos_de_cancelacion",
         "parameters": [
           {
@@ -5572,7 +5572,7 @@
         "tags": [
           "reportes"
         ],
-        "summary": "«Ahora mismo» (REP-01): cuántos pedidos hay en cada grupo, de los creados entre `desde` y `hasta` (sin fechas,\nde todos). Pide `ver_pedidos`.",
+        "summary": "«Ahora mismo» (REP-01): cuántos pedidos hay en cada grupo, de los creados entre `desde` y `hasta` (sin fechas,\nde todos). Con `ver_valores`, también su dinero (DIN-05): el valor de los pendientes y lo que dejarían, y el de lo\nque sigue en curso, sus fletes y su ganancia. Pide `ver_pedidos`.",
         "operationId": "tablero_ahora",
         "parameters": [
           {
@@ -5625,7 +5625,7 @@
         "tags": [
           "reportes"
         ],
-        "summary": "Los pedidos creados en el periodo (REP-02 a REP-04, CLI-03): por grupo, por día, por transportadora, por ciudad\ny por estado, y los clientes con más de un pedido. Sin fechas, los de hoy; hasta dos años. El valor entregado\nsale solo con `ver_valores`. Pide `ver_pedidos`.",
+        "summary": "Los pedidos creados en el periodo (REP-02 a REP-04, CLI-03): por grupo, por día, por transportadora, por ciudad\ny por estado, y los clientes con más de un pedido. Sin fechas, los de hoy; hasta dos años. El valor entregado y el\ndinero del periodo (DIN-04: el valor de cada grupo y los promedios) salen solo con `ver_valores`. Pide\n`ver_pedidos`.",
         "operationId": "tablero_del_periodo",
         "parameters": [
           {
@@ -5660,6 +5660,59 @@
           },
           "403": {
             "description": "Sin `ver_pedidos` (sin_permiso)",
+            "content": {
+              "application/problem+json": {}
+            }
+          },
+          "422": {
+            "description": "Una fecha mal escrita, al revés o un periodo de más de dos años (datos_invalidos)",
+            "content": {
+              "application/problem+json": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tablero/rentabilidad": {
+      "get": {
+        "tags": [
+          "reportes"
+        ],
+        "summary": "La rentabilidad por producto (DIN-07): de los pedidos creados en el periodo que llevaban cada producto, cuántos se\nconfirmaron, entregaron y devolvieron, sus ventas, su costo, sus fletes, las devoluciones cobradas y la ganancia\nneta, en cada moneda. Un pedido con varios productos reparte su dinero entre ellos según su costo. Sin fechas, los\nde hoy; hasta dos años. Pide `ver_pedidos` y `ver_valores`.",
+        "operationId": "rentabilidad",
+        "parameters": [
+          {
+            "name": "desde",
+            "in": "query",
+            "description": "El primer día (AAAA-MM-DD).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "hasta",
+            "in": "query",
+            "description": "El último día (AAAA-MM-DD).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Correcto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RentabilidadRespuesta"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin `ver_pedidos` o sin `ver_valores` (sin_permiso)",
             "content": {
               "application/problem+json": {}
             }
@@ -6825,6 +6878,14 @@
           "terminados"
         ],
         "properties": {
+          "costo_promedio": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "El costo de los productos de un pedido, de los confirmados que lo tienen, en la unidad menor (fase 11). `null`\nsi ninguno lo tiene o sin `ver_valores`."
+          },
           "decididos": {
             "type": "integer",
             "format": "int32",
@@ -7780,6 +7841,7 @@
           "token_final",
           "activa",
           "configuracion",
+          "detalles_pendientes",
           "fallos_seguidos",
           "version",
           "creado_en"
@@ -7793,6 +7855,12 @@
           },
           "creado_en": {
             "type": "string"
+          },
+          "detalles_pendientes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "DIN-03 · Los pedidos que esperan que se pida su detalle a Dropi (la ganancia exacta y el costo del día del\npedido), al terminar la última vuelta: mientras tanto van con la ganancia estimada.",
+            "minimum": 0
           },
           "fallos_seguidos": {
             "type": "integer",
@@ -8138,6 +8206,148 @@
           },
           "grupos": {
             "$ref": "#/components/schemas/ConteoPorGrupo"
+          }
+        }
+      },
+      "DineroAhoraRespuesta": {
+        "type": "object",
+        "description": "DIN-05 · El dinero de «Ahora mismo» en una moneda.",
+        "required": [
+          "moneda",
+          "pendientes",
+          "en_curso"
+        ],
+        "properties": {
+          "en_curso": {
+            "$ref": "#/components/schemas/DineroDeGrupoRespuesta",
+            "description": "Los que siguen en curso: por despachar, en camino, en oficina o en novedad."
+          },
+          "moneda": {
+            "type": "string",
+            "example": "COP"
+          },
+          "pendientes": {
+            "$ref": "#/components/schemas/DineroDeGrupoRespuesta",
+            "description": "Los pendientes de confirmar."
+          }
+        }
+      },
+      "DineroDeGrupoRespuesta": {
+        "type": "object",
+        "description": "DIN-05 · El dinero de unos pedidos de «Ahora mismo».",
+        "required": [
+          "pedidos",
+          "valor",
+          "con_ganancia",
+          "exactas"
+        ],
+        "properties": {
+          "con_ganancia": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Los que tienen ganancia (a los demás les falta el costo).",
+            "minimum": 0
+          },
+          "exactas": {
+            "type": "integer",
+            "format": "int32",
+            "description": "De esos, los que tienen la exacta de Dropi.",
+            "minimum": 0
+          },
+          "fletes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "La suma de sus fletes: lo que se pagaría si se devuelven. `null` si ninguno lo tiene."
+          },
+          "ganancia": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Lo que dejarían si se entregan (la exacta o la estimada). `null` si ninguno la tiene."
+          },
+          "pedidos": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "valor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "La suma de sus totales."
+          }
+        }
+      },
+      "DineroDelPeriodoRespuesta": {
+        "type": "object",
+        "description": "DIN-04 · El dinero de los pedidos creados en el periodo en una moneda.",
+        "required": [
+          "moneda",
+          "valor",
+          "confirmados",
+          "con_ganancia",
+          "exactas"
+        ],
+        "properties": {
+          "con_ganancia": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Los confirmados con ganancia (a los demás les falta el costo).",
+            "minimum": 0
+          },
+          "confirmados": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "costo_promedio": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "El costo de los productos de un pedido, de los confirmados que lo tienen (a todas sus líneas les llegó el\ncosto). `null` si ninguno."
+          },
+          "exactas": {
+            "type": "integer",
+            "format": "int32",
+            "description": "De esos, los que tienen la exacta de Dropi; los demás van con la estimada.",
+            "minimum": 0
+          },
+          "flete_promedio": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "De los confirmados con flete. `null` si ninguno lo tiene."
+          },
+          "ganancia_promedio": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Lo que deja un pedido si se entrega (la ganancia exacta de Dropi o, mientras no llega, la estimada: total −\ncosto − flete), de los confirmados que la tienen. `null` si ninguno."
+          },
+          "moneda": {
+            "type": "string",
+            "example": "COP"
+          },
+          "ticket_promedio": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "De los confirmados, el total promedio. `null` sin confirmados."
+          },
+          "valor": {
+            "$ref": "#/components/schemas/ValorPorGrupoRespuesta"
           }
         }
       },
@@ -8711,7 +8921,8 @@
           "activa",
           "fallos_seguidos",
           "sincronizando",
-          "conciliacion_pendiente"
+          "conciliacion_pendiente",
+          "detalles_pendientes"
         ],
         "properties": {
           "activa": {
@@ -8733,6 +8944,12 @@
             "type": "integer",
             "format": "int32",
             "description": "Días que le faltan a la conciliación en curso.",
+            "minimum": 0
+          },
+          "detalles_pendientes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "DIN-03 · Los pedidos que esperan que se pida su detalle a Dropi (su ganancia exacta), al terminar la última\nvuelta: mientras tanto van con la ganancia estimada.",
             "minimum": 0
           },
           "fallos_seguidos": {
@@ -10346,6 +10563,16 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          },
+          "valores": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ValorPorMonedaRespuesta"
+            },
+            "description": "DIN-06 · El valor de esos cancelados por moneda, sin los retirados. `null` sin `ver_valores` y en los motivos\nde cada producto."
           }
         }
       },
@@ -10456,6 +10683,16 @@
               "$ref": "#/components/schemas/ProductoCanceladoRespuesta"
             },
             "description": "Los de más cancelados primero, hasta 200. Un pedido con dos productos cuenta en los dos."
+          },
+          "valor_total": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ValorPorMonedaRespuesta"
+            },
+            "description": "DIN-06 · El valor de todos ellos por moneda, sin los retirados. `null` sin `ver_valores`."
           }
         }
       },
@@ -12086,6 +12323,112 @@
           }
         }
       },
+      "ProductoRentableRespuesta": {
+        "type": "object",
+        "description": "DIN-07 · Lo que dejó un producto en una moneda.",
+        "required": [
+          "nombre",
+          "moneda",
+          "pedidos",
+          "confirmados",
+          "entregados",
+          "devueltos",
+          "en_curso",
+          "ventas",
+          "fletes",
+          "devoluciones_cobradas",
+          "entregados_sin_ganancia",
+          "exactas"
+        ],
+        "properties": {
+          "confirmados": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "costo": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "El costo de los entregados que lo tienen. `null` si ninguno."
+          },
+          "devoluciones_cobradas": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Los fletes de los devueltos: los cobra Dropi."
+          },
+          "devueltos": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "en_curso": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Por despachar, en camino, en oficina o en novedad.",
+            "minimum": 0
+          },
+          "entregados": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "entregados_sin_ganancia": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Entregados sin ganancia (les falta el costo): la ganancia neta no los cuenta.",
+            "minimum": 0
+          },
+          "exactas": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Entregados con la ganancia exacta de Dropi.",
+            "minimum": 0
+          },
+          "fletes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Los fletes de los entregados."
+          },
+          "ganancia_neta": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "La ganancia de los entregados (exacta o estimada) menos las devoluciones cobradas. `null` si no hay entregados\ncon ganancia ni devueltos."
+          },
+          "moneda": {
+            "type": "string",
+            "example": "COP"
+          },
+          "nombre": {
+            "type": "string",
+            "example": "CREMA FACIAL"
+          },
+          "pedidos": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Los pedidos creados en el periodo que lo llevaban.",
+            "minimum": 0
+          },
+          "producto_id_externo": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "El producto en el origen; `null` si no lo trae."
+          },
+          "ventas": {
+            "type": "integer",
+            "format": "int64",
+            "description": "El valor de los entregados (su parte, si el pedido llevaba otros productos)."
+          }
+        }
+      },
       "ProductoRespuesta": {
         "type": "object",
         "description": "Un producto con sus precios de hoy.",
@@ -12873,6 +13216,41 @@
           }
         }
       },
+      "RentabilidadRespuesta": {
+        "type": "object",
+        "required": [
+          "hoy",
+          "desde",
+          "hasta",
+          "productos",
+          "otros_productos"
+        ],
+        "properties": {
+          "desde": {
+            "type": "string"
+          },
+          "hasta": {
+            "type": "string"
+          },
+          "hoy": {
+            "type": "string",
+            "description": "El día de la empresa."
+          },
+          "otros_productos": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Los productos que no caben en la lista.",
+            "minimum": 0
+          },
+          "productos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductoRentableRespuesta"
+            },
+            "description": "Los de más pedidos primero, hasta 100; cada moneda aparte."
+          }
+        }
+      },
       "RepartidoRespuesta": {
         "type": "object",
         "required": [
@@ -13403,6 +13781,16 @@
           "grupos"
         ],
         "properties": {
+          "dinero": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/DineroAhoraRespuesta"
+            },
+            "description": "DIN-05 · El dinero de los pendientes y de lo que sigue en curso, por moneda. `null` sin `ver_valores`."
+          },
           "grupos": {
             "$ref": "#/components/schemas/ConteoPorGrupo"
           },
@@ -13442,6 +13830,16 @@
               "$ref": "#/components/schemas/DiaDelTableroRespuesta"
             },
             "description": "Solo los días con pedidos, del más viejo al más nuevo."
+          },
+          "dinero": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/DineroDelPeriodoRespuesta"
+            },
+            "description": "DIN-04 · El valor de cada grupo y los promedios del periodo (ticket, flete, costo y ganancia), por moneda.\n`null` sin `ver_valores`."
           },
           "duplicados": {
             "$ref": "#/components/schemas/DuplicadosRespuesta"
@@ -13882,9 +14280,79 @@
           }
         }
       },
+      "ValorPorGrupoRespuesta": {
+        "type": "object",
+        "description": "DIN-04 · El valor de cada grupo: la suma de los totales de sus pedidos, en la unidad menor.",
+        "required": [
+          "pendiente_confirmacion",
+          "cancelado",
+          "por_despachar",
+          "en_camino",
+          "en_oficina",
+          "novedad",
+          "entregado",
+          "devolucion",
+          "indemnizado_perdido",
+          "sin_estado",
+          "total",
+          "confirmados"
+        ],
+        "properties": {
+          "cancelado": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "confirmados": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Lo que avanzó: ni pendiente ni cancelado."
+          },
+          "devolucion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "en_camino": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "en_oficina": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "entregado": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "indemnizado_perdido": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "novedad": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pendiente_confirmacion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "por_despachar": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sin_estado": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Todos."
+          }
+        }
+      },
       "ValorPorMonedaRespuesta": {
         "type": "object",
-        "description": "La suma de los pedidos entregados en una moneda.",
+        "description": "Una suma de dinero en una moneda (nunca se suman monedas distintas).",
         "required": [
           "moneda",
           "total"

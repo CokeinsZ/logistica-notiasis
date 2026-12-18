@@ -21,6 +21,9 @@ export type Rendimiento = components['schemas']['RendimientoRespuesta'];
 export type CifrasDeEfectividad = components['schemas']['CifrasDeEfectividadRespuesta'];
 export type CifrasDeLaCalculadora = components['schemas']['CifrasDeLaCalculadoraRespuesta'];
 export type CifrasDeMoneda = components['schemas']['CifrasDeMonedaRespuesta'];
+export type DineroAhora = components['schemas']['DineroAhoraRespuesta'];
+export type DineroDelPeriodo = components['schemas']['DineroDelPeriodoRespuesta'];
+export type ProductoRentable = components['schemas']['ProductoRentableRespuesta'];
 
 // Las claves empiezan por el tema de los cambios en vivo que las recarga (`cascaron/eventos.ts`): el tablero
 // con `pedidos`; el desempeño con `pedidos` y `gestion`; los cortes con `cortes`.
@@ -51,6 +54,16 @@ export function useTransportadorasPorCiudad(rango: Rango, activo: boolean) {
     queryKey: ['tablero', ambito(), 'transportadoras-por-ciudad', rango.desde ?? '', rango.hasta ?? ''],
     queryFn: async () =>
       datos(await api.GET('/api/v1/tablero/transportadoras-por-ciudad', { params: { query: rango } })),
+    enabled: activo,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** DIN-07 · La rentabilidad por producto de los pedidos creados en el rango (pide `ver_valores`). */
+export function useRentabilidad(rango: Rango, activo: boolean) {
+  return useQuery({
+    queryKey: ['tablero', ambito(), 'rentabilidad', rango.desde ?? '', rango.hasta ?? ''],
+    queryFn: async () => datos(await api.GET('/api/v1/tablero/rentabilidad', { params: { query: rango } })),
     enabled: activo,
     placeholderData: keepPreviousData,
   });

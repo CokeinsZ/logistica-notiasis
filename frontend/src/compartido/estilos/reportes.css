@@ -379,3 +379,10 @@ details.cortes-detalle summary {
   font-weight: 700;
   border-top: 2px solid var(--linea);
 }
+
+/* DIN-04 · El valor de los pedidos de una tarjeta, debajo de su detalle. */
+.indicador small.monto-de-tarjeta {
+  color: var(--tinta);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

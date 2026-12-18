@@ -542,6 +542,8 @@ async fn se_busca_por_numero_celular_nombre_producto_ciudad_y_guia_solo_en_la_em
             producto_id_externo: None,
             nombre: "Jabón de avena".into(),
             cantidad: 1,
+            costo: None,
+            costo_del_pedido: false,
         }],
         ..pedido_recibido(5002)
     };
@@ -639,6 +641,8 @@ fn con_linea(id: i64, hora: i8, producto_id_externo: Option<i64>, nombre: &str) 
             producto_id_externo,
             nombre: nombre.into(),
             cantidad: 1,
+            costo: None,
+            costo_del_pedido: false,
         }],
         ..pedido_recibido(id)
     }

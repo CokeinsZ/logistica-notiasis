@@ -6,17 +6,21 @@ use plataforma::http::{ConEmpresa, Consulta, ErrorHttp};
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use super::{ConteoPorGrupo, Estado, PeriodoPeticion};
+use super::dinero::{DineroAhoraRespuesta, DineroDelPeriodoRespuesta};
+use super::{ConteoPorGrupo, Estado, PeriodoPeticion, ValorPorMonedaRespuesta};
 
 #[derive(Serialize, ToSchema)]
 pub(crate) struct TableroAhoraRespuesta {
     /// El día de la empresa.
     hoy: String,
     grupos: ConteoPorGrupo,
+    /// DIN-05 · El dinero de los pendientes y de lo que sigue en curso, por moneda. `null` sin `ver_valores`.
+    dinero: Option<Vec<DineroAhoraRespuesta>>,
 }
 
 /// «Ahora mismo» (REP-01): cuántos pedidos hay en cada grupo, de los creados entre `desde` y `hasta` (sin fechas,
-/// de todos). Pide `ver_pedidos`.
+/// de todos). Con `ver_valores`, también su dinero (DIN-05): el valor de los pendientes y lo que dejarían, y el de lo
+/// que sigue en curso, sus fletes y su ganancia. Pide `ver_pedidos`.
 #[utoipa::path(get, path = "/tablero/ahora", tag = "reportes", params(PeriodoPeticion),
     responses((status = 200, description = "Correcto", body = TableroAhoraRespuesta),
               (status = 403, description = "Sin `ver_pedidos` (sin_permiso)", content_type = "application/problem+json"),
@@ -31,16 +35,8 @@ pub(crate) async fn tablero_ahora(
     Ok(Json(TableroAhoraRespuesta {
         hoy: t.hoy.to_string(),
         grupos: t.grupos.into(),
+        dinero: t.dinero.map(|monedas| monedas.iter().map(Into::into).collect()),
     }))
-}
-
-/// La suma de los pedidos entregados en una moneda.
-#[derive(Serialize, ToSchema)]
-pub(crate) struct ValorPorMonedaRespuesta {
-    #[schema(example = "COP")]
-    moneda: String,
-    /// En la unidad menor de la moneda.
-    total: i64,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -124,6 +120,9 @@ pub(crate) struct TableroPeriodoRespuesta {
     total: ConteoPorGrupo,
     /// La suma de los entregados, por moneda (nunca se suman monedas distintas). `null` sin `ver_valores`.
     valor_entregado: Option<Vec<ValorPorMonedaRespuesta>>,
+    /// DIN-04 · El valor de cada grupo y los promedios del periodo (ticket, flete, costo y ganancia), por moneda.
+    /// `null` sin `ver_valores`.
+    dinero: Option<Vec<DineroDelPeriodoRespuesta>>,
     /// Solo los días con pedidos, del más viejo al más nuevo.
     dias: Vec<DiaDelTableroRespuesta>,
     /// De más a menos pedidos.
@@ -136,8 +135,9 @@ pub(crate) struct TableroPeriodoRespuesta {
 }
 
 /// Los pedidos creados en el periodo (REP-02 a REP-04, CLI-03): por grupo, por día, por transportadora, por ciudad
-/// y por estado, y los clientes con más de un pedido. Sin fechas, los de hoy; hasta dos años. El valor entregado
-/// sale solo con `ver_valores`. Pide `ver_pedidos`.
+/// y por estado, y los clientes con más de un pedido. Sin fechas, los de hoy; hasta dos años. El valor entregado y el
+/// dinero del periodo (DIN-04: el valor de cada grupo y los promedios) salen solo con `ver_valores`. Pide
+/// `ver_pedidos`.
 #[utoipa::path(get, path = "/tablero/periodo", tag = "reportes", params(PeriodoPeticion),
     responses((status = 200, description = "Correcto", body = TableroPeriodoRespuesta),
               (status = 403, description = "Sin `ver_pedidos` (sin_permiso)", content_type = "application/problem+json"),
@@ -166,6 +166,7 @@ pub(crate) async fn tablero_del_periodo(
                 })
                 .collect()
         }),
+        dinero: t.dinero.map(|monedas| monedas.iter().map(Into::into).collect()),
         dias: a
             .dias
             .into_iter()

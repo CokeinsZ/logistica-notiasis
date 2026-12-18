@@ -9,6 +9,7 @@
 //! | Cambios | Con cambio de estado hoy (y ayer, hasta la 01:00), de cualquier antigüedad | Cada 5 min de día, 30 de noche |
 //! | Conciliación | Los 7 días anteriores y 3 que rotan hasta 75 días atrás | Una vez por noche, o a pedido |
 //! | Historial | Día por día hacia atrás, hasta la fecha configurada | De noche, o también de día al conectar la cuenta |
+//! | Detalle | El pedido completo (ganancia exacta y costo del día del pedido) de los que lo necesitan, con lo que sobra del límite | Cada 2 min mientras haya (DIN-03) |
 //!
 //! «Traer de Dropi» (`forzada_en`) hace correr pendientes, nuevos y cambios aunque no les toque.
 
@@ -28,6 +29,8 @@ pub(crate) const DIAS_ROTACION: i32 = 75;
 pub(crate) const DIAS_ROTANDO_POR_NOCHE: i32 = 3;
 /// Hasta esta hora local, «hoy» incluye también ayer (los pedidos de las 23:59 que llegan tarde).
 const HORA_QUE_INCLUYE_AYER: i8 = 1;
+/// DIN-03 · Cada cuánto, de día y de noche, se piden pedidos completos mientras haya pedidos que los necesiten.
+pub(crate) const MINUTOS_DETALLE: i64 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) enum Estrategia {
@@ -37,16 +40,18 @@ pub(crate) enum Estrategia {
     Cambios,
     Conciliacion,
     Historial,
+    Detalle,
 }
 
 impl Estrategia {
-    pub(crate) const TODAS: [Self; 6] = [
+    pub(crate) const TODAS: [Self; 7] = [
         Self::Pedidos,
         Self::Pendientes,
         Self::Nuevos,
         Self::Cambios,
         Self::Conciliacion,
         Self::Historial,
+        Self::Detalle,
     ];
 
     /// Clave estable (la de `dropi.ejecucion.estrategias` y la API).
@@ -58,6 +63,7 @@ impl Estrategia {
             Self::Cambios => "cambios",
             Self::Conciliacion => "conciliacion",
             Self::Historial => "historial",
+            Self::Detalle => "detalle",
         }
     }
 
@@ -85,6 +91,10 @@ pub(crate) struct Situacion {
     pub(crate) historial_ya: bool,
     /// Hay pedidos que alguien pidió traer.
     pub(crate) refrescos: bool,
+    /// DIN-03 · Cuándo empezó la última pasada de «detalle».
+    pub(crate) detalle_en: Option<Timestamp>,
+    /// DIN-03 · Al terminar la última vuelta había pedidos que necesitaban el pedido completo.
+    pub(crate) detalles_pendientes: bool,
 }
 
 impl Situacion {
@@ -162,6 +172,13 @@ impl Situacion {
         }
         if self.historial_pendiente && (self.historial_ya || !de_dia) {
             tareas.push(Estrategia::Historial);
+        }
+        // Al final: usa lo que sobra del límite. «Traer de Dropi» no la apura.
+        let detalle_vencido = self
+            .detalle_en
+            .is_none_or(|t| ahora.duration_since(t) >= SignedDuration::from_mins(MINUTOS_DETALLE));
+        if self.detalles_pendientes && detalle_vencido {
+            tareas.push(Estrategia::Detalle);
         }
         tareas
     }
@@ -247,6 +264,8 @@ mod pruebas {
             historial_pendiente: false,
             historial_ya: false,
             refrescos: false,
+            detalle_en: None,
+            detalles_pendientes: false,
         }
     }
 
@@ -359,6 +378,41 @@ mod pruebas {
             [Conciliacion],
             "una conciliación pedida corre de día"
         );
+    }
+
+    #[test]
+    fn el_detalle_va_al_final_cada_2_minutos_mientras_haya_pedidos_que_lo_necesitan() {
+        let s = Situacion {
+            detalles_pendientes: true,
+            ..al_dia(a_las(10, 0))
+        };
+        assert_eq!(s.tareas(a_las(10, 1)), [Detalle], "nunca corrió");
+        let s = Situacion {
+            detalle_en: Some(a_las(10, 0)),
+            ..s
+        };
+        assert!(s.tareas(a_las(10, 1)).is_empty());
+        assert_eq!(
+            s.tareas(a_las(10, 2)),
+            [Pendientes, Nuevos, Detalle],
+            "después de lo demás"
+        );
+        // De noche también, y «Traer de Dropi» no la apura.
+        let s = Situacion {
+            forzada_en: Some(a_las(22, 1)),
+            detalle_en: Some(a_las(22, 0)),
+            ..Situacion {
+                detalles_pendientes: true,
+                ..al_dia(a_las(22, 0))
+            }
+        };
+        assert_eq!(s.tareas(a_las(22, 1)), [Pendientes, Nuevos, Cambios]);
+        // Sin pedidos que lo necesiten, no corre.
+        let s = Situacion {
+            detalles_pendientes: false,
+            ..s
+        };
+        assert!(!s.tareas(a_las(23, 0)).contains(&Detalle));
     }
 
     #[test]

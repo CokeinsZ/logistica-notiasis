@@ -507,10 +507,14 @@ pub fn pedido_recibido(id_externo: i64) -> PedidoRecibido {
         tienda: Some("Tienda Notiasis".into()),
         notas: None,
         novedad: None,
+        con_recaudo: None,
+        dinero: None,
         lineas: vec![LineaRecibida {
             producto_id_externo: Some(555),
             nombre: "Crema facial".into(),
             cantidad: 2,
+            costo: None,
+            costo_del_pedido: false,
         }],
     }
 }

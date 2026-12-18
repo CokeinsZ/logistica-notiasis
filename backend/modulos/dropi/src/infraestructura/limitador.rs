@@ -118,6 +118,14 @@ impl Limitador {
     }
 
     /// Lo que dijo Dropi de su límite en la respuesta.
+    /// DIN-03 · Cuántas peticiones puede hacer la cuenta ya, sin esperar, con su límite y el global: lo que usa el
+    /// detalle, que nunca espera turno (lo que piden las personas va primero).
+    pub(crate) async fn disponibles(&self, cuenta: i64) -> usize {
+        let ahora = Instant::now();
+        let de_la_cuenta = self.con_cuenta(cuenta, |l| l.disponibles(ahora));
+        de_la_cuenta.min(self.global.lock().await.disponibles(ahora))
+    }
+
     pub(crate) fn registrar_respuesta(&self, cuenta: i64, senales: Senales) {
         self.con_cuenta(cuenta, |l| l.registrar_respuesta(Instant::now(), senales));
     }

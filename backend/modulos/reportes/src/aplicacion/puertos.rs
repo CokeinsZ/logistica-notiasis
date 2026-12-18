@@ -9,9 +9,10 @@ use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use nucleo::{ErrorPersistencia, IdEmpresa, IdUsuario};
 
-use crate::dominio::calculadora::PedidosDeMoneda;
-use crate::dominio::cancelaciones::FilaDeCancelados;
+use crate::dominio::cancelaciones::{FilaDeCancelados, ValorDeMotivo};
+use crate::dominio::dinero::PedidosDeMoneda;
 use crate::dominio::rendimiento::{Cruce, TiempoDeEntrega};
+use crate::dominio::rentabilidad::FilaDeRentabilidad;
 use crate::dominio::{Periodo, PorGrupo, Resultado};
 
 /// Los pedidos de una ciudad (como la escribe el origen) en el periodo.
@@ -208,15 +209,37 @@ pub(crate) trait RepositorioReportes<C: Send>: Send + Sync + fmt::Debug {
         tienda: Option<i64>,
     ) -> Result<Vec<TiempoDeEntrega>, ErrorPersistencia>;
 
-    /// CAL-05 · Los pedidos creados en el periodo (sin retirar), en cada moneda: por grupo y con las sumas de los
-    /// totales y los fletes de los confirmados, también los borrados. Ordenados por moneda.
+    /// DIN-04, DIN-05 y CAL-05 · Los pedidos (sin retirar) creados entre `desde` y `hasta` (cada uno, si llega), en
+    /// cada moneda y por grupo, con las sumas de su dinero (valor, flete, costo y ganancia), también los borrados.
+    /// Ordenados por moneda.
     async fn por_moneda(
+        &self,
+        c: &mut C,
+        empresa: IdEmpresa,
+        desde: Option<Date>,
+        hasta: Option<Date>,
+        tienda: Option<i64>,
+    ) -> Result<Vec<PedidosDeMoneda>, ErrorPersistencia>;
+
+    /// DIN-06 · El valor de los cancelados del equipo en el periodo (los mismos de `cancelados`, sin los retirados), por
+    /// motivo y moneda, también los borrados. Ordenados.
+    async fn valor_de_cancelados(
         &self,
         c: &mut C,
         empresa: IdEmpresa,
         periodo: Periodo,
         tienda: Option<i64>,
-    ) -> Result<Vec<PedidosDeMoneda>, ErrorPersistencia>;
+    ) -> Result<Vec<ValorDeMotivo>, ErrorPersistencia>;
+
+    /// DIN-07 · Los pedidos creados en el periodo que llevaban cada producto, por moneda y grupo, con su parte del
+    /// dinero de cada pedido, también los borrados. Ordenados.
+    async fn rentabilidad(
+        &self,
+        c: &mut C,
+        empresa: IdEmpresa,
+        periodo: Periodo,
+        tienda: Option<i64>,
+    ) -> Result<Vec<FilaDeRentabilidad>, ErrorPersistencia>;
 }
 
 /// Lo que se necesita de los ajustes de la empresa.

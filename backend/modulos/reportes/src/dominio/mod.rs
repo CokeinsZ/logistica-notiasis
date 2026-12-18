@@ -5,8 +5,10 @@
 
 pub(crate) mod calculadora;
 pub(crate) mod cancelaciones;
+pub(crate) mod dinero;
 pub(crate) mod efectividad;
 pub(crate) mod rendimiento;
+pub(crate) mod rentabilidad;
 
 use jiff::ToSpan;
 use jiff::civil::Date;

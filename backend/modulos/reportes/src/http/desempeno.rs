@@ -6,8 +6,8 @@ use plataforma::http::{ConEmpresa, Consulta, ErrorHttp};
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use super::{Estado, PeriodoPeticion};
-use crate::dominio::cancelaciones::MotivoContado;
+use super::{Estado, PeriodoPeticion, ValorPorMonedaRespuesta};
+use crate::dominio::cancelaciones::{MotivoContado, ValorDeMotivo};
 use crate::dominio::efectividad::Efectividad;
 use crate::dominio::{Cifras, CifrasDelDia};
 
@@ -210,14 +210,42 @@ pub(crate) struct MotivoContadoRespuesta {
     #[schema(example = "Ya no lo quiere")]
     motivo: Option<String>,
     pedidos: u32,
+    /// DIN-06 · El valor de esos cancelados por moneda, sin los retirados. `null` sin `ver_valores` y en los motivos
+    /// de cada producto.
+    valores: Option<Vec<ValorPorMonedaRespuesta>>,
 }
 
-fn motivos(lista: Vec<MotivoContado>) -> Vec<MotivoContadoRespuesta> {
+/// Los motivos, con su valor si se pidió (`valores`: el de cada motivo y moneda).
+fn motivos(lista: Vec<MotivoContado>, valores: Option<&[ValorDeMotivo]>) -> Vec<MotivoContadoRespuesta> {
     lista
         .into_iter()
         .map(|m| MotivoContadoRespuesta {
+            valores: valores.map(|v| {
+                v.iter()
+                    .filter(|x| x.motivo == m.motivo)
+                    .map(|x| ValorPorMonedaRespuesta {
+                        moneda: x.moneda.clone(),
+                        total: x.valor,
+                    })
+                    .collect()
+            }),
             motivo: m.motivo,
             pedidos: m.pedidos,
+        })
+        .collect()
+}
+
+/// DIN-06 · El valor de todos los cancelados, por moneda.
+fn valor_total(valores: &[ValorDeMotivo]) -> Vec<ValorPorMonedaRespuesta> {
+    let mut por_moneda: std::collections::BTreeMap<&str, i64> = std::collections::BTreeMap::new();
+    for v in valores {
+        *por_moneda.entry(v.moneda.as_str()).or_default() += v.valor;
+    }
+    por_moneda
+        .into_iter()
+        .map(|(moneda, total)| ValorPorMonedaRespuesta {
+            moneda: moneda.to_owned(),
+            total,
         })
         .collect()
 }
@@ -242,6 +270,8 @@ pub(crate) struct MotivosDeCancelacionRespuesta {
     hasta: String,
     /// Los pedidos que el equipo canceló (los cancelados del equipo en el desempeño).
     cancelados: u32,
+    /// DIN-06 · El valor de todos ellos por moneda, sin los retirados. `null` sin `ver_valores`.
+    valor_total: Option<Vec<ValorPorMonedaRespuesta>>,
     /// Los de más pedidos primero; «sin motivo» (`null`), al final.
     motivos: Vec<MotivoContadoRespuesta>,
     /// Los de más cancelados primero, hasta 200. Un pedido con dos productos cuenta en los dos.
@@ -251,8 +281,9 @@ pub(crate) struct MotivosDeCancelacionRespuesta {
 }
 
 /// Los motivos de cancelación (REP-07): los pedidos que el equipo canceló en el periodo (uno por pedido y día, como
-/// en el desempeño), por motivo y por producto. El periodo es el del desempeño por día: por omisión, los últimos 7
-/// días; si empieza más de 120 días antes de `hasta`, empieza 120 días antes. Pide `ver_desempeno`.
+/// en el desempeño), por motivo y por producto; con `ver_valores`, también su valor (DIN-06). El periodo es el del
+/// desempeño por día: por omisión, los últimos 7 días; si empieza más de 120 días antes de `hasta`, empieza 120 días
+/// antes. Pide `ver_desempeno`.
 #[utoipa::path(get, path = "/desempeno/motivos", tag = "reportes", params(PeriodoPeticion),
     responses((status = 200, description = "Correcto", body = MotivosDeCancelacionRespuesta),
               (status = 403, description = "Sin `ver_desempeno` (sin_permiso)", content_type = "application/problem+json"),
@@ -269,7 +300,8 @@ pub(crate) async fn motivos_de_cancelacion(
         desde: m.periodo.desde.to_string(),
         hasta: m.periodo.hasta.to_string(),
         cancelados: m.resumen.cancelados,
-        motivos: motivos(m.resumen.motivos),
+        valor_total: m.valores.as_deref().map(valor_total),
+        motivos: motivos(m.resumen.motivos, m.valores.as_deref()),
         productos: m
             .resumen
             .productos
@@ -278,7 +310,7 @@ pub(crate) async fn motivos_de_cancelacion(
                 producto_id_externo: p.id_externo,
                 nombre: p.nombre,
                 pedidos: p.pedidos,
-                motivos: motivos(p.motivos),
+                motivos: motivos(p.motivos, None),
             })
             .collect(),
         otros_productos: m.resumen.otros_productos,

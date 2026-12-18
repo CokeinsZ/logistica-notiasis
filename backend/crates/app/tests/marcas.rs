@@ -101,6 +101,8 @@ async fn quien_gestiona_marca_al_cliente_y_las_alertas_salen_segun_los_ajustes()
                 producto_id_externo: Some(555),
                 nombre: "Crema facial".into(),
                 cantidad: 5,
+                costo: None,
+                costo_del_pedido: false,
             }],
             ..pedido_recibido(7001)
         })

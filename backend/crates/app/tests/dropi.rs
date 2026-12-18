@@ -246,10 +246,11 @@ fn maximo_en_ventana(instantes: &[Instant]) -> usize {
 #[tokio::test]
 async fn tres_empresas_sincronizan_a_la_vez_sin_pasar_el_limite_global() {
     let p = preparar().await;
-    // Cada cuenta puede 4 peticiones por ventana; entre todas, 8: con tres a la vez manda el tope global. Son
-    // topes bajos a propósito: las tres piden más rápido que eso aunque la máquina esté cargada.
-    const POR_CUENTA: usize = 4;
-    const GLOBAL: usize = 8;
+    // Cada cuenta puede 2 peticiones por ventana; entre todas, 4: con tres a la vez manda el tope global. Son topes
+    // bajos a propósito: las tres piden más rápido que eso aunque la máquina esté cargada (registrar una página de 100
+    // pedidos tarda menos de un segundo; con 4 por ventana, en una máquina cargada a veces no hacía falta esperar).
+    const POR_CUENTA: usize = 2;
+    const GLOBAL: usize = 4;
     let topes = Topes {
         por_cuenta: POR_CUENTA,
         global: GLOBAL,
@@ -340,6 +341,18 @@ async fn tres_empresas_sincronizan_a_la_vez_sin_pasar_el_limite_global() {
     }
 
     assert!(esperas > 0, "con tres a la vez, el límite las hizo esperar");
+
+    // DIN-03 · Quedaron pedidos que necesitan el pedido completo: el planificador programa el detalle de cada cuenta.
+    // Usa solo lo que sobra del límite y deja 10 libres: con 2 por ventana, no pide nada.
+    assert_eq!(worker.vuelta(3).await, 3, "el detalle de cada cuenta");
+    for (dueno, _, cuenta) in &empresas {
+        let vuelta = &p.ejecuciones(dueno, *cuenta).await[0];
+        assert_eq!(vuelta["estrategias"], json!(["detalle"]));
+        assert_eq!(
+            (&vuelta["estado"], &vuelta["peticiones"]),
+            (&json!("exitosa"), &json!(0))
+        );
+    }
 
     // Con todo al día, el planificador no encola nada hasta que pasa el intervalo (2 min para nuevos).
     assert_eq!(worker.sincronizacion.planificar().await.unwrap(), 0);
@@ -824,5 +837,163 @@ async fn una_cuenta_de_guatemala_guarda_quetzales_con_centavos_su_hora_y_celular
         );
     }
     assert!(con_centavos > 0, "ningún flete con centavos");
+    p.terminar().await;
+}
+
+/// DIN-03 · El dinero de un pedido como quedó guardado: su ganancia exacta (si ya llegó el detalle), su grupo cuando se
+/// pidió, si su costo es el del día del pedido y la ganancia que usan los reportes.
+async fn dinero(
+    p: &Prueba,
+    empresa: i64,
+    id_externo: i64,
+) -> (Option<i64>, Option<String>, bool, Option<i64>) {
+    sqlx::query_as(
+        "SELECT d.ganancia, d.detalle_grupo::text, bool_and(l.costo_del_pedido), v.ganancia \
+         FROM pedidos.pedido p \
+         JOIN pedidos.linea l ON l.pedido_id = p.id \
+         JOIN pedidos.v_dinero v ON v.pedido_id = p.id \
+         LEFT JOIN pedidos.dinero d ON d.pedido_id = p.id \
+         WHERE p.empresa_id = $1 AND p.id_externo = $2 \
+         GROUP BY d.ganancia, d.detalle_grupo, v.ganancia",
+    )
+    .bind(empresa)
+    .bind(id_externo)
+    .fetch_one(&p.e.base.propietario)
+    .await
+    .unwrap()
+}
+
+/// Lo que manda el simulador en el pedido completo, en pesos (sin decimales).
+fn ganancia_en_dropi(p: &Prueba, token: &str, id: i64) -> i64 {
+    let completo = p.simulador.pedido_completo(token, id).unwrap();
+    completo["dropshipper_amount_to_win"].as_f64().unwrap().round() as i64
+}
+
+#[tokio::test]
+async fn el_detalle_trae_la_ganancia_exacta_con_lo_que_sobra_del_limite_y_otra_vez_al_terminar() {
+    let p = preparar().await;
+    // 30 por cuenta en cada ventana, como en producción: el detalle deja 10 libres.
+    let worker = p.worker(holgados(), sin_corte());
+    let dueno = p.e.empresa_con_propietario("Dinero", "dueno").await;
+    let empresa = dueno.empresa.unwrap();
+    let token = "sim-dinero-tienda-0001";
+    let cuenta = p.conectar(&dueno, "Tienda", token, Some("2026-11-26")).await;
+    worker.vuelta(1).await;
+
+    // DIN-01 · De las listas: el costo de hoy en cada línea (sin marcar como del pedido) y si va con recaudo.
+    let (lineas, con_costo, del_pedido, con_recaudo): (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(l.costo), count(*) FILTER (WHERE l.costo_del_pedido), \
+                count(DISTINCT p.id) FILTER (WHERE p.con_recaudo IS NOT NULL) \
+         FROM pedidos.linea l JOIN pedidos.pedido p ON p.id = l.pedido_id WHERE p.empresa_id = $1",
+    )
+    .bind(empresa)
+    .fetch_one(&p.e.base.propietario)
+    .await
+    .unwrap();
+    assert!(lineas > 50, "{lineas}");
+    assert_eq!((con_costo, del_pedido), (lineas, 0));
+    assert_eq!(
+        con_recaudo,
+        i64::try_from(p.guardados(empresa).await.len()).unwrap()
+    );
+
+    // Los que avanzaron necesitan el detalle; los pendientes y los cancelados, no.
+    let necesitan: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pedidos.pedido WHERE empresa_id = $1 AND retirado_en IS NULL \
+         AND grupo NOT IN ('pendiente_confirmacion', 'cancelado')",
+    )
+    .bind(empresa)
+    .fetch_one(&p.e.base.propietario)
+    .await
+    .unwrap();
+    assert!(
+        necesitan > 20,
+        "la prueba necesita más de una vuelta de detalle: {necesitan}"
+    );
+    assert_eq!(p.cuenta(&dueno, cuenta).await["detalles_pendientes"], necesitan);
+
+    // Uno que Dropi ya no tiene: queda anotado sin ganancia exacta y no se vuelve a pedir.
+    let (borrado,): (i64,) = sqlx::query_as(
+        "SELECT id_externo FROM pedidos.pedido WHERE empresa_id = $1 AND grupo = 'entregado' ORDER BY id LIMIT 1",
+    )
+    .bind(empresa)
+    .fetch_one(&p.e.base.propietario)
+    .await
+    .unwrap();
+    p.simulador.borrar(token, borrado);
+
+    // Cada 2 minutos, una vuelta de detalle hasta que no quede ninguno. Entre vuelta y vuelta pasa la ventana del
+    // límite (como pasan los 2 minutos en producción): el detalle solo usa lo que sobra en ella.
+    let mut vueltas = 0;
+    while p.cuenta(&dueno, cuenta).await["detalles_pendientes"] != 0 {
+        vueltas += 1;
+        assert!(vueltas <= 10, "el detalle no termina");
+        tokio::time::sleep(VENTANA).await;
+        p.reloj.avanzar(2);
+        let antes = p.simulador.peticiones(token).len();
+        worker.vuelta(1).await;
+        let vuelta = &p.ejecuciones(&dueno, cuenta).await[0];
+        assert_eq!(vuelta["estado"], "exitosa", "{vuelta}");
+        assert_eq!(
+            vuelta["estrategias"].as_array().unwrap().last().unwrap(),
+            "detalle",
+            "el detalle va al final"
+        );
+        // Nunca más de 20 por vuelta, además de lo demás que toque.
+        assert!(p.simulador.peticiones(token).len() - antes <= 20 + 5, "{vuelta}");
+    }
+    assert!(vueltas >= 2, "{vueltas}");
+    // El límite nunca se pasó: 30 por ventana.
+    assert!(maximo_en_ventana(&p.simulador.peticiones(token)) <= 30);
+
+    // DIN-02 y DIN-03 · La exacta es la de Dropi; el costo, el del día del pedido; y es la que usan los reportes.
+    let entregados: Vec<i64> = sqlx::query_scalar(
+        "SELECT id_externo FROM pedidos.pedido WHERE empresa_id = $1 AND grupo = 'entregado' AND id_externo <> $2",
+    )
+    .bind(empresa)
+    .bind(borrado)
+    .fetch_all(&p.e.base.propietario)
+    .await
+    .unwrap();
+    assert!(!entregados.is_empty());
+    for id in &entregados {
+        let (exacta, grupo, costo_del_pedido, usada) = dinero(&p, empresa, *id).await;
+        let en_dropi = ganancia_en_dropi(&p, token, *id);
+        assert_eq!(exacta, Some(en_dropi), "pedido {id}");
+        assert_eq!(grupo.as_deref(), Some("entregado"));
+        assert!(costo_del_pedido);
+        assert_eq!(usada, Some(en_dropi));
+    }
+    let (exacta, grupo, _, usada) = dinero(&p, empresa, borrado).await;
+    assert_eq!(
+        (exacta, grupo.as_deref()),
+        (None, Some("entregado")),
+        "anotado sin ganancia"
+    );
+    assert!(usada.is_some(), "se queda con la estimada");
+
+    // Un pedido en curso que termina: se vuelve a pedir, con su grupo nuevo.
+    let (en_curso,): (i64,) = sqlx::query_as(
+        "SELECT id_externo FROM pedidos.pedido WHERE empresa_id = $1 \
+         AND grupo IN ('por_despachar', 'en_camino') ORDER BY id LIMIT 1",
+    )
+    .bind(empresa)
+    .fetch_one(&p.e.base.propietario)
+    .await
+    .unwrap();
+    let antes = dinero(&p, empresa, en_curso).await;
+    assert!(
+        antes.0.is_some() && antes.1.as_deref() != Some("entregado"),
+        "{antes:?}"
+    );
+    assert!(p.simulador.cambiar_estado(token, en_curso, "ENTREGADO"));
+    p.reloj.avanzar(5);
+    worker.vuelta(1).await; // los cambios lo traen entregado
+    p.reloj.avanzar(2);
+    worker.vuelta(1).await;
+    let despues = dinero(&p, empresa, en_curso).await;
+    assert_eq!(despues.1.as_deref(), Some("entregado"), "{despues:?}");
+    assert_eq!(despues.0, Some(ganancia_en_dropi(&p, token, en_curso)));
+    assert_eq!(p.cuenta(&dueno, cuenta).await["detalles_pendientes"], 0);
     p.terminar().await;
 }

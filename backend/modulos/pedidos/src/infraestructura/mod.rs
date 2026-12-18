@@ -5,7 +5,10 @@
 //! - `para_gestion`: lo que `gestion` lee por `api.rs` (pendientes, pedidos por ID, historial).
 //! - `retencion`: el borrado de los pedidos de más de 3 meses y la fecha hasta la que ya se borró.
 //! - `direcciones`: las direcciones con la frase de reclamo en oficina, para `envios` (ENV-09).
+//! - `dinero`: el costo de las líneas y lo que llega con el pedido completo, y qué pedidos necesitan que se pida su
+//!   detalle al origen (DIN-01 a DIN-03, para `dropi`).
 
+pub(crate) mod dinero;
 pub(crate) mod direcciones;
 pub(crate) mod para_gestion;
 pub(crate) mod postgres;

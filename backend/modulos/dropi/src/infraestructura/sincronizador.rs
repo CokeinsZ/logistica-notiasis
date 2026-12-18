@@ -9,6 +9,12 @@
 //! Un pedido solo se retira cuando se recorrió completo su día de creación (nuevos, conciliación e
 //! historial), y con la regla del 70 % de `pedidos`. La vuelta tiene un presupuesto: al agotarlo no empieza
 //! otro recorrido y lo que falta queda para la siguiente.
+//!
+//! DIN-03 · La estrategia «detalle» va al final y usa lo que sobra del límite: pide el pedido completo de los que lo
+//! necesitan (lo dice `pedidos`), a lo sumo [`DETALLES_POR_VUELTA`] y durante [`TIEMPO_DE_DETALLE`], y solo mientras
+//! queden más de [`RESERVA_DEL_LIMITE`] peticiones libres en la ventana: nunca espera turno, así no atrasa lo que
+//! piden las personas, y una vuelta que pidió una persona no la corre. Al terminar cada vuelta se anota cuántos pedidos
+//! lo siguen necesitando.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -36,6 +42,12 @@ use crate::dominio::recorrido::{ErrorDeRecorrido, Recorrido};
 
 /// El estado de los pedidos que trae la estrategia de pendientes.
 const PENDIENTE_CONFIRMACION: &str = "PENDIENTE CONFIRMACION";
+/// DIN-03 · Cuántos pedidos completos pide, a lo sumo, una vuelta.
+pub(crate) const DETALLES_POR_VUELTA: u32 = 20;
+/// DIN-03 · Cuánto tiempo, a lo sumo, pide pedidos completos una vuelta.
+const TIEMPO_DE_DETALLE: Duration = Duration::from_secs(30);
+/// DIN-03 · Las peticiones de la ventana que el detalle deja libres: lo de las personas y las demás estrategias.
+pub(crate) const RESERVA_DEL_LIMITE: usize = 10;
 /// Dónde ve el administrador sus cuentas de Dropi y el mapeo de estados (rutas del frontend).
 const ENLACE_CUENTAS: &str = "/app/dropi";
 const ENLACE_ESTADOS: &str = "/app/estados";
@@ -132,7 +144,11 @@ impl Sincronizador {
             return Ok(());
         }
         let situacion = datos.situacion()?;
-        let tareas = situacion.tareas(ahora);
+        let mut tareas = situacion.tareas(ahora);
+        // DIN-03 · Lo que pidió una persona no espera al detalle: va en la vuelta siguiente del planificador.
+        if solicitada {
+            tareas.retain(|t| *t != Estrategia::Detalle);
+        }
         if tareas.is_empty() {
             return Ok(());
         }
@@ -433,9 +449,71 @@ impl Vuelta<'_> {
                 }
                 Estrategia::Conciliacion => self.conciliar().await?,
                 Estrategia::Historial => self.historial().await?,
+                Estrategia::Detalle => self.detalles().await?,
             }
         }
+        self.contar_detalles().await?;
         Ok(())
+    }
+
+    /// DIN-03 · Pide el pedido completo (la ganancia exacta y el costo del día del pedido) de los que lo necesitan, con
+    /// lo que sobra del límite. Si Dropi ya no tiene un pedido o responde algo raro, queda anotado sin dinero exacto y
+    /// no se vuelve a pedir hasta que el pedido termine en otro grupo; sin token o sin Dropi, se corta la vuelta.
+    async fn detalles(&mut self) -> Result<(), Corte> {
+        let mut c = self.sinc.sistema(self.empresa()).await?;
+        let ids =
+            pedidos::api::sin_detalle(&mut c, self.empresa(), self.fuente.id, DETALLES_POR_VUELTA).await?;
+        c.confirmar().await.map_err(a_error_persistencia)?;
+        let inicio = Instant::now();
+        for id in ids {
+            if self.agotada()
+                || inicio.elapsed() >= TIEMPO_DE_DETALLE
+                || self.sinc.limitador.disponibles(self.cuenta()).await <= RESERVA_DEL_LIMITE
+            {
+                break;
+            }
+            match self.conexion.pedido(id).await {
+                Ok(Some(pedido)) => {
+                    self.conteos.pedidos_recibidos += 1;
+                    let pedidos = self.traducir(std::slice::from_ref(&pedido), &[0]);
+                    if pedidos.is_empty() {
+                        self.sin_detalle(id).await?;
+                    } else {
+                        self.registrar(&pedidos).await?;
+                    }
+                }
+                Ok(None) => self.sin_detalle(id).await?,
+                Err(ErrorDropi::Respuesta { estado, mensaje }) => {
+                    tracing::warn!(cuenta = self.cuenta(), pedido = id, estado, mensaje = %mensaje, "Dropi no devolvió el pedido completo");
+                    self.sin_detalle(id).await?;
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+        self.anotar(Estrategia::Detalle).await?;
+        Ok(())
+    }
+
+    async fn sin_detalle(&self, id: i64) -> Result<(), ErrorPersistencia> {
+        let mut c = self.sinc.sistema(self.empresa()).await?;
+        pedidos::api::detalle_no_disponible(
+            &mut c,
+            self.empresa(),
+            self.fuente.id,
+            id,
+            self.sinc.reloj.ahora(),
+        )
+        .await?;
+        c.confirmar().await.map_err(a_error_persistencia)
+    }
+
+    /// DIN-03 · Anota cuántos pedidos siguen necesitando el pedido completo: con más de cero, el planificador programa
+    /// la estrategia «detalle».
+    async fn contar_detalles(&self) -> Result<(), ErrorPersistencia> {
+        let mut c = self.sinc.sistema(self.empresa()).await?;
+        let pendientes = pedidos::api::cuantos_sin_detalle(&mut c, self.empresa(), self.fuente.id).await?;
+        postgres::anotar_detalles_pendientes(&mut c, self.cuenta(), pendientes).await?;
+        c.confirmar().await.map_err(a_error_persistencia)
     }
 
     async fn anotar(&self, estrategia: Estrategia) -> Result<(), ErrorPersistencia> {

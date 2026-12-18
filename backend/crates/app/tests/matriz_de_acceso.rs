@@ -148,6 +148,7 @@ const DE_EMPRESA: &[(&str, &str)] = &[
     ("GET", "/api/v1/desempeno/motivos"),
     ("GET", "/api/v1/desempeno/efectividad"),
     ("GET", "/api/v1/calculadora/cifras"),
+    ("GET", "/api/v1/tablero/rentabilidad"),
     ("GET", "/api/v1/cortes"),
     ("POST", "/api/v1/cortes"),
     ("GET", "/api/v1/cortes/horas"),
@@ -944,6 +945,23 @@ async fn ninguna_empresa_ve_ni_toca_lo_de_otra() {
         .await
         .cuerpo;
     assert_eq!(calculadora_a["monedas"], json!([]), "{calculadora_a:?}");
+    let rentabilidad_a = e
+        .pedir(
+            Method::GET,
+            "/api/v1/tablero/rentabilidad?desde=2026-11-01&hasta=2026-12-31",
+            None,
+            Some(&a),
+        )
+        .await
+        .cuerpo;
+    assert_eq!(rentabilidad_a["productos"], json!([]), "{rentabilidad_a:?}");
+    for ruta in [
+        "/api/v1/tablero/ahora",
+        "/api/v1/tablero/periodo?desde=2026-11-01&hasta=2026-12-31",
+    ] {
+        let dinero = e.pedir(Method::GET, ruta, None, Some(&a)).await.cuerpo;
+        assert_eq!(dinero["dinero"], json!([]), "{ruta}: {dinero:?}");
+    }
     let efectividad_a = e
         .pedir(Method::GET, "/api/v1/desempeno/efectividad", None, Some(&a))
         .await

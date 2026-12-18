@@ -125,6 +125,9 @@ pub(crate) struct CuentaDropiRespuesta {
     /// El siguiente día que va a traer el historial (AAAA-MM-DD).
     historial_cursor: Option<String>,
     historial_completo_en: Option<String>,
+    /// DIN-03 · Los pedidos que esperan que se pida su detalle a Dropi (la ganancia exacta y el costo del día del
+    /// pedido), al terminar la última vuelta: mientras tanto van con la ganancia estimada.
+    detalles_pendientes: u32,
     prueba: Option<PruebaDeCuentaRespuesta>,
     fallos_seguidos: u16,
     /// En pausa por fallas seguidas hasta (RFC 3339).
@@ -149,6 +152,7 @@ impl From<Cuenta> for CuentaDropiRespuesta {
             historial_desde: c.historial_desde.map(|d| d.to_string()),
             historial_cursor: c.historial_cursor.map(|d| d.to_string()),
             historial_completo_en: c.historial_completo_en.map(|t| t.to_string()),
+            detalles_pendientes: c.detalles_pendientes,
             prueba: c.prueba.map(|p| PruebaDeCuentaRespuesta {
                 en: p.en.to_string(),
                 ok: p.ok,

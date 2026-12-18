@@ -327,7 +327,11 @@ async fn borra_los_pedidos_viejos_con_lo_suyo_y_los_reportes_dan_lo_mismo() {
     assert_eq!(antes["motivos"]["cancelados"], 2, "{antes}");
     assert_eq!(
         antes["motivos"]["motivos"],
-        json!([{ "motivo": "Ya no lo quiere", "pedidos": 1 }, { "motivo": null, "pedidos": 1 }])
+        json!([
+            { "motivo": "Ya no lo quiere", "pedidos": 1, "valores": [{ "moneda": "COP", "total": 99_000 }] },
+            // El retirado cuenta en los motivos, no en el valor (DIN-06).
+            { "motivo": null, "pedidos": 1, "valores": [] }
+        ])
     );
     assert_eq!(
         antes["motivos"]["productos"][0]["pedidos"], 1,

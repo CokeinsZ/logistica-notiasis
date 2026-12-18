@@ -234,8 +234,8 @@ export interface paths {
         };
         /**
          * Las cifras reales para llenar la calculadora (CAL-05): de los pedidos creados en el periodo, en cada moneda, el %
-         *     de confirmación (de los decididos), el % de entrega (de los terminados) y, con `ver_valores`, el precio y el flete
-         *     promedio de los confirmados. Sin fechas, los de hoy; hasta dos años. Pide `ver_pedidos`.
+         *     de confirmación (de los decididos), el % de entrega (de los terminados) y, con `ver_valores`, el precio, el flete y
+         *     el costo promedio de los confirmados. Sin fechas, los de hoy; hasta dos años. Pide `ver_pedidos`.
          */
         get: operations["cifras_de_la_calculadora"];
         put?: never;
@@ -413,8 +413,9 @@ export interface paths {
         };
         /**
          * Los motivos de cancelación (REP-07): los pedidos que el equipo canceló en el periodo (uno por pedido y día, como
-         *     en el desempeño), por motivo y por producto. El periodo es el del desempeño por día: por omisión, los últimos 7
-         *     días; si empieza más de 120 días antes de `hasta`, empieza 120 días antes. Pide `ver_desempeno`.
+         *     en el desempeño), por motivo y por producto; con `ver_valores`, también su valor (DIN-06). El periodo es el del
+         *     desempeño por día: por omisión, los últimos 7 días; si empieza más de 120 días antes de `hasta`, empieza 120 días
+         *     antes. Pide `ver_desempeno`.
          */
         get: operations["motivos_de_cancelacion"];
         put?: never;
@@ -1963,7 +1964,8 @@ export interface paths {
         };
         /**
          * «Ahora mismo» (REP-01): cuántos pedidos hay en cada grupo, de los creados entre `desde` y `hasta` (sin fechas,
-         *     de todos). Pide `ver_pedidos`.
+         *     de todos). Con `ver_valores`, también su dinero (DIN-05): el valor de los pendientes y lo que dejarían, y el de lo
+         *     que sigue en curso, sus fletes y su ganancia. Pide `ver_pedidos`.
          */
         get: operations["tablero_ahora"];
         put?: never;
@@ -1983,10 +1985,33 @@ export interface paths {
         };
         /**
          * Los pedidos creados en el periodo (REP-02 a REP-04, CLI-03): por grupo, por día, por transportadora, por ciudad
-         *     y por estado, y los clientes con más de un pedido. Sin fechas, los de hoy; hasta dos años. El valor entregado
-         *     sale solo con `ver_valores`. Pide `ver_pedidos`.
+         *     y por estado, y los clientes con más de un pedido. Sin fechas, los de hoy; hasta dos años. El valor entregado y el
+         *     dinero del periodo (DIN-04: el valor de cada grupo y los promedios) salen solo con `ver_valores`. Pide
+         *     `ver_pedidos`.
          */
         get: operations["tablero_del_periodo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tablero/rentabilidad": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * La rentabilidad por producto (DIN-07): de los pedidos creados en el periodo que llevaban cada producto, cuántos se
+         *     confirmaron, entregaron y devolvieron, sus ventas, su costo, sus fletes, las devoluciones cobradas y la ganancia
+         *     neta, en cada moneda. Un pedido con varios productos reparte su dinero entre ellos según su costo. Sin fechas, los
+         *     de hoy; hasta dos años. Pide `ver_pedidos` y `ver_valores`.
+         */
+        get: operations["rentabilidad"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2468,6 +2493,12 @@ export interface components {
         /** @description Las cifras reales de los pedidos creados en el periodo en una moneda. */
         CifrasDeMonedaRespuesta: {
             /**
+             * Format: int64
+             * @description El costo de los productos de un pedido, de los confirmados que lo tienen, en la unidad menor (fase 11). `null`
+             *     si ninguno lo tiene o sin `ver_valores`.
+             */
+            costo_promedio?: number | null;
+            /**
              * Format: int32
              * @description Confirmados y cancelados: la base del % de confirmación.
              */
@@ -2869,6 +2900,12 @@ export interface components {
             activa: boolean;
             configuracion: components["schemas"]["ConfiguracionDeCuenta"];
             creado_en: string;
+            /**
+             * Format: int32
+             * @description DIN-03 · Los pedidos que esperan que se pida su detalle a Dropi (la ganancia exacta y el costo del día del
+             *     pedido), al terminar la última vuelta: mientras tanto van con la ganancia estimada.
+             */
+            detalles_pendientes: number;
             /** Format: int32 */
             fallos_seguidos: number;
             historial_completo_en?: string | null;
@@ -2984,6 +3021,85 @@ export interface components {
             /** @description El día de creación (AAAA-MM-DD). */
             fecha: string;
             grupos: components["schemas"]["ConteoPorGrupo"];
+        };
+        /** @description DIN-05 · El dinero de «Ahora mismo» en una moneda. */
+        DineroAhoraRespuesta: {
+            /** @description Los que siguen en curso: por despachar, en camino, en oficina o en novedad. */
+            en_curso: components["schemas"]["DineroDeGrupoRespuesta"];
+            /** @example COP */
+            moneda: string;
+            /** @description Los pendientes de confirmar. */
+            pendientes: components["schemas"]["DineroDeGrupoRespuesta"];
+        };
+        /** @description DIN-05 · El dinero de unos pedidos de «Ahora mismo». */
+        DineroDeGrupoRespuesta: {
+            /**
+             * Format: int32
+             * @description Los que tienen ganancia (a los demás les falta el costo).
+             */
+            con_ganancia: number;
+            /**
+             * Format: int32
+             * @description De esos, los que tienen la exacta de Dropi.
+             */
+            exactas: number;
+            /**
+             * Format: int64
+             * @description La suma de sus fletes: lo que se pagaría si se devuelven. `null` si ninguno lo tiene.
+             */
+            fletes?: number | null;
+            /**
+             * Format: int64
+             * @description Lo que dejarían si se entregan (la exacta o la estimada). `null` si ninguno la tiene.
+             */
+            ganancia?: number | null;
+            /** Format: int32 */
+            pedidos: number;
+            /**
+             * Format: int64
+             * @description La suma de sus totales.
+             */
+            valor: number;
+        };
+        /** @description DIN-04 · El dinero de los pedidos creados en el periodo en una moneda. */
+        DineroDelPeriodoRespuesta: {
+            /**
+             * Format: int32
+             * @description Los confirmados con ganancia (a los demás les falta el costo).
+             */
+            con_ganancia: number;
+            /** Format: int32 */
+            confirmados: number;
+            /**
+             * Format: int64
+             * @description El costo de los productos de un pedido, de los confirmados que lo tienen (a todas sus líneas les llegó el
+             *     costo). `null` si ninguno.
+             */
+            costo_promedio?: number | null;
+            /**
+             * Format: int32
+             * @description De esos, los que tienen la exacta de Dropi; los demás van con la estimada.
+             */
+            exactas: number;
+            /**
+             * Format: int64
+             * @description De los confirmados con flete. `null` si ninguno lo tiene.
+             */
+            flete_promedio?: number | null;
+            /**
+             * Format: int64
+             * @description Lo que deja un pedido si se entrega (la ganancia exacta de Dropi o, mientras no llega, la estimada: total −
+             *     costo − flete), de los confirmados que la tienen. `null` si ninguno.
+             */
+            ganancia_promedio?: number | null;
+            /** @example COP */
+            moneda: string;
+            /**
+             * Format: int64
+             * @description De los confirmados, el total promedio. `null` sin confirmados.
+             */
+            ticket_promedio?: number | null;
+            valor: components["schemas"]["ValorPorGrupoRespuesta"];
         };
         /** @description CLI-03 · Los clientes (reconocidos por su celular) con más de un pedido en el periodo. */
         DuplicadosRespuesta: {
@@ -3172,6 +3288,12 @@ export interface components {
              * @description Días que le faltan a la conciliación en curso.
              */
             conciliacion_pendiente: number;
+            /**
+             * Format: int32
+             * @description DIN-03 · Los pedidos que esperan que se pida su detalle a Dropi (su ganancia exacta), al terminar la última
+             *     vuelta: mientras tanto van con la ganancia estimada.
+             */
+            detalles_pendientes: number;
             /** Format: int32 */
             fallos_seguidos: number;
             historial_completo_en?: string | null;
@@ -3760,6 +3882,11 @@ export interface components {
             motivo?: string | null;
             /** Format: int32 */
             pedidos: number;
+            /**
+             * @description DIN-06 · El valor de esos cancelados por moneda, sin los retirados. `null` sin `ver_valores` y en los motivos
+             *     de cada producto.
+             */
+            valores?: components["schemas"]["ValorPorMonedaRespuesta"][] | null;
         };
         MotivoPeticion: {
             /** @description Si no viene, activo. */
@@ -3808,6 +3935,8 @@ export interface components {
             otros_productos: number;
             /** @description Los de más cancelados primero, hasta 200. Un pedido con dos productos cuenta en los dos. */
             productos: components["schemas"]["ProductoCanceladoRespuesta"][];
+            /** @description DIN-06 · El valor de todos ellos por moneda, sin los retirados. `null` sin `ver_valores`. */
+            valor_total?: components["schemas"]["ValorPorMonedaRespuesta"][] | null;
         };
         /** @description Un municipio con su departamento. */
         MunicipioRespuesta: {
@@ -4429,6 +4558,70 @@ export interface components {
             /** Format: int64 */
             proveedor_id?: number | null;
         };
+        /** @description DIN-07 · Lo que dejó un producto en una moneda. */
+        ProductoRentableRespuesta: {
+            /** Format: int32 */
+            confirmados: number;
+            /**
+             * Format: int64
+             * @description El costo de los entregados que lo tienen. `null` si ninguno.
+             */
+            costo?: number | null;
+            /**
+             * Format: int64
+             * @description Los fletes de los devueltos: los cobra Dropi.
+             */
+            devoluciones_cobradas: number;
+            /** Format: int32 */
+            devueltos: number;
+            /**
+             * Format: int32
+             * @description Por despachar, en camino, en oficina o en novedad.
+             */
+            en_curso: number;
+            /** Format: int32 */
+            entregados: number;
+            /**
+             * Format: int32
+             * @description Entregados sin ganancia (les falta el costo): la ganancia neta no los cuenta.
+             */
+            entregados_sin_ganancia: number;
+            /**
+             * Format: int32
+             * @description Entregados con la ganancia exacta de Dropi.
+             */
+            exactas: number;
+            /**
+             * Format: int64
+             * @description Los fletes de los entregados.
+             */
+            fletes: number;
+            /**
+             * Format: int64
+             * @description La ganancia de los entregados (exacta o estimada) menos las devoluciones cobradas. `null` si no hay entregados
+             *     con ganancia ni devueltos.
+             */
+            ganancia_neta?: number | null;
+            /** @example COP */
+            moneda: string;
+            /** @example CREMA FACIAL */
+            nombre: string;
+            /**
+             * Format: int32
+             * @description Los pedidos creados en el periodo que lo llevaban.
+             */
+            pedidos: number;
+            /**
+             * Format: int64
+             * @description El producto en el origen; `null` si no lo trae.
+             */
+            producto_id_externo?: number | null;
+            /**
+             * Format: int64
+             * @description El valor de los entregados (su parte, si el pedido llevaba otros productos).
+             */
+            ventas: number;
+        };
         /** @description Un producto con sus precios de hoy. */
         ProductoRespuesta: {
             activo: boolean;
@@ -4736,6 +4929,19 @@ export interface components {
              */
             terminados: number;
         };
+        RentabilidadRespuesta: {
+            desde: string;
+            hasta: string;
+            /** @description El día de la empresa. */
+            hoy: string;
+            /**
+             * Format: int32
+             * @description Los productos que no caben en la lista.
+             */
+            otros_productos: number;
+            /** @description Los de más pedidos primero, hasta 100; cada moneda aparte. */
+            productos: components["schemas"]["ProductoRentableRespuesta"][];
+        };
         RepartidoRespuesta: {
             /** Format: int64 */
             repartidos: number;
@@ -4930,6 +5136,8 @@ export interface components {
             tipo: string;
         };
         TableroAhoraRespuesta: {
+            /** @description DIN-05 · El dinero de los pendientes y de lo que sigue en curso, por moneda. `null` sin `ver_valores`. */
+            dinero?: components["schemas"]["DineroAhoraRespuesta"][] | null;
             grupos: components["schemas"]["ConteoPorGrupo"];
             /** @description El día de la empresa. */
             hoy: string;
@@ -4940,6 +5148,11 @@ export interface components {
             desde: string;
             /** @description Solo los días con pedidos, del más viejo al más nuevo. */
             dias: components["schemas"]["DiaDelTableroRespuesta"][];
+            /**
+             * @description DIN-04 · El valor de cada grupo y los promedios del periodo (ticket, flete, costo y ganancia), por moneda.
+             *     `null` sin `ver_valores`.
+             */
+            dinero?: components["schemas"]["DineroDelPeriodoRespuesta"][] | null;
             duplicados: components["schemas"]["DuplicadosRespuesta"];
             /** @description De más a menos pedidos. */
             estados: components["schemas"]["EstadoDelTableroRespuesta"][];
@@ -5100,7 +5313,40 @@ export interface components {
             codigo: string;
             contrasena: string;
         };
-        /** @description La suma de los pedidos entregados en una moneda. */
+        /** @description DIN-04 · El valor de cada grupo: la suma de los totales de sus pedidos, en la unidad menor. */
+        ValorPorGrupoRespuesta: {
+            /** Format: int64 */
+            cancelado: number;
+            /**
+             * Format: int64
+             * @description Lo que avanzó: ni pendiente ni cancelado.
+             */
+            confirmados: number;
+            /** Format: int64 */
+            devolucion: number;
+            /** Format: int64 */
+            en_camino: number;
+            /** Format: int64 */
+            en_oficina: number;
+            /** Format: int64 */
+            entregado: number;
+            /** Format: int64 */
+            indemnizado_perdido: number;
+            /** Format: int64 */
+            novedad: number;
+            /** Format: int64 */
+            pendiente_confirmacion: number;
+            /** Format: int64 */
+            por_despachar: number;
+            /** Format: int64 */
+            sin_estado: number;
+            /**
+             * Format: int64
+             * @description Todos.
+             */
+            total: number;
+        };
+        /** @description Una suma de dinero en una moneda (nunca se suman monedas distintas). */
         ValorPorMonedaRespuesta: {
             /** @example COP */
             moneda: string;
@@ -10436,6 +10682,49 @@ export interface operations {
                 };
             };
             /** @description Sin `ver_pedidos` (sin_permiso) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Una fecha mal escrita, al revés o un periodo de más de dos años (datos_invalidos) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    rentabilidad: {
+        parameters: {
+            query?: {
+                /** @description El primer día (AAAA-MM-DD). */
+                desde?: string;
+                /** @description El último día (AAAA-MM-DD). */
+                hasta?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Correcto */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RentabilidadRespuesta"];
+                };
+            };
+            /** @description Sin `ver_pedidos` o sin `ver_valores` (sin_permiso) */
             403: {
                 headers: {
                     [name: string]: unknown;

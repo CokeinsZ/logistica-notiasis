@@ -30,6 +30,15 @@ pub(crate) struct FilaDeCancelados {
     pub(crate) pedidos: u32,
 }
 
+/// DIN-06 · El valor de los cancelados de un motivo (`None`: sin motivo) en una moneda: la suma de sus totales, sin
+/// los retirados (ya no tienen valor en los reportes; sí cuentan en los motivos).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct ValorDeMotivo {
+    pub(crate) motivo: Option<String>,
+    pub(crate) moneda: String,
+    pub(crate) valor: i64,
+}
+
 /// Cuántos pedidos cancelados con un motivo (`None`: sin motivo).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct MotivoContado {
