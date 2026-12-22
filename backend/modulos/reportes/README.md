@@ -6,7 +6,8 @@ de quienes confirman, hoy y día por día (REP-01 a REP-05, CLI-03). En la fase 
 producto (REP-07), cómo le fue a cada transportadora en cada ciudad (ENV-10) y la efectividad real de cada persona
 (REP-06). En la fase 10, las cifras reales con las que se llena la calculadora (CAL-05; la calculadora corre en el
 navegador). En la fase 11, el dinero: el valor de cada grupo, los promedios del periodo y lo de «Ahora mismo»
-(DIN-04, DIN-05), el valor de los cancelados por motivo (DIN-06) y la rentabilidad por producto (DIN-07). Lee las vistas que publican `pedidos` y `gestion`, y les suma los totales de los pedidos que ya se
+(DIN-04, DIN-05), el valor de los cancelados por motivo (DIN-06) y la rentabilidad por producto (DIN-07). En la fase 12, el
+análisis de novedades (NOV-02 a NOV-05). Lee las vistas que publican `pedidos` y `gestion`, y les suma los totales de los pedidos que ya se
 borraron (sus únicas tablas).
 
 Sigue la plantilla de [`envios`](../envios/README.md): capas, reglas y cómo agregar un caso de uso.
@@ -15,16 +16,17 @@ Sigue la plantilla de [`envios`](../envios/README.md): capas, reglas y cómo agr
 
 | | |
 |---|---|
-| Esquema | `reportes`: `pedidos_borrados`, `productos_borrados`, `resultados_borrados`, `sin_marcar_borrados`, `cancelaciones_borradas`, `cancelaciones_por_producto_borradas` y `efectividad_borrada`, los totales de lo que borró el [borrado mensual](../../../docs/borrado-mensual.md), sin datos personales. Cada total lleva su tienda (`fuente_id`; nulo en lo borrado antes del 17/12/2026); `pedidos_borrados` lleva además la suma de los fletes (`flete`, para la calculadora; nula en lo borrado antes del 18/12/2026) y, desde la fase 11, la de los costos y las ganancias con cuántos los tenían; `productos_borrados`, la moneda y la parte del dinero de cada pedido que se lleva el producto; `cancelaciones_borradas`, la moneda y el valor. Lee también `pedidos.v_dinero` (el costo y la ganancia de cada pedido). Lee `pedidos.v_pedido`, `v_linea`, `v_fuente_del_pedido` (la tienda de cada pedido), `gestion.v_gestion`, `v_atribucion` y `v_motivo` (sin datos personales, con la RLS de quien consulta) |
+| Esquema | `reportes`: `pedidos_borrados`, `productos_borrados`, `resultados_borrados`, `sin_marcar_borrados`, `cancelaciones_borradas`, `cancelaciones_por_producto_borradas`, `efectividad_borrada`, `pedidos_con_novedad_borrados` y `motivos_de_novedad_borrados` (fase 12), los totales de lo que borró el [borrado mensual](../../../docs/borrado-mensual.md), sin datos personales. Cada total lleva su tienda (`fuente_id`; nulo en lo borrado antes del 17/12/2026); `pedidos_borrados` lleva además la suma de los fletes (`flete`, para la calculadora; nula en lo borrado antes del 18/12/2026) y, desde la fase 11, la de los costos y las ganancias con cuántos los tenían; `productos_borrados`, la moneda y la parte del dinero de cada pedido que se lleva el producto; `cancelaciones_borradas`, la moneda y el valor. Lee también `pedidos.v_dinero` (el costo y la ganancia de cada pedido) y, desde la fase 12, `pedidos.v_novedad` y `v_motivo_novedad`. Lee `pedidos.v_pedido`, `v_linea`, `v_fuente_del_pedido` (la tienda de cada pedido), `gestion.v_gestion`, `v_atribucion` y `v_motivo` (sin datos personales, con la RLS de quien consulta) |
 | Fachada (`api.rs`) | El puerto `Equipo` (nombres de las personas y quiénes confirman), que implementa `crates/app/src/reacciones.rs` con `empresas`. Para el borrado mensual (`crates/app/src/borrado.rs`): `guardar_totales` de los pedidos que se van a borrar (con su tienda) y `huella`, todo lo que muestran los reportes de la empresa o de una tienda, para comparar antes y después. EMP-19: `exportar` (los totales de lo borrado en CSV). |
-| Casos de uso | `aplicacion/tablero.rs` (ahora mismo, el periodo y las transportadoras por ciudad; sus reglas, en `dominio/rendimiento.rs`), `aplicacion/desempeno.rs` (hoy, día por día, los motivos de cancelación y la efectividad real; sus reglas, en `dominio/cancelaciones.rs` y `dominio/efectividad.rs`), `aplicacion/calculadora.rs` (las cifras reales de la calculadora; sus reglas, en `dominio/calculadora.rs`). El dinero: `dominio/dinero.rs` (las sumas por moneda y grupo) y `dominio/rentabilidad.rs` (DIN-07) |
+| Casos de uso | `aplicacion/tablero.rs` (ahora mismo, el periodo y las transportadoras por ciudad; sus reglas, en `dominio/rendimiento.rs`), `aplicacion/desempeno.rs` (hoy, día por día, los motivos de cancelación y la efectividad real; sus reglas, en `dominio/cancelaciones.rs` y `dominio/efectividad.rs`), `aplicacion/calculadora.rs` (las cifras reales de la calculadora; sus reglas, en `dominio/calculadora.rs`). El dinero: `dominio/dinero.rs` (las sumas por moneda y grupo) y `dominio/rentabilidad.rs` (DIN-07). `aplicacion/novedades.rs`: el análisis de novedades; sus reglas, en `dominio/novedades.rs`, y su SQL (el mismo para la pantalla y el borrado), en `infraestructura/novedades.rs` |
 | Otros módulos | La zona horaria de la empresa, con `configuracion::api::zona_horaria` (`infraestructura/otros_modulos.rs`) |
-| Rutas | `GET /tablero/ahora?desde=&hasta=` · `GET /tablero/periodo?desde=&hasta=` · `GET /tablero/transportadoras-por-ciudad?desde=&hasta=` · `GET /desempeno/hoy` · `GET /desempeno?desde=&hasta=` · `GET /desempeno/motivos?desde=&hasta=` · `GET /desempeno/efectividad?desde=&hasta=` · `GET /calculadora/cifras?desde=&hasta=` · `GET /tablero/rentabilidad?desde=&hasta=` |
-| Pantalla | `frontend/src/modulos/reportes/`: el tablero en `/app/tablero`, el desempeño (con los cortes de `cortes`) en `/app/desempeno` y la calculadora en `/app/calculadora` (sus fórmulas, en `calculadora.ts`) |
+| Rutas | `GET /tablero/ahora?desde=&hasta=` · `GET /tablero/periodo?desde=&hasta=` · `GET /tablero/transportadoras-por-ciudad?desde=&hasta=` · `GET /desempeno/hoy` · `GET /desempeno?desde=&hasta=` · `GET /desempeno/motivos?desde=&hasta=` · `GET /desempeno/efectividad?desde=&hasta=` · `GET /calculadora/cifras?desde=&hasta=` · `GET /tablero/rentabilidad?desde=&hasta=` · `GET /novedades/analisis?desde=&hasta=&transportadora=&motivo=&sin_motivo=` |
+| Pantalla | `frontend/src/modulos/reportes/`: el tablero en `/app/tablero`, el desempeño (con los cortes de `cortes`) en `/app/desempeno` la calculadora en `/app/calculadora` y el análisis de novedades en `/app/novedades` (`PaginaNovedades.tsx`) (sus fórmulas, en `calculadora.ts`) |
 
 Quién puede qué:
 
-- **`ver_pedidos`**: el tablero, con las transportadoras por ciudad, y la calculadora con sus cifras reales. El dinero
+- **`ver_pedidos`**: el tablero, con las transportadoras por ciudad, la calculadora con sus cifras reales y el análisis
+  de novedades. El dinero
   (el valor entregado, el de cada grupo, los promedios, lo de «Ahora mismo», la rentabilidad por producto y el precio,
   el flete y el costo de la calculadora) sale solo con **`ver_valores`**.
 - **`ver_desempeno`** y **`ver_valores`**: el valor de los cancelados por motivo.
@@ -112,6 +114,22 @@ Son las del sistema anterior (`dropiMetricas_` y `desempeno_`), con las diferenc
       borrado suma lo mismo. Los 100 de más pedidos; un producto se reconoce por su ID, como en la regla 11.
     - Todo suma lo borrado (lo guardado antes de la fase 11 no tiene dinero: cuenta en los conteos) y entra en la
       huella del borrado mensual.
+17. **El análisis de novedades** (NOV-02 a NOV-05, fase 12), de los pedidos creados en el periodo que la transportadora
+    ya recogió (los enviados, como ENV-10), en la tienda de trabajo. La unidad es el pedido; las novedades se cuentan
+    aparte:
+    - **% de novedad** de una transportadora: los que pasaron por novedad ÷ sus enviados.
+    - **Por motivo**: un pedido cuenta en cada motivo que tuvo (los motivos no suman el total de su transportadora);
+      «otros» (con texto y ninguna regla) y «sin texto» van aparte. El motivo más repetido es el de la empresa con más
+      pedidos.
+    - **Con solución**: su última novedad (de ese motivo, por motivo) se solucionó en Dropi (`solucionada_en`) o en el
+      seguimiento («Solucionado» de GES-18, registrado después de que entró en esa novedad y antes de la siguiente):
+      si fue en los dos, cuenta una vez.
+    - **Cómo terminó**: por su grupo de hoy, entregado (recuperado), devuelto, perdido o en curso. **Gestionado**: el
+      equipo le registró alguna gestión de novedad.
+    - Los filtros (una transportadora, un motivo o «sin motivo») no cambian las listas de lo que se puede elegir. Con
+      un motivo, los pedidos de cada transportadora son los de ese motivo; los enviados no cambian.
+    - Suma lo borrado: el borrado guarda los mismos conteos, por día, tienda, transportadora, grupo, solución y
+      gestión, y lo mismo por motivo (con el nombre que tenía), sin textos; entra en la huella.
 
 ## Pruebas
 
@@ -124,10 +142,12 @@ cargo test -p app --test transportadoras_por_ciudad   # ENV-10, con el historial
 cargo test -p app --test efectividad_real   # REP-06, con las salidas de pendiente que atribuye la sincronización
 cargo test -p app --test calculadora        # CAL-05: las cifras por moneda, el dinero con ver_valores, la tienda y el borrado
 cargo test -p app --test dinero             # DIN-04 a DIN-07 con un caso hecho a mano, las monedas, la tienda y el borrado
+cargo test -p app --test novedades          # NOV-01 a NOV-05 con un caso hecho a mano: transportadora, motivo, solución
 cargo test -p app --test borrado            # el borrado mensual: los reportes dan lo mismo antes y después
 cargo test -p app --test tiendas            # con una tienda, el tablero y el desempeño son solo suyos, también tras borrar
 cargo test -p app --test matriz_de_acceso   # cada ruta con y sin sesión y que no se vea nada de otra empresa
 make e2e                                    # e2e/pruebas/tablero.spec.ts, paridad.spec.ts, motivos.spec.ts, tiendas.spec.ts y
                                             # calculadora.spec.ts (sus fórmulas con un caso hecho a mano y la pantalla) y
-                                            # dinero.spec.ts (el dinero del tablero y la rentabilidad, igual que la API)
+                                            # dinero.spec.ts (el dinero del tablero y la rentabilidad, igual que la API) y
+                                            # novedades.spec.ts (el análisis, igual que la API, y los motivos de novedad)
 ```

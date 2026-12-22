@@ -22,6 +22,7 @@ use super::{CasosDeUso, ErrorReportes};
 use crate::api::Equipo;
 use crate::dominio::cancelaciones::{FilaDeCancelados, MotivoContado, ProductoDelOrigen, ValorDeMotivo};
 use crate::dominio::dinero::{PedidosDeMoneda, Sumas};
+use crate::dominio::novedades::ConteosDeNovedades;
 use crate::dominio::rendimiento::{Cruce, TiempoDeEntrega};
 use crate::dominio::rentabilidad::FilaDeRentabilidad;
 use crate::dominio::{Cifras, Periodo, PorGrupo, Resultado};
@@ -92,6 +93,8 @@ struct Datos {
     valor_de_cancelados: Vec<ValorDeMotivo>,
     /// DIN-07.
     rentabilidad: Vec<FilaDeRentabilidad>,
+    /// NOV-02 a NOV-05.
+    novedades: ConteosDeNovedades,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -350,6 +353,19 @@ impl RepositorioReportes<()> for Doble {
         datos.tiendas.push(tienda);
         datos.consultas.push(periodo);
         Ok(datos.rentabilidad.clone())
+    }
+
+    async fn novedades(
+        &self,
+        _c: &mut (),
+        _empresa: IdEmpresa,
+        periodo: Periodo,
+        tienda: Option<i64>,
+    ) -> Result<ConteosDeNovedades, ErrorPersistencia> {
+        let mut datos = self.0.lock().unwrap();
+        datos.tiendas.push(tienda);
+        datos.consultas.push(periodo);
+        Ok(datos.novedades.clone())
     }
 }
 

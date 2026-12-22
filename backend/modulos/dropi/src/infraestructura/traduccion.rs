@@ -7,6 +7,9 @@
 //! - líneas: `orderdetails`, con `product_id` (o `product.id`), `product.name` y `quantity`;
 //! - novedad (GES-18): `novedad_servientrega`, el texto de la última que reportó la transportadora (de cualquier
 //!   transportadora, a pesar del nombre). Dropi la deja después de solucionada.
+//! - novedades (NOV-01, fase 12): el estado «NOVEDAD SOLUCIONADA» (con o sin tilde, en cualquier país) soluciona la
+//!   novedad; el pedido completo trae en `history` cada cambio de estado con su hora (`created_at`) y lo que reportó
+//!   la transportadora (`novedad_servientrega`, si lo trae).
 //! - dinero (DIN-01 a DIN-03, fase 11):
 //!   - con recaudo: `rate_type` («CON RECAUDO» o «SIN RECAUDO»);
 //!   - el costo de cada unidad: `orderdetails[].supplier_price`, el del día del pedido (solo en `GET /myorders/{id}`)
@@ -26,7 +29,7 @@ use jiff::Timestamp;
 use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
 use nucleo::{FormatoTelefono, Telefono};
-use pedidos::api::{DineroRecibido, LineaRecibida, PedidoRecibido};
+use pedidos::api::{DineroRecibido, EntradaDeHistorial, LineaRecibida, PedidoRecibido};
 use serde_json::Value;
 
 /// Cómo leer los pedidos de una cuenta: los de su país (ADR 0014).
@@ -157,6 +160,33 @@ fn estado_desde(pedido: &Value, estado: &str, zona: &TimeZone) -> Option<Timesta
         .max()
 }
 
+/// NOV-01 · Si un estado de Dropi soluciona la novedad: «NOVEDAD SOLUCIONADA» (o «SOLUCIONADA EN …»: cualquier estado
+/// que diga «solucionada»).
+fn soluciona_novedad(estado: &str) -> bool {
+    estado.to_uppercase().contains("SOLUCIONAD")
+}
+
+/// NOV-01 · El historial de estados del pedido completo: cada entrada con estado y hora; las que no los traen se
+/// ignoran.
+fn historial(pedido: &Value, zona: &TimeZone) -> Option<Vec<EntradaDeHistorial>> {
+    let entradas = pedido.get("history")?.as_array()?;
+    Some(
+        entradas
+            .iter()
+            .filter_map(|h| {
+                let estado = campo(h, "status")?;
+                let en = instante(h.get("created_at"), zona)?;
+                Some(EntradaDeHistorial {
+                    soluciona_novedad: soluciona_novedad(&estado),
+                    estado,
+                    en,
+                    novedad: campo(h, "novedad_servientrega"),
+                })
+            })
+            .collect(),
+    )
+}
+
 /// Traduce un pedido de Dropi (de una lista o de `GET /myorders/{id}`).
 pub(crate) fn traducir(pedido: &Value, lectura: &Lectura) -> Result<PedidoRecibido, Malformado> {
     let id = id_de(pedido).ok_or(Malformado {
@@ -206,6 +236,7 @@ pub(crate) fn traducir(pedido: &Value, lectura: &Lectura) -> Result<PedidoRecibi
             .get("monetary_data")
             .and_then(|m| monto(m.get("wb_comission_amount"), lectura.decimales)),
     });
+    let soluciona = soluciona_novedad(&estado);
     Ok(PedidoRecibido {
         id_externo: id,
         actualizado_en: instante(pedido.get("updated_at"), &lectura.zona),
@@ -227,6 +258,8 @@ pub(crate) fn traducir(pedido: &Value, lectura: &Lectura) -> Result<PedidoRecibi
         novedad: campo(pedido, "novedad_servientrega"),
         con_recaudo: con_recaudo(pedido),
         dinero,
+        soluciona_novedad: soluciona,
+        historial: historial(pedido, &lectura.zona),
         lineas,
     })
 }
@@ -355,6 +388,57 @@ mod pruebas {
             (Some(9_000), false),
             "sin supplier_price, el precio de hoy"
         );
+    }
+
+    #[test]
+    fn el_historial_del_pedido_completo_trae_cada_novedad_y_su_solucion() {
+        let detalle = ejemplo("por_id.json");
+        let p = traducir(&detalle["objects"], &colombia()).unwrap();
+        let historial = p.historial.expect("el pedido completo trae su historial");
+        assert_eq!(
+            historial
+                .iter()
+                .map(|e| (e.estado.as_str(), e.en, e.novedad.is_some()))
+                .collect::<Vec<_>>(),
+            [
+                ("PENDIENTE CONFIRMACION", bogota("2026-11-29T23:09:28"), false),
+                ("PENDIENTE", bogota("2026-12-01T15:53:09"), false),
+            ]
+        );
+        assert!(!p.soluciona_novedad);
+
+        let con_novedad = json!({
+            "id": 8, "created_at": "2026-12-03T08:00:00", "status": "Novedad Solucionada",
+            "novedad_servientrega": "No hay quien reciba",
+            "history": [
+                {"status": "NOVEDAD", "created_at": "2026-12-05T10:00:00", "novedad_servientrega": " No hay quien reciba "},
+                {"status": "NOVEDAD SOLUCIONADA", "created_at": "2026-12-05T16:30:00", "novedad_servientrega": null},
+                {"status": "EN REPARTO"},
+                {"created_at": "2026-12-06T08:00:00"}
+            ]
+        });
+        let p = traducir(&con_novedad, &colombia()).unwrap();
+        assert!(p.soluciona_novedad, "con otras mayúsculas también");
+        assert_eq!(
+            p.historial.unwrap(),
+            [
+                EntradaDeHistorial {
+                    estado: "NOVEDAD".into(),
+                    en: bogota("2026-12-05T10:00:00"),
+                    novedad: Some("No hay quien reciba".into()),
+                    soluciona_novedad: false,
+                },
+                EntradaDeHistorial {
+                    estado: "NOVEDAD SOLUCIONADA".into(),
+                    en: bogota("2026-12-05T16:30:00"),
+                    novedad: None,
+                    soluciona_novedad: true,
+                },
+            ],
+            "las entradas sin estado o sin hora se ignoran"
+        );
+        let de_lista = json!({"id": 9, "created_at": "2026-12-03T08:00:00", "status": "NOVEDAD"});
+        assert_eq!(traducir(&de_lista, &colombia()).unwrap().historial, None);
     }
 
     #[test]

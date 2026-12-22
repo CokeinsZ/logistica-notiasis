@@ -3364,7 +3364,7 @@ async fn la_ficha_trae_la_transportadora_recomendada_y_avisa_si_dropi_tiene_otra
     };
     e.doble.datos().recomendacion = Some(RecomendacionDeLaCiudad {
         ciudad: "Medellín".into(),
-        de_la_ciudad: tcc.clone(),
+        de_la_ciudad: Some(tcc.clone()),
         por_producto: Vec::new(),
     });
     let f = e.casos.ficha(&confirmador(DALIA), 1).await.unwrap();
@@ -3372,4 +3372,13 @@ async fn la_ficha_trae_la_transportadora_recomendada_y_avisa_si_dropi_tiene_otra
     assert_eq!(r.ciudad, "Medellín");
     assert_eq!(r.lineas, [(None, tcc)]);
     assert!(r.otra_en_dropi, "en Dropi va con Coordinadora");
+
+    // Si Medellín solo tiene la de otros productos, para este pedido no recomienda nada.
+    e.doble.datos().recomendacion = Some(RecomendacionDeLaCiudad {
+        ciudad: "Medellín".into(),
+        de_la_ciudad: None,
+        por_producto: Vec::new(),
+    });
+    let f = e.casos.ficha(&confirmador(DALIA), 1).await.unwrap();
+    assert_eq!(f.recomendada, None);
 }

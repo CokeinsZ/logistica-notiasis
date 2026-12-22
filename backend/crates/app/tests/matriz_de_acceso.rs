@@ -94,6 +94,13 @@ const DE_EMPRESA: &[(&str, &str)] = &[
     ("GET", "/api/v1/pedidos/productos-sin-catalogo"),
     ("GET", "/api/v1/estados-dropi"),
     ("PUT", "/api/v1/estados-dropi/{id}"),
+    // NOV-01 · Los motivos de novedad: solo el administrador; los de otra empresa no se ven ni se tocan (abajo).
+    ("GET", "/api/v1/novedades/motivos"),
+    ("POST", "/api/v1/novedades/motivos"),
+    ("PUT", "/api/v1/novedades/motivos/{id}"),
+    ("DELETE", "/api/v1/novedades/motivos/{id}"),
+    ("PUT", "/api/v1/novedades/motivos-orden"),
+    ("GET", "/api/v1/novedades/textos-sin-motivo"),
     // Las tiendas de la empresa (sus fuentes), para elegir la de trabajo: las de otra no salen (abajo).
     ("GET", "/api/v1/tiendas"),
     ("POST", "/api/v1/pedidos/{id}/refresco"),
@@ -149,6 +156,8 @@ const DE_EMPRESA: &[(&str, &str)] = &[
     ("GET", "/api/v1/desempeno/efectividad"),
     ("GET", "/api/v1/calculadora/cifras"),
     ("GET", "/api/v1/tablero/rentabilidad"),
+    // NOV-02 a NOV-05 · El análisis de novedades de A no trae lo de B (abajo).
+    ("GET", "/api/v1/novedades/analisis"),
     ("GET", "/api/v1/cortes"),
     ("POST", "/api/v1/cortes"),
     ("GET", "/api/v1/cortes/horas"),
@@ -321,6 +330,18 @@ async fn ninguna_empresa_ve_ni_toca_lo_de_otra() {
             .await
             .cuerpo,
     );
+    // NOV-01 · Los motivos de novedad con que empezó B.
+    let motivos_b = e
+        .pedir(Method::GET, "/api/v1/novedades/motivos", None, Some(&b))
+        .await
+        .cuerpo;
+    let motivo_de_novedad_b = primer_id(motivos_b.clone());
+    let ids_de_motivos_b: Vec<i64> = motivos_b
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["id"].as_i64().unwrap())
+        .collect();
     // Una cuenta de Dropi de B (su token nunca sale de B).
     let cuenta_b = json!({ "nombre": "Tienda B", "pais": "CO", "token": "sim-empresa-b-0000001" });
     let cuenta_b = e
@@ -714,6 +735,18 @@ async fn ninguna_empresa_ve_ni_toca_lo_de_otra() {
             "motivo_no_encontrado",
         ),
         (
+            Method::PUT,
+            format!("/api/v1/novedades/motivos/{motivo_de_novedad_b}"),
+            Some(json!({ "version": 1, "nombre": "Robado", "palabras": ["robado"] })),
+            "motivo_no_encontrado",
+        ),
+        (
+            Method::DELETE,
+            format!("/api/v1/novedades/motivos/{motivo_de_novedad_b}"),
+            None,
+            "motivo_no_encontrado",
+        ),
+        (
             Method::GET,
             format!("/api/v1/clientes/{cliente_b}/marcas"),
             None,
@@ -955,6 +988,56 @@ async fn ninguna_empresa_ve_ni_toca_lo_de_otra() {
         .await
         .cuerpo;
     assert_eq!(rentabilidad_a["productos"], json!([]), "{rentabilidad_a:?}");
+    let novedades_a = e
+        .pedir(
+            Method::GET,
+            "/api/v1/novedades/analisis?desde=2026-11-01&hasta=2026-12-31",
+            None,
+            Some(&a),
+        )
+        .await
+        .cuerpo;
+    assert_eq!(novedades_a["transportadoras"], json!([]), "{novedades_a:?}");
+    assert_eq!(
+        novedades_a["transportadoras_disponibles"],
+        json!([]),
+        "{novedades_a:?}"
+    );
+    let motivos_a = e
+        .pedir(Method::GET, "/api/v1/novedades/motivos", None, Some(&a))
+        .await
+        .cuerpo;
+    assert!(
+        motivos_a
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|m| !ids_de_motivos_b.contains(&m["id"].as_i64().unwrap())),
+        "los motivos de novedad de A no traen los de B"
+    );
+    let textos_a = e
+        .pedir(Method::GET, "/api/v1/novedades/textos-sin-motivo", None, Some(&a))
+        .await
+        .cuerpo;
+    assert_eq!(textos_a, json!([]));
+    // Ordenar con los motivos de B no son los de A: 409, sin decir si existen, y los de B quedan como estaban.
+    let r = e
+        .pedir(
+            Method::PUT,
+            "/api/v1/novedades/motivos-orden",
+            Some(json!({ "ids": ids_de_motivos_b.iter().rev().collect::<Vec<_>>() })),
+            Some(&a),
+        )
+        .await;
+    assert_eq!(
+        (r.estado, r.cuerpo["codigo"].as_str()),
+        (StatusCode::CONFLICT, Some("registro_cambiado"))
+    );
+    let motivos_b_despues = e
+        .pedir(Method::GET, "/api/v1/novedades/motivos", None, Some(&b))
+        .await
+        .cuerpo;
+    assert_eq!(motivos_b_despues, motivos_b);
     for ruta in [
         "/api/v1/tablero/ahora",
         "/api/v1/tablero/periodo?desde=2026-11-01&hasta=2026-12-31",

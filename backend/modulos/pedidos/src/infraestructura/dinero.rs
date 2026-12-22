@@ -3,7 +3,9 @@
 //!
 //! Un pedido necesita su detalle si avanzó (ni pendiente ni cancelado: de esos no se mueve dinero) y nunca se pidió,
 //! o si terminó (entregado, devuelto o perdido) en un grupo distinto del que tenía cuando se pidió: al terminar quedan
-//! fijos su flete y su ganancia. Van primero los terminados y, entre iguales, los más nuevos.
+//! fijos su flete y su ganancia. También (NOV-01, fase 12) si pasó por novedad y su detalle no trajo el historial de
+//! novedades (los que se pidieron en la fase 11): se vuelve a pedir una vez. Van primero los terminados y, entre
+//! iguales, los más nuevos.
 
 use std::collections::HashSet;
 
@@ -20,7 +22,9 @@ use crate::api::PedidoRecibido;
 const NECESITA_DETALLE: &str = "p.retirado_en IS NULL \
      AND p.grupo NOT IN ('pendiente_confirmacion', 'cancelado') \
      AND (d.pedido_id IS NULL \
-          OR (p.grupo IN ('entregado', 'devolucion', 'indemnizado_perdido') AND d.detalle_grupo <> p.grupo))";
+          OR (p.grupo IN ('entregado', 'devolucion', 'indemnizado_perdido') AND d.detalle_grupo <> p.grupo) \
+          OR (NOT d.novedades_leidas \
+              AND (p.novedad IS NOT NULL OR EXISTS (SELECT 1 FROM pedidos.novedad n WHERE n.pedido_id = p.id))))";
 
 /// Hasta `limite` pedidos de la fuente que necesitan su detalle, por su número en el origen.
 pub(crate) async fn sin_detalle(
@@ -64,7 +68,7 @@ pub(crate) async fn cuantos_sin_detalle(
 }
 
 /// El origen no pudo dar el detalle de un pedido (ya no lo tiene, o respondió algo que no se entiende): se anota como
-/// pedido sin dinero exacto, para no volver a pedirlo hasta que termine en otro grupo.
+/// pedido sin dinero exacto (ni novedades del historial), para no volver a pedirlo hasta que termine en otro grupo.
 pub(crate) async fn detalle_no_disponible(
     c: &mut UnidadDeTrabajo,
     empresa: IdEmpresa,
@@ -73,11 +77,12 @@ pub(crate) async fn detalle_no_disponible(
     ahora: Timestamp,
 ) -> Result<(), ErrorPersistencia> {
     sqlx::query(
-        "INSERT INTO pedidos.dinero (empresa_id, pedido_id, ganancia, comision, detalle_en, detalle_grupo) \
-         SELECT p.empresa_id, p.id, NULL, NULL, $4, p.grupo FROM pedidos.pedido p \
+        "INSERT INTO pedidos.dinero (empresa_id, pedido_id, ganancia, comision, detalle_en, detalle_grupo, \
+            novedades_leidas) \
+         SELECT p.empresa_id, p.id, NULL, NULL, $4, p.grupo, true FROM pedidos.pedido p \
          WHERE p.empresa_id = $1 AND p.fuente_id = $2 AND p.id_externo = $3 \
          ON CONFLICT (pedido_id) DO UPDATE SET ganancia = NULL, comision = NULL, \
-            detalle_en = EXCLUDED.detalle_en, detalle_grupo = EXCLUDED.detalle_grupo",
+            detalle_en = EXCLUDED.detalle_en, detalle_grupo = EXCLUDED.detalle_grupo, novedades_leidas = true",
     )
     .bind(empresa.valor())
     .bind(fuente)
@@ -109,8 +114,9 @@ struct FilaCosto {
 /// DIN-01 y DIN-03 · Lo de dinero que trae la página, aunque el pedido no haya cambiado (los demás datos solo se tocan
 /// si cambiaron):
 ///
-/// - de los pedidos completos, su ganancia y su comisión, cuándo y en qué grupo quedaron (después de registrarlos), y el
-///   costo del día del pedido en cada línea que lo trae (manda sobre el que hubiera);
+/// - de los pedidos completos, su ganancia y su comisión, cuándo y en qué grupo quedaron (después de registrarlos), que ya
+///   se leyeron sus novedades (NOV-01: el pedido completo trae su historial; si no lo trajera, no se vuelve a pedir
+///   por eso), y el costo del día del pedido en cada línea que lo trae (manda sobre el que hubiera);
 /// - de todos, el costo de las líneas que todavía no tienen (los pedidos guardados antes de que se guardara el costo, o
 ///   una línea que llegó sin él).
 ///
@@ -173,12 +179,14 @@ pub(crate) async fn guardar_dinero(
     }
     let dinero = serde_json::to_value(&dinero).map_err(|e| ErrorPersistencia::Otro(e.to_string()))?;
     sqlx::query(
-        "INSERT INTO pedidos.dinero (empresa_id, pedido_id, ganancia, comision, detalle_en, detalle_grupo) \
-         SELECT p.empresa_id, p.id, f.ganancia, f.comision, $3, p.grupo \
+        "INSERT INTO pedidos.dinero (empresa_id, pedido_id, ganancia, comision, detalle_en, detalle_grupo, \
+            novedades_leidas) \
+         SELECT p.empresa_id, p.id, f.ganancia, f.comision, $3, p.grupo, true \
          FROM jsonb_to_recordset($4) AS f(id_externo bigint, ganancia bigint, comision bigint) \
          JOIN pedidos.pedido p ON p.empresa_id = $1 AND p.fuente_id = $2 AND p.id_externo = f.id_externo \
          ON CONFLICT (pedido_id) DO UPDATE SET ganancia = EXCLUDED.ganancia, comision = EXCLUDED.comision, \
-            detalle_en = EXCLUDED.detalle_en, detalle_grupo = EXCLUDED.detalle_grupo",
+            detalle_en = EXCLUDED.detalle_en, detalle_grupo = EXCLUDED.detalle_grupo, \
+            novedades_leidas = true",
     )
     .bind(empresa.valor())
     .bind(fuente)

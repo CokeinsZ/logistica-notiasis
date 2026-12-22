@@ -14,7 +14,9 @@ use serde::Serialize;
 use crate::api::{AlCambiarEstado, Fuente, PedidoRecibido, Registro, Retiro, SalidaDePendiente};
 use crate::dominio::Grupo;
 use crate::dominio::lineas::{Linea, resumir};
+use crate::dominio::novedades::{self as reglas, Entrada, texto_de_novedad};
 use crate::dominio::retiro::se_puede_retirar;
+use crate::infraestructura::novedades::{self, Observacion};
 use crate::infraestructura::{dinero, retencion};
 
 /// Tema de los cambios en vivo: las pantallas de pedidos de la empresa recargan.
@@ -145,7 +147,7 @@ pub(crate) async fn registrar(
 
     let mut filas = Vec::with_capacity(pedidos.len());
     for (i, p) in pedidos.iter().enumerate() {
-        let estado_id = *estados
+        let (estado_id, _) = *estados
             .get(&nombre_de_estado(&p.estado))
             .ok_or_else(|| corrupto("estado sin registrar"))?;
         let lineas: Vec<Linea<'_>> = p
@@ -210,6 +212,8 @@ pub(crate) async fn registrar(
     // el pedido no haya cambiado.
     let reescritos: HashSet<i64> = guardados.iter().map(|g| g.id_externo).collect();
     dinero::guardar_dinero(c, empresa, fuente.id, &pedidos, &reescritos, ahora).await?;
+    // NOV-01 · Las novedades exactas de los pedidos completos, aunque el pedido no haya cambiado.
+    guardar_novedades_del_historial(c, fuente, &pedidos, &estados).await?;
     if guardados.is_empty() {
         return Ok(Registro {
             estados_nuevos,
@@ -222,12 +226,28 @@ pub(crate) async fn registrar(
         ..Registro::default()
     };
     let mut historial = Vec::new();
+    let mut observaciones = Vec::new();
     for g in &guardados {
         let p = por_numero
             .get(&g.id_externo)
             .ok_or_else(|| corrupto("pedido guardado que no llegó"))?;
         let grupo = Grupo::desde_clave(&g.grupo).ok_or_else(|| corrupto("grupo"))?;
         let anterior = previos.get(&g.id_externo).and_then(|x| Grupo::desde_clave(x));
+        // NOV-01 · Lo que se ve en la lista (el pedido completo ya dejó sus novedades exactas).
+        if p.historial.is_none() {
+            let entro = grupo == Grupo::Novedad && (g.nuevo || anterior.is_some_and(|a| a != grupo));
+            observaciones.push(Observacion {
+                pedido_id: g.id,
+                entro,
+                en_novedad: grupo == Grupo::Novedad,
+                en: p
+                    .estado_desde
+                    .or(p.actualizado_en)
+                    .unwrap_or(if g.nuevo { p.creado_en } else { ahora }),
+                texto: texto_de_novedad(p.novedad.as_deref()),
+                soluciona: p.soluciona_novedad && !g.nuevo,
+            });
+        }
         let ocurrido_en = if g.nuevo {
             registro.nuevos += 1;
             // Un pedido nuevo está en su grupo desde que llegó a él; si es pendiente, desde que se creó.
@@ -257,6 +277,7 @@ pub(crate) async fn registrar(
         });
     }
     let salidas = guardar_historial(c, empresa, &historial).await?;
+    novedades::guardar_observadas(c, empresa, &observaciones).await?;
     if !salidas.is_empty() {
         al_cambiar.salieron_de_pendiente(c, empresa, &salidas).await?;
     }
@@ -274,20 +295,23 @@ async fn pais_de_la_fuente(c: &mut UnidadDeTrabajo, fuente: &Fuente) -> Result<S
         .ok_or(ErrorPersistencia::FueraDeAlcance)
 }
 
-/// PED-03 · Los estados de la página: los que no existían quedan con el grupo que sugieren las reglas.
-/// Devuelve el ID de cada nombre y los nombres nuevos.
+/// PED-03 · Los estados de la página (también los del historial de los pedidos completos): los que no existían
+/// quedan con el grupo que sugieren las reglas. Devuelve el ID y el grupo de cada nombre, y los nombres nuevos.
 async fn registrar_estados(
     c: &mut UnidadDeTrabajo,
     empresa: IdEmpresa,
     pais: &str,
     pedidos: &[&PedidoRecibido],
-) -> Result<(HashMap<String, i64>, Vec<String>), ErrorPersistencia> {
+) -> Result<(HashMap<String, (i64, Grupo)>, Vec<String>), ErrorPersistencia> {
     let mut nombres = Vec::new();
     let mut grupos = Vec::new();
-    for p in pedidos {
-        let nombre = nombre_de_estado(&p.estado);
+    let del_historial = pedidos
+        .iter()
+        .flat_map(|p| p.historial.iter().flatten().map(|e| e.estado.as_str()));
+    for estado in pedidos.iter().map(|p| p.estado.as_str()).chain(del_historial) {
+        let nombre = nombre_de_estado(estado);
         if !nombres.contains(&nombre) {
-            grupos.push(Grupo::sugerido(&p.estado).clave());
+            grupos.push(Grupo::sugerido(estado).clave());
             nombres.push(nombre);
         }
     }
@@ -304,8 +328,8 @@ async fn registrar_estados(
     .await
     .map_err(a_error_persistencia)?;
     // Los recién creados no se ven en el SELECT de la misma sentencia; en esta, sí.
-    let ids: HashMap<String, i64> = sqlx::query_as::<_, (String, i64)>(
-        "SELECT n.nombre, e.id FROM unnest($3::text[]) AS n(nombre) \
+    let filas: Vec<(String, i64, String)> = sqlx::query_as(
+        "SELECT n.nombre, e.id, e.grupo::text FROM unnest($3::text[]) AS n(nombre) \
          JOIN pedidos.estado_externo e ON e.empresa_id = $1 AND e.origen = 'dropi' AND e.pais = $2 \
           AND nucleo.normalizar(e.nombre) = nucleo.normalizar(n.nombre)",
     )
@@ -314,9 +338,14 @@ async fn registrar_estados(
     .bind(&nombres)
     .fetch_all(c.conexion())
     .await
-    .map_err(a_error_persistencia)?
-    .into_iter()
-    .collect();
+    .map_err(a_error_persistencia)?;
+    let mut ids = HashMap::with_capacity(filas.len());
+    for (nombre, id, grupo) in filas {
+        ids.insert(
+            nombre,
+            (id, Grupo::desde_clave(&grupo).ok_or_else(|| corrupto("grupo"))?),
+        );
+    }
     Ok((ids, nuevos))
 }
 
@@ -464,6 +493,39 @@ async fn guardar_lineas(
     Ok(())
 }
 
+/// NOV-01 · Reemplaza las novedades de los pedidos completos que traen historial por las que salen de él (con el grupo
+/// que la empresa le da a cada estado).
+async fn guardar_novedades_del_historial(
+    c: &mut UnidadDeTrabajo,
+    fuente: &Fuente,
+    pedidos: &[&PedidoRecibido],
+    estados: &HashMap<String, (i64, Grupo)>,
+) -> Result<(), ErrorPersistencia> {
+    let mut por_pedido = Vec::new();
+    for p in pedidos {
+        let Some(historial) = p.historial.as_ref().filter(|h| !h.is_empty()) else {
+            continue;
+        };
+        let mut entradas = Vec::with_capacity(historial.len());
+        for e in historial {
+            let (_, grupo) = *estados
+                .get(&nombre_de_estado(&e.estado))
+                .ok_or_else(|| corrupto("estado del historial sin registrar"))?;
+            entradas.push(Entrada {
+                grupo,
+                en: e.en,
+                texto: e.novedad.as_deref(),
+                soluciona: e.soluciona_novedad,
+            });
+        }
+        por_pedido.push((
+            p.id_externo,
+            reglas::del_historial(&entradas, p.novedad.as_deref()),
+        ));
+    }
+    novedades::guardar_del_historial(c, fuente.empresa, fuente.id, &por_pedido).await
+}
+
 /// Guarda los cambios de grupo y devuelve los que sacaron a un pedido de pendiente.
 async fn guardar_historial(
     c: &mut UnidadDeTrabajo,
@@ -555,6 +617,59 @@ pub(crate) async fn retirar_ausentes(
         guardados,
         retirados: u32::try_from(retirados).unwrap_or(u32::MAX),
     })
+}
+
+pub(crate) async fn ausentes(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    fuente: i64,
+    (desde, hasta): (Date, Date),
+    estado: Option<&str>,
+    presentes: &[i64],
+) -> Result<Vec<i64>, ErrorPersistencia> {
+    sqlx::query_scalar(
+        "SELECT p.id_externo FROM pedidos.pedido p \
+         JOIN pedidos.estado_externo e ON e.empresa_id = p.empresa_id AND e.id = p.estado_externo_id \
+         WHERE p.empresa_id = $1 AND p.fuente_id = $2 AND p.fecha_creacion BETWEEN $3 AND $4 \
+           AND p.retirado_en IS NULL AND p.id_externo <> ALL($6) \
+           AND ($5::text IS NULL OR nucleo.normalizar(e.nombre) = nucleo.normalizar($5)) \
+         ORDER BY p.id_externo",
+    )
+    .bind(empresa.valor())
+    .bind(fuente)
+    .bind(desde.to_sqlx())
+    .bind(hasta.to_sqlx())
+    .bind(estado)
+    .bind(presentes)
+    .fetch_all(c.conexion())
+    .await
+    .map_err(a_error_persistencia)
+}
+
+pub(crate) async fn retirar(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    fuente: i64,
+    ids_externos: &[i64],
+) -> Result<u32, ErrorPersistencia> {
+    if ids_externos.is_empty() {
+        return Ok(0);
+    }
+    let retirados = sqlx::query(
+        "UPDATE pedidos.pedido SET retirado_en = now() \
+         WHERE empresa_id = $1 AND fuente_id = $2 AND id_externo = ANY($3) AND retirado_en IS NULL",
+    )
+    .bind(empresa.valor())
+    .bind(fuente)
+    .bind(ids_externos)
+    .execute(c.conexion())
+    .await
+    .map_err(a_error_persistencia)?
+    .rows_affected();
+    if retirados > 0 {
+        avisar(c, empresa).await?;
+    }
+    Ok(u32::try_from(retirados).unwrap_or(u32::MAX))
 }
 
 pub(crate) async fn guardados_por_dia(

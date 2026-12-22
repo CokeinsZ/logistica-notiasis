@@ -8,10 +8,12 @@
 //! - `calculadora`: `GET /calculadora/cifras` (CAL-05) (`ver_pedidos`; el dinero, con `ver_valores`).
 //! - `dinero`: las respuestas del dinero (fase 11) y `GET /tablero/rentabilidad` (DIN-07) (`ver_pedidos` y
 //!   `ver_valores`).
+//! - `novedades`: `GET /novedades/analisis` (NOV-02 a NOV-05) (`ver_pedidos`).
 
 mod calculadora;
 mod desempeno;
 mod dinero;
+mod novedades;
 mod tablero;
 
 use std::sync::Arc;
@@ -42,10 +44,11 @@ pub(crate) fn enrutador() -> OpenApiRouter<Estado> {
         .routes(routes!(desempeno::efectividad_real))
         .routes(routes!(calculadora::cifras_de_la_calculadora))
         .routes(routes!(dinero::rentabilidad))
+        .routes(routes!(novedades::analisis_de_novedades))
 }
 
 #[derive(OpenApi)]
-#[openapi(tags((name = "reportes", description = "El tablero de pedidos (por grupo, día, transportadora, ciudad y estado, con los duplicados, y cómo le fue a cada transportadora en cada ciudad), el desempeño del equipo con los motivos de cancelación y las cifras reales para la calculadora")))]
+#[openapi(tags((name = "reportes", description = "El tablero de pedidos (por grupo, día, transportadora, ciudad y estado, con los duplicados, y cómo le fue a cada transportadora en cada ciudad), el desempeño del equipo con los motivos de cancelación, las cifras reales para la calculadora y el análisis de novedades")))]
 struct Documentacion;
 
 /// Un periodo de días (los dos incluidos), en la zona de la empresa.
@@ -70,6 +73,10 @@ fn fecha(texto: Option<&str>, campo: &str) -> Result<Option<Date>, ErrorDeCampo>
 }
 
 impl PeriodoPeticion {
+    fn de(desde: Option<String>, hasta: Option<String>) -> Self {
+        Self { desde, hasta }
+    }
+
     fn fechas(&self) -> Result<(Option<Date>, Option<Date>), ErrorReportes> {
         let desde = fecha(self.desde.as_deref(), "desde");
         let hasta = fecha(self.hasta.as_deref(), "hasta");

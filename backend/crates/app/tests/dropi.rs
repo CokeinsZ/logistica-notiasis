@@ -183,6 +183,28 @@ impl Prueba {
         .collect()
     }
 
+    /// El estado de Dropi guardado de un pedido (aunque esté retirado).
+    async fn estado_de(&self, empresa: i64, id_externo: i64) -> Option<String> {
+        sqlx::query_scalar(
+            "SELECT e.nombre FROM pedidos.pedido p \
+             JOIN pedidos.estado_externo e ON e.empresa_id = p.empresa_id AND e.id = p.estado_externo_id \
+             WHERE p.empresa_id = $1 AND p.id_externo = $2",
+        )
+        .bind(empresa)
+        .bind(id_externo)
+        .fetch_optional(&self.e.base.propietario)
+        .await
+        .unwrap()
+    }
+
+    /// Cuántos pedidos esperan para traerse uno por uno.
+    async fn por_verificar(&self) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM dropi.refresco")
+            .fetch_one(&self.e.base.propietario)
+            .await
+            .unwrap()
+    }
+
     /// Los pedidos que el simulador tiene de un token, creados entre esos días.
     fn en_dropi(&self, token: &str, desde: Date, hasta: Date) -> HashSet<i64> {
         let mut pedidos = HashSet::new();
@@ -201,6 +223,16 @@ impl Prueba {
             .fetch_all(&self.e.base.propietario)
             .await
             .unwrap()
+    }
+
+    /// DIN-03 · Apaga el detalle de la cuenta (como si acabara de correr, para siempre): las pruebas de los refrescos
+    /// cuentan sus peticiones, y el detalle también pide pedidos uno por uno.
+    async fn sin_detalle(&self, cuenta: i64) {
+        sqlx::query("UPDATE dropi.cuenta SET detalle_en = '2999-01-01T00:00:00Z' WHERE id = $1")
+            .bind(cuenta)
+            .execute(&self.e.base.propietario)
+            .await
+            .unwrap();
     }
 
     async fn terminar(self) {
@@ -737,16 +769,144 @@ async fn actualizar_un_pedido_lo_trae_solo_a_el_en_la_siguiente_vuelta() {
         .unwrap();
     assert_eq!(pendientes, 0);
 
-    // Si Dropi ya no lo tiene, la vuelta no falla: el pedido sale de la lista.
+    // Si Dropi ya no lo tiene, la vuelta no falla: el pedido sale de la lista y se retira.
     p.simulador.borrar("sim-refresco-tienda-0001", id_externo);
     let r = p.e.pedir(Method::POST, &ruta, None, Some(&dueno)).await;
     assert_eq!(r.estado, StatusCode::ACCEPTED);
     worker.atender(1).await;
     let vuelta = &p.ejecuciones(&dueno, cuenta).await[0];
     assert_eq!(
-        (&vuelta["estado"], &vuelta["pedidos_recibidos"]),
-        (&json!("exitosa"), &json!(0))
+        (
+            &vuelta["estado"],
+            &vuelta["pedidos_recibidos"],
+            &vuelta["pedidos_retirados"]
+        ),
+        (&json!("exitosa"), &json!(0), &json!(1))
     );
+    assert!(!p.guardados(dueno.empresa.unwrap()).await.contains(&id_externo));
+    assert_eq!(p.por_verificar().await, 0);
+    p.terminar().await;
+}
+
+/// Lo que hace Dropi al cambiarle la transportadora a un pedido: crea otro y borra el viejo, aunque sea de
+/// otro día. Ni los nuevos (solo hoy) ni los cambios (el viejo ya no existe) se enteran.
+#[tokio::test]
+async fn un_pendiente_que_dropi_borra_sale_de_pendientes_aunque_no_sea_de_hoy() {
+    let p = preparar().await;
+    let worker = p.worker(holgados(), sin_corte());
+    let dueno = p.e.empresa_con_propietario("Transportadora", "dueno").await;
+    let empresa = dueno.empresa.unwrap();
+    let token = "sim-transportadora-tienda-0001";
+    let antier = HOY.checked_sub(2.days()).unwrap();
+    let cuenta = p
+        .conectar(&dueno, "Tienda", token, Some(&antier.to_string()))
+        .await;
+    p.sin_detalle(cuenta).await;
+    worker.vuelta(1).await;
+    // Dos pedidos de antier que siguen pendientes en Dropi.
+    let de_antier = p.simulador.pedidos_del_dia(token, antier);
+    let (borrado, queda) = (de_antier[0], de_antier[1]);
+    for id in [borrado, queda] {
+        assert!(p.simulador.cambiar_estado(token, id, "PENDIENTE CONFIRMACION"));
+    }
+    p.reloj.avanzar(5);
+    worker.vuelta(1).await;
+    assert_eq!(
+        p.estado_de(empresa, borrado).await.as_deref(),
+        Some("PENDIENTE CONFIRMACION")
+    );
+    // Lo que dejó de estar pendiente y trajeron los cambios de la misma vuelta no se pregunta.
+    assert_eq!(p.por_verificar().await, 0);
+
+    // Se borra uno: la lista de pendientes ya no lo trae y en la vuelta siguiente se pregunta por él.
+    p.simulador.borrar(token, borrado);
+    p.reloj.avanzar(2);
+    worker.vuelta(1).await;
+    assert_eq!(
+        p.ejecuciones(&dueno, cuenta).await[0]["estrategias"],
+        json!(["pendientes", "nuevos"])
+    );
+    assert_eq!(p.por_verificar().await, 1);
+    let antes = p.simulador.peticiones(token).len();
+    worker.vuelta(1).await;
+    let vuelta = &p.ejecuciones(&dueno, cuenta).await[0];
+    assert_eq!(vuelta["estrategias"], json!(["pedidos"]));
+    assert_eq!(
+        (&vuelta["solicitada"], &vuelta["pedidos_retirados"]),
+        (&json!(false), &json!(1))
+    );
+    assert_eq!(
+        p.simulador.peticiones(token).len(),
+        antes + 1,
+        "una sola petición"
+    );
+    let guardados = p.guardados(empresa).await;
+    assert!(!guardados.contains(&borrado), "se retiró");
+    assert!(guardados.contains(&queda));
+    assert_eq!(
+        p.estado_de(empresa, queda).await.as_deref(),
+        Some("PENDIENTE CONFIRMACION")
+    );
+    assert_eq!(p.por_verificar().await, 0);
+    p.terminar().await;
+}
+
+/// Si se cambia la transportadora a muchos pedidos de un día, Dropi trae menos del 70 % de lo guardado y la
+/// regla no deja retirar los viejos: se le pregunta por cada uno.
+#[tokio::test]
+async fn los_ausentes_que_la_regla_del_70_por_ciento_no_deja_retirar_se_preguntan_uno_por_uno() {
+    let p = preparar().await;
+    let worker = p.worker(holgados(), sin_corte());
+    let dueno = p.e.empresa_con_propietario("Muchos borrados", "dueno").await;
+    let empresa = dueno.empresa.unwrap();
+    let token = "sim-borrados-tienda-0001";
+    let ayer = HOY.yesterday().unwrap();
+    let cuenta = p.conectar(&dueno, "Tienda", token, Some(&ayer.to_string())).await;
+    p.sin_detalle(cuenta).await;
+    worker.vuelta(1).await;
+    let de_ayer = p.simulador.pedidos_del_dia(token, ayer);
+    assert!(
+        p.guardados(empresa)
+            .await
+            .is_superset(&de_ayer.iter().copied().collect())
+    );
+    // Se borra la mitad (un día tiene de 8 a 32: caben en una vuelta).
+    let borrados: Vec<i64> = de_ayer.iter().copied().step_by(2).collect();
+    for id in &borrados {
+        p.simulador.borrar(token, *id);
+    }
+
+    let r =
+        p.e.pedir(
+            Method::POST,
+            "/api/v1/dropi/sincronizaciones",
+            Some(json!({ "tipo": "conciliacion" })),
+            Some(&dueno),
+        )
+        .await;
+    assert_eq!(r.estado, StatusCode::ACCEPTED, "{:?}", r.cuerpo);
+    worker.atender(1).await;
+    let k = p.estado(&dueno).await["conciliaciones"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["dia"] == ayer.to_string())
+        .cloned()
+        .unwrap();
+    assert_eq!(
+        k["retirados"], 0,
+        "por la lista no se retira: llegó menos del 70 %"
+    );
+    assert_eq!(p.por_verificar().await, borrados.len() as i64);
+
+    worker.vuelta(1).await;
+    let vuelta = &p.ejecuciones(&dueno, cuenta).await[0];
+    assert_eq!(vuelta["estrategias"], json!(["pedidos"]));
+    assert_eq!(vuelta["pedidos_retirados"], json!(borrados.len()));
+    let guardados = p.guardados(empresa).await;
+    assert!(borrados.iter().all(|id| !guardados.contains(id)));
+    assert!(de_ayer.iter().skip(1).step_by(2).all(|id| guardados.contains(id)));
+    assert_eq!(p.por_verificar().await, 0);
     p.terminar().await;
 }
 
@@ -912,7 +1072,7 @@ async fn el_detalle_trae_la_ganancia_exacta_con_lo_que_sobra_del_limite_y_otra_v
     );
     assert_eq!(p.cuenta(&dueno, cuenta).await["detalles_pendientes"], necesitan);
 
-    // Uno que Dropi ya no tiene: queda anotado sin ganancia exacta y no se vuelve a pedir.
+    // Uno que Dropi ya no tiene (lo borró): al pedirlo completo, se retira, como en los refrescos.
     let (borrado,): (i64,) = sqlx::query_as(
         "SELECT id_externo FROM pedidos.pedido WHERE empresa_id = $1 AND grupo = 'entregado' ORDER BY id LIMIT 1",
     )
@@ -945,6 +1105,23 @@ async fn el_detalle_trae_la_ganancia_exacta_con_lo_que_sobra_del_limite_y_otra_v
     assert!(vueltas >= 2, "{vueltas}");
     // El límite nunca se pasó: 30 por ventana.
     assert!(maximo_en_ventana(&p.simulador.peticiones(token)) <= 30);
+    // NOV-01 · Los pedidos completos dejaron sus novedades exactas (las que se vieron en las listas las reemplazó el
+    // historial), con el texto de cada una y las que se solucionaron en Dropi.
+    let (del_historial, vistas, solucionadas, con_texto): (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE n.del_historial), count(*) FILTER (WHERE NOT n.del_historial), \
+                count(n.solucionada_en), count(n.texto) \
+         FROM pedidos.novedad n JOIN pedidos.pedido p ON p.id = n.pedido_id \
+         WHERE p.empresa_id = $1 AND p.retirado_en IS NULL",
+    )
+    .bind(empresa)
+    .fetch_one(&p.e.base.propietario)
+    .await
+    .unwrap();
+    assert!(
+        del_historial > 0 && solucionadas > 0,
+        "{del_historial} {solucionadas}"
+    );
+    assert_eq!((vistas, con_texto), (0, del_historial));
 
     // DIN-02 y DIN-03 · La exacta es la de Dropi; el costo, el del día del pedido; y es la que usan los reportes.
     let entregados: Vec<i64> = sqlx::query_scalar(
@@ -964,13 +1141,22 @@ async fn el_detalle_trae_la_ganancia_exacta_con_lo_que_sobra_del_limite_y_otra_v
         assert!(costo_del_pedido);
         assert_eq!(usada, Some(en_dropi));
     }
-    let (exacta, grupo, _, usada) = dinero(&p, empresa, borrado).await;
-    assert_eq!(
-        (exacta, grupo.as_deref()),
-        (None, Some("entregado")),
-        "anotado sin ganancia"
+    let retirado: bool = sqlx::query_scalar(
+        "SELECT retirado_en IS NOT NULL FROM pedidos.pedido WHERE empresa_id = $1 AND id_externo = $2",
+    )
+    .bind(empresa)
+    .bind(borrado)
+    .fetch_one(&p.e.base.propietario)
+    .await
+    .unwrap();
+    assert!(retirado, "Dropi dijo que no existe: se retiró");
+    let ejecuciones = p.ejecuciones(&dueno, cuenta).await;
+    assert!(
+        ejecuciones
+            .iter()
+            .any(|v| v["pedidos_retirados"].as_u64().unwrap_or(0) > 0),
+        "la vuelta lo cuenta como retirado"
     );
-    assert!(usada.is_some(), "se queda con la estimada");
 
     // Un pedido en curso que termina: se vuelve a pedir, con su grupo nuevo.
     let (en_curso,): (i64,) = sqlx::query_as(

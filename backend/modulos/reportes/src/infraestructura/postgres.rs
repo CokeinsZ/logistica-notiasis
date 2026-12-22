@@ -20,6 +20,7 @@ use crate::aplicacion::puertos::{
 };
 use crate::dominio::cancelaciones::{FilaDeCancelados, ProductoDelOrigen, ValorDeMotivo};
 use crate::dominio::dinero::{PedidosDeMoneda, Sumas};
+use crate::dominio::novedades::ConteosDeNovedades;
 use crate::dominio::rendimiento::{Cruce, TiempoDeEntrega};
 use crate::dominio::rentabilidad::FilaDeRentabilidad;
 use crate::dominio::{Periodo, PorGrupo, Resultado};
@@ -62,7 +63,7 @@ struct FilaAgregada {
 }
 
 /// ENV-10 · Los grupos de los pedidos que la transportadora ya recogió.
-const DESPACHADOS: &str =
+pub(crate) const DESPACHADOS: &str =
     "('en_camino', 'en_oficina', 'novedad', 'entregado', 'devolucion', 'indemnizado_perdido')";
 
 #[derive(sqlx::FromRow)]
@@ -903,5 +904,15 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
                 })
             })
             .collect()
+    }
+
+    async fn novedades(
+        &self,
+        c: &mut UnidadDeTrabajo,
+        empresa: IdEmpresa,
+        periodo: Periodo,
+        tienda: Option<i64>,
+    ) -> Result<ConteosDeNovedades, ErrorPersistencia> {
+        super::novedades::conteos(c, empresa, periodo, tienda).await
     }
 }

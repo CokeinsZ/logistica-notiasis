@@ -4,10 +4,12 @@
 //! - [`retiro`]: cuándo se quitan los pedidos que ya no trae el origen (PED-06).
 //! - [`lineas`]: el resumen de productos de un pedido.
 //! - [`exportacion`]: los archivos CSV y XLSX de la exportación (PED-11).
+//! - [`novedades`]: las novedades de un pedido según su historial y los motivos que escribe la empresa (NOV-01).
 
 pub(crate) mod exportacion;
 pub(crate) mod grupo;
 pub(crate) mod lineas;
+pub(crate) mod novedades;
 pub(crate) mod retiro;
 
 pub(crate) use grupo::Grupo;

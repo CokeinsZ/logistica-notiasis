@@ -24,6 +24,19 @@ export type CifrasDeMoneda = components['schemas']['CifrasDeMonedaRespuesta'];
 export type DineroAhora = components['schemas']['DineroAhoraRespuesta'];
 export type DineroDelPeriodo = components['schemas']['DineroDelPeriodoRespuesta'];
 export type ProductoRentable = components['schemas']['ProductoRentableRespuesta'];
+export type AnalisisDeNovedades = components['schemas']['AnalisisDeNovedadesRespuesta'];
+export type ConteoDeNovedades = components['schemas']['ConteoDeNovedadesRespuesta'];
+export type DesenlaceDeNovedades = components['schemas']['DesenlaceRespuesta'];
+export type MotivoAnalizado = components['schemas']['MotivoAnalizadoRespuesta'];
+export type NovedadesDeTransportadora = components['schemas']['NovedadesDeTransportadoraRespuesta'];
+export type NovedadesDeMotivo = components['schemas']['NovedadesDeMotivoRespuesta'];
+
+/** Lo que se elige en los filtros del análisis de novedades: una transportadora y un motivo (o «sin motivo»). */
+export interface FiltroDeNovedades {
+  transportadora?: string;
+  motivo?: string;
+  sin_motivo?: 'otros' | 'sin_texto';
+}
 
 // Las claves empiezan por el tema de los cambios en vivo que las recarga (`cascaron/eventos.ts`): el tablero
 // con `pedidos`; el desempeño con `pedidos` y `gestion`; los cortes con `cortes`.
@@ -75,6 +88,17 @@ export function useCifrasDeLaCalculadora(rango: Rango, activo: boolean) {
   return useQuery({
     queryKey: ['tablero', ambito(), 'calculadora', rango.desde ?? '', rango.hasta ?? ''],
     queryFn: async () => datos(await api.GET('/api/v1/calculadora/cifras', { params: { query: rango } })),
+    enabled: activo,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** NOV-02 a NOV-05 · El análisis de novedades de los pedidos creados en el rango que la transportadora ya recogió. Con
+ * la clave del tablero: se recarga con los mismos cambios en vivo. */
+export function useAnalisisDeNovedades(rango: Rango, filtro: FiltroDeNovedades, activo: boolean) {
+  return useQuery({
+    queryKey: ['tablero', ambito(), 'novedades', rango.desde ?? '', rango.hasta ?? '', filtro.transportadora ?? '', filtro.motivo ?? '', filtro.sin_motivo ?? ''],
+    queryFn: async () => datos(await api.GET('/api/v1/novedades/analisis', { params: { query: { ...rango, ...filtro } } })),
     enabled: activo,
     placeholderData: keepPreviousData,
   });

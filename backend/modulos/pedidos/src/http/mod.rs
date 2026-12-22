@@ -4,6 +4,7 @@
 //! - `pedidos`: búsqueda y ficha (PED-07), listas por grupos y fechas (PED-10) y su descarga (PED-11), y
 //!   productos que llegan sin catálogo (PED-09).
 //! - `estados`: los estados de Dropi y su grupo (PED-04).
+//! - `motivos`: los motivos de novedad y sus reglas (NOV-01).
 //! - `tiendas`: las tiendas de la empresa (sus fuentes, una por cuenta de Dropi), para elegir la de trabajo.
 //!
 //! Los datos del cliente salen solo con `ver_clientes` y los montos solo con `ver_valores` (si no, `null`). La
@@ -11,6 +12,7 @@
 //! (`X-Notiasis-Tienda`), si se eligió una.
 
 mod estados;
+mod motivos;
 mod pedidos;
 mod tiendas;
 
@@ -39,6 +41,16 @@ pub(crate) fn enrutador() -> OpenApiRouter<Estado> {
         .routes(routes!(pedidos::productos_sin_catalogo))
         .routes(routes!(estados::estados_dropi))
         .routes(routes!(estados::asignar_grupo_a_estado))
+        .routes(routes!(
+            motivos::motivos_de_novedad,
+            motivos::crear_motivo_de_novedad
+        ))
+        .routes(routes!(
+            motivos::editar_motivo_de_novedad,
+            motivos::borrar_motivo_de_novedad
+        ))
+        .routes(routes!(motivos::ordenar_motivos_de_novedad))
+        .routes(routes!(motivos::textos_sin_motivo))
         .routes(routes!(tiendas::tiendas))
 }
 

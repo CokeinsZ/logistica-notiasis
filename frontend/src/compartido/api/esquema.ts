@@ -1171,6 +1171,101 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/novedades/analisis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * El análisis de novedades (NOV-02 a NOV-05): de los pedidos creados en el periodo que la transportadora ya recogió
+         *     (también los borrados), en la tienda de trabajo, cuántos pasaron por novedad en cada transportadora, por qué
+         *     motivo, con o sin solución (en Dropi o en el seguimiento), gestionados o no y cómo terminaron. Sin fechas, los de
+         *     hoy; hasta dos años. Pide `ver_pedidos`.
+         */
+        get: operations["analisis_de_novedades"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/novedades/motivos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Los motivos de novedad, por su orden, con cuántas novedades tiene cada uno (NOV-01). */
+        get: operations["motivos_de_novedad"];
+        put?: never;
+        /** Crear un motivo de novedad, al final (NOV-01). Vuelve a clasificar las novedades; queda en la auditoría. */
+        post: operations["crear_motivo_de_novedad"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/novedades/motivos-orden": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Poner los motivos de novedad en otro orden (NOV-01): el primero que reconoce un texto decide. Trae todos. */
+        put: operations["ordenar_motivos_de_novedad"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/novedades/motivos/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Cambiar el nombre y las palabras de un motivo de novedad (NOV-01). Vuelve a clasificar las novedades. */
+        put: operations["editar_motivo_de_novedad"];
+        post?: never;
+        /** Borrar un motivo de novedad (NOV-01): sus novedades pasan al siguiente que las reconozca o quedan sin motivo. */
+        delete: operations["borrar_motivo_de_novedad"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/novedades/textos-sin-motivo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Los textos de novedad que ninguna regla reconoce y se repiten (dos o más veces), de más a menos, hasta 30
+         *     (NOV-01). Solo un administrador: el mensajero puede escribir el nombre del cliente.
+         */
+        get: operations["textos_sin_motivo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/pausas": {
         parameters: {
             query?: never;
@@ -2250,6 +2345,29 @@ export interface components {
             /** @example CO */
             pais: string;
         };
+        AnalisisDeNovedadesRespuesta: {
+            desde: string;
+            /**
+             * Format: int32
+             * @description Los pedidos que recogieron las transportadoras (las del filtro).
+             */
+            enviados: number;
+            hasta: string;
+            /** @description El día de la empresa. */
+            hoy: string;
+            /** @description El motivo de la empresa más repetido, en pedidos (`null` si no hay: «otros» y «sin texto» no cuentan). */
+            motivo_mas_repetido?: string | null;
+            /** @description De todas las transportadoras: los de la empresa de más a menos pedidos y al final «otros» y «sin texto». */
+            motivos: components["schemas"]["NovedadesDeMotivoRespuesta"][];
+            motivos_disponibles: components["schemas"]["MotivoAnalizadoRespuesta"][];
+            total: components["schemas"]["ConteoDeNovedadesRespuesta"];
+            /** @description La de más pedidos que pasaron por novedad (`null` si ninguno pasó). */
+            transportadora_con_mas?: string | null;
+            /** @description De más a menos enviados, también las que no tuvieron novedades. */
+            transportadoras: components["schemas"]["NovedadesDeTransportadoraRespuesta"][];
+            /** @description Para los filtros: todas las del periodo, sin filtrar. */
+            transportadoras_disponibles: string[];
+        };
         AnticipoPeticion: {
             /**
              * Format: int64
@@ -2714,6 +2832,27 @@ export interface components {
          * @description El contenido del archivo, crudo (solo describe el cuerpo en OpenAPI).
          */
         ContenidoDelArchivo: string;
+        /** @description Los pedidos que pasaron por novedad (de una transportadora, un motivo o todos). */
+        ConteoDeNovedadesRespuesta: {
+            /** @description Los que tuvieron solución en su última novedad (en Dropi o en el seguimiento, contados una vez). */
+            con_solucion: components["schemas"]["DesenlaceRespuesta"];
+            /** @description Cómo terminaron. */
+            desenlace: components["schemas"]["DesenlaceRespuesta"];
+            /** @description A los que el equipo les registró alguna gestión de novedad en el seguimiento. */
+            gestionados: components["schemas"]["DesenlaceRespuesta"];
+            /**
+             * Format: int32
+             * @description Cuántas veces entraron en novedad.
+             */
+            novedades: number;
+            /**
+             * Format: int32
+             * @description Los pedidos que pasaron por novedad (la suma de `desenlace`).
+             */
+            pedidos: number;
+            sin_gestion: components["schemas"]["DesenlaceRespuesta"];
+            sin_solucion: components["schemas"]["DesenlaceRespuesta"];
+        };
         /** @description Cuántos pedidos hay en cada grupo. */
         ConteoPorGrupo: {
             /** Format: int32 */
@@ -3010,6 +3149,26 @@ export interface components {
             /** @description Quienes confirman y quienes tienen resultados en el periodo, por nombre. */
             personas: components["schemas"]["PersonaDelDesempenoRespuesta"][];
         };
+        /** @description Cómo van unos pedidos que pasaron por novedad, por su grupo de hoy. */
+        DesenlaceRespuesta: {
+            /** Format: int32 */
+            devueltos: number;
+            /**
+             * Format: int32
+             * @description En camino, en oficina o de nuevo en novedad.
+             */
+            en_curso: number;
+            /**
+             * Format: int32
+             * @description Recuperados.
+             */
+            entregados: number;
+            /**
+             * Format: int32
+             * @description Indemnizados o perdidos.
+             */
+            perdidos: number;
+        };
         DiaDeDesempenoRespuesta: {
             equipo: components["schemas"]["CifrasRespuesta"];
             fecha: string;
@@ -3134,6 +3293,13 @@ export interface components {
         };
         /** @description Una etiqueta editada, con la `version` que se leyó. */
         EdicionEtiquetaPeticion: components["schemas"]["EtiquetaPeticion"] & {
+            /** Format: int32 */
+            version: number;
+        };
+        /** @description Lo que se cambia de un motivo, con la `version` que se leyó. */
+        EdicionMotivoDeNovedadPeticion: {
+            nombre: string;
+            palabras: string[];
             /** Format: int32 */
             version: number;
         };
@@ -3873,6 +4039,15 @@ export interface components {
             /** Format: int64 */
             usuario_id: number;
         };
+        /** @description Un motivo: uno de la empresa (con su nombre), «otros» o «sin texto». */
+        MotivoAnalizadoRespuesta: {
+            /**
+             * @description El nombre, si es de la empresa.
+             * @example No contesta
+             */
+            nombre?: string | null;
+            tipo: components["schemas"]["TipoDeMotivo"];
+        };
         /** @description Cuántos pedidos cancelados con un motivo. */
         MotivoContadoRespuesta: {
             /**
@@ -3887,6 +4062,40 @@ export interface components {
              *     de cada producto.
              */
             valores?: components["schemas"]["ValorPorMonedaRespuesta"][] | null;
+        };
+        /** @description Un motivo nuevo. */
+        MotivoDeNovedadPeticion: {
+            /** @description De 2 a 60 letras; no se repite en la empresa. */
+            nombre: string;
+            /** @description De 1 a 40 palabras o frases de 2 a 60 letras (las vacías se ignoran; las repetidas quedan una vez). */
+            palabras: string[];
+        };
+        /** @description Un motivo de novedad con sus reglas. */
+        MotivoDeNovedadRespuesta: {
+            /** Format: int64 */
+            id: number;
+            /** @example No contesta */
+            nombre: string;
+            /**
+             * Format: int32
+             * @description Novedades (de pedidos sin retirar) con este motivo.
+             */
+            novedades: number;
+            /**
+             * Format: int32
+             * @description El primero, por orden, que reconoce un texto decide.
+             */
+            orden: number;
+            /**
+             * @description Las palabras o frases que lo reconocen en el texto de la novedad, sin contar mayúsculas ni tildes.
+             * @example [
+             *       "no contesta",
+             *       "apagado"
+             *     ]
+             */
+            palabras: string[];
+            /** Format: int32 */
+            version: number;
         };
         MotivoPeticion: {
             /** @description Si no viene, activo. */
@@ -3977,6 +4186,24 @@ export interface components {
             cuantas: number;
             ultima: components["schemas"]["NotaRespuesta"];
         };
+        /** @description Un motivo con sus pedidos. */
+        NovedadesDeMotivoRespuesta: {
+            conteo: components["schemas"]["ConteoDeNovedadesRespuesta"];
+            motivo: components["schemas"]["MotivoAnalizadoRespuesta"];
+        };
+        /** @description Una transportadora con sus enviados, los que pasaron por novedad y sus motivos. */
+        NovedadesDeTransportadoraRespuesta: {
+            conteo: components["schemas"]["ConteoDeNovedadesRespuesta"];
+            /**
+             * Format: int32
+             * @description Los pedidos que recogió.
+             */
+            enviados: number;
+            /** @description Un pedido cuenta en cada motivo que tuvo: no suman `conteo`. */
+            motivos: components["schemas"]["NovedadesDeMotivoRespuesta"][];
+            /** @example ENVIA */
+            nombre: string;
+        };
         NuevaEmpresaPeticion: {
             /**
              * @description Llenar Envíos con las transportadoras, recomendaciones por ciudad y oficinas de ejemplo (las de la
@@ -4057,6 +4284,10 @@ export interface components {
             respaldos: components["schemas"]["RespaldosRespuesta"];
             revisado_en: string;
             worker: components["schemas"]["WorkerRespuesta"];
+        };
+        /** @description Todos los motivos de la empresa, en el orden nuevo. */
+        OrdenDeMotivosPeticion: {
+            ids: number[];
         };
         /** @description GES-14 · Otro pedido del cliente que todavía no termina. */
         OtroPedidoActivoRespuesta: {
@@ -4807,7 +5038,10 @@ export interface components {
             transportadora: components["schemas"]["TransportadoraElegida"];
         };
         RecomendacionPeticion: {
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description La alterna de la de la ciudad: solo si hay una.
+             */
             alterna_id?: number | null;
             /** @example Bello */
             ciudad: string;
@@ -4819,9 +5053,10 @@ export interface components {
             por_producto?: components["schemas"]["RecomendacionDeProductosPeticion"][];
             /**
              * Format: int32
-             * @description La de todos los productos, menos los de `por_producto`.
+             * @description La de todos los productos, menos los de `por_producto`. `null` o sin enviar: ninguna («Ninguna» en el
+             *     formulario); entonces `por_producto` lleva al menos una y no hay `alterna_id`.
              */
-            transportadora_id: number;
+            transportadora_id?: number | null;
         };
         /** @description La transportadora recomendada para una ciudad, y la de los productos que van con otra. */
         RecomendacionRespuesta: {
@@ -4837,8 +5072,7 @@ export interface components {
             nota?: string | null;
             /** @description Los productos que van con otra en esta ciudad, juntos los que van igual. Un producto está una sola vez. */
             por_producto: components["schemas"]["RecomendacionDeProductosRespuesta"][];
-            /** @description La de todos los productos, menos los de `por_producto`. */
-            transportadora: components["schemas"]["TransportadoraElegida"];
+            transportadora?: components["schemas"]["TransportadoraElegida"] | null;
             /** Format: int32 */
             version: number;
         };
@@ -5187,6 +5421,13 @@ export interface components {
             /** @description En el Mi día de una persona, otra lo está gestionando (va al final de su color). */
             tomado_por_otra: boolean;
         };
+        /** @description Un texto de novedad que ninguna regla reconoce y se repite. */
+        TextoSinMotivoRespuesta: {
+            /** Format: int32 */
+            novedades: number;
+            /** @example Se visita, no se logra entrega */
+            texto: string;
+        };
         /** @description Una tienda de la empresa (una cuenta de Dropi). */
         TiendaRespuesta: {
             /**
@@ -5205,6 +5446,11 @@ export interface components {
              */
             pais: string;
         };
+        /**
+         * @description Qué clase de motivo es.
+         * @enum {string}
+         */
+        TipoDeMotivo: "regla" | "otros" | "sin_texto";
         /**
          * @description Qué sincronización se pide.
          * @enum {string}
@@ -8422,6 +8668,306 @@ export interface operations {
             };
             /** @description No existe o ya se borró (nota_no_encontrada) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    analisis_de_novedades: {
+        parameters: {
+            query?: {
+                /** @description El primer día (AAAA-MM-DD). */
+                desde?: string;
+                /** @description El último día (AAAA-MM-DD). */
+                hasta?: string;
+                /** @description Solo esta transportadora (como sale en la respuesta). */
+                transportadora?: string;
+                /** @description Solo este motivo de la empresa, por su nombre. */
+                motivo?: string;
+                /** @description Solo los que ninguna regla reconoce (`otros`) o los que llegaron sin texto (`sin_texto`). No va con `motivo`. */
+                sin_motivo?: components["schemas"]["TipoDeMotivo"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Correcto */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalisisDeNovedadesRespuesta"];
+                };
+            };
+            /** @description Sin `ver_pedidos` (sin_permiso) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Una fecha mal escrita, al revés, un periodo de más de dos años o un motivo y «sin motivo» a la vez (datos_invalidos) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    motivos_de_novedad: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Por su orden */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MotivoDeNovedadRespuesta"][];
+                };
+            };
+            /** @description No es administrador (sin_permiso) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    crear_motivo_de_novedad: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MotivoDeNovedadPeticion"];
+            };
+        };
+        responses: {
+            /** @description Creado */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MotivoDeNovedadRespuesta"];
+                };
+            };
+            /** @description No es administrador (sin_permiso) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Ya hay uno con ese nombre (motivo_repetido) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Datos inválidos o ya hay 40 (datos_invalidos) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    ordenar_motivos_de_novedad: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrdenDeMotivosPeticion"];
+            };
+        };
+        responses: {
+            /** @description En el orden nuevo */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MotivoDeNovedadRespuesta"][];
+                };
+            };
+            /** @description No es administrador (sin_permiso) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description La lista no tiene los motivos de ahora: alguien agregó o borró uno (registro_cambiado) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    editar_motivo_de_novedad: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EdicionMotivoDeNovedadPeticion"];
+            };
+        };
+        responses: {
+            /** @description Editado */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MotivoDeNovedadRespuesta"];
+                };
+            };
+            /** @description No es administrador (sin_permiso) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description No existe (motivo_no_encontrado) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Otra persona lo cambió (registro_cambiado) o nombre repetido (motivo_repetido) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Datos inválidos (datos_invalidos) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    borrar_motivo_de_novedad: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Borrado */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No es administrador (sin_permiso) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description No existe (motivo_no_encontrado) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    textos_sin_motivo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description De más a menos */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TextoSinMotivoRespuesta"][];
+                };
+            };
+            /** @description No es administrador (sin_permiso) */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

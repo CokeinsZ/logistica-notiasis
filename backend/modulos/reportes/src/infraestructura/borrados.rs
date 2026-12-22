@@ -203,6 +203,8 @@ pub(crate) async fn guardar(
         pedidos,
     )
     .await?;
+    // NOV-02 a NOV-05 · El análisis de novedades, con el mismo SQL de la pantalla.
+    crate::infraestructura::novedades::guardar_borrados(c, empresa, pedidos).await?;
     // Las salidas de pendiente que nadie marcó.
     ejecutar(
         c,

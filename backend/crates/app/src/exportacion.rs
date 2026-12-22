@@ -359,6 +359,15 @@ pub const DESCRIPCIONES: &[(&str, &str)] = &[
          comisión.",
     ),
     (
+        "pedidos/novedades.csv",
+        "Cada novedad de cada pedido: cuándo entró en novedad, lo que reportó la transportadora, su motivo y cuándo se \
+         solucionó en Dropi.",
+    ),
+    (
+        "pedidos/motivos_de_novedad.csv",
+        "Los motivos de novedad de la empresa, con las palabras que los reconocen en el texto de la novedad y su orden.",
+    ),
+    (
         "pedidos/historial_de_estados.csv",
         "Cada cambio de estado de cada pedido.",
     ),
@@ -484,6 +493,15 @@ pub const DESCRIPCIONES: &[(&str, &str)] = &[
     (
         "totales_de_lo_borrado/cancelaciones_por_producto.csv",
         "Las cancelaciones de los pedidos ya borrados, por día, tienda, motivo y producto.",
+    ),
+    (
+        "totales_de_lo_borrado/pedidos_con_novedad.csv",
+        "Los pedidos ya borrados que pasaron por novedad, por día, tienda, transportadora, cómo terminaron, si se \
+         solucionó su última novedad y si el equipo los gestionó.",
+    ),
+    (
+        "totales_de_lo_borrado/motivos_de_novedad.csv",
+        "Lo mismo, por motivo de novedad (un pedido con novedades de dos motivos cuenta en los dos).",
     ),
     (
         "totales_de_lo_borrado/efectividad.csv",

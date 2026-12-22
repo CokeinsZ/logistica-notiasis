@@ -59,7 +59,7 @@ const LIMITE_POR_MINUTO: usize = 50;
 const POR_SEGUNDO_INESTABLE: u64 = 6;
 const PRIMER_DIA: Date = date(2025, 1, 1);
 /// Los estados que el simulador conoce (los de sus recorridos), los únicos que acepta un cambio a mano.
-pub const ESTADOS: [&str; 10] = [
+pub const ESTADOS: [&str; 11] = [
     "PENDIENTE CONFIRMACION",
     "PENDIENTE",
     "GUIA GENERADA",
@@ -67,17 +67,23 @@ pub const ESTADOS: [&str; 10] = [
     "EN REPARTO",
     "ENTREGADO",
     "NOVEDAD",
+    "NOVEDAD SOLUCIONADA",
     "RECLAME EN OFICINA",
     "DEVOLUCION",
     "CANCELADO",
 ];
-/// GES-18 · Lo que reporta la transportadora en una novedad (`novedad_servientrega`): un pedido que pasó por
-/// novedad la sigue trayendo después, como en Dropi.
-const NOVEDADES: [&str; 4] = [
+/// GES-18 y NOV-01 · Lo que reporta la transportadora en una novedad (`novedad_servientrega`), con los textos que manda
+/// Dropi (muestras del 01/12/2026) y uno libre del mensajero que ninguna regla reconoce. Un pedido que pasó por novedad
+/// sigue trayendo el de la última, como en Dropi; el pedido completo trae el de cada una en su historial.
+pub const NOVEDADES: [&str; 8] = [
     "No contesta Cliente",
     "Dirección incompleta",
     "No hay quien reciba",
     "Cliente solicita nueva fecha de entrega",
+    "DESTINATARIO SE REHUSA A RECIBIR",
+    "Se visita, no se logra entrega",
+    "NO CANCELA VALOR DE PRODUCTO",
+    "Cliente de viaje hasta el lunes",
 ];
 
 /// La zona de las cuentas de Guatemala.
@@ -255,6 +261,39 @@ const RECORRIDOS: [&[(&str, i64)]; 5] = [
     ],
 ];
 
+/// NOV-01 · Otras maneras de pasar por novedad (en lugar del tercer recorrido, en dos de cada tres pedidos): se
+/// soluciona y se entrega, o se soluciona, vuelve a novedad y se devuelve.
+const RECORRIDOS_CON_NOVEDAD: [&[(&str, i64)]; 2] = [
+    &[
+        ("PENDIENTE CONFIRMACION", 0),
+        ("PENDIENTE", 2),
+        ("GUIA GENERADA", 18),
+        ("NOVEDAD", 70),
+        ("NOVEDAD SOLUCIONADA", 80),
+        ("EN REPARTO", 90),
+        ("ENTREGADO", 110),
+    ],
+    &[
+        ("PENDIENTE CONFIRMACION", 0),
+        ("PENDIENTE", 2),
+        ("GUIA GENERADA", 18),
+        ("NOVEDAD", 50),
+        ("NOVEDAD SOLUCIONADA", 60),
+        ("EN REPARTO", 72),
+        ("NOVEDAD", 90),
+        ("DEVOLUCION", 160),
+    ],
+];
+
+/// El recorrido de un pedido según su semilla.
+fn recorrido(semilla: u64) -> &'static [(&'static str, i64)] {
+    match (semilla % 5, (semilla >> 52) % 3) {
+        (2, 1) => RECORRIDOS_CON_NOVEDAD[0],
+        (2, 2) => RECORRIDOS_CON_NOVEDAD[1],
+        (i, _) => RECORRIDOS[i as usize],
+    }
+}
+
 /// FNV-1a: la semilla de cada token y de cada pedido (estable entre versiones, a diferencia de `Hash`).
 fn huella(partes: &[&[u8]]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -383,8 +422,11 @@ impl PedidoSimulado {
             }],
             "tags": []
         });
-        if self.historial.iter().any(|(e, _)| *e == "NOVEDAD") {
-            pedido["novedad_servientrega"] = Value::from(NOVEDADES[((s >> 28) % 4) as usize]);
+        // El texto de cada novedad (la primera, la segunda…); el pedido trae el de la última.
+        let texto_de = |n: u64| NOVEDADES[((s >> (28 + 4 * n)) % 8) as usize];
+        let novedades = self.historial.iter().filter(|(e, _)| *e == "NOVEDAD").count() as u64;
+        if novedades > 0 {
+            pedido["novedad_servientrega"] = Value::from(texto_de(novedades - 1));
         }
         if con_historial {
             // DIN-03 · Solo en el pedido completo, como en Dropi.
@@ -402,11 +444,21 @@ impl PedidoSimulado {
                 "wb_comission_amount": if comision > 0.0 { Value::from(comision) } else { Value::Null }
             });
             pedido["dropshipper_amount_to_win"] = Value::from((ganancia * 100.0).round() / 100.0);
+            let mut vistas = 0;
             pedido["history"] = self
                 .historial
                 .iter()
                 .enumerate()
-                .map(|(i, (estado, t))| json!({"id": self.id * 10 + i64::try_from(i).unwrap_or(0), "status": estado, "created_at": formato(*t), "order_id": self.id}))
+                .map(|(i, (estado, t))| {
+                    let novedad = if *estado == "NOVEDAD" {
+                        vistas += 1;
+                        Value::from(texto_de(vistas - 1))
+                    } else {
+                        Value::Null
+                    };
+                    json!({"id": self.id * 10 + i64::try_from(i).unwrap_or(0), "status": estado,
+                           "created_at": formato(*t), "order_id": self.id, "novedad_servientrega": novedad})
+                })
                 .collect();
         } else {
             pedido["updated_at"] = Value::from(formato(self.cambiado()));
@@ -609,7 +661,7 @@ impl Simulador {
                 if creado > ahora || borrados.contains(&(token.to_owned(), id)) {
                     return None;
                 }
-                let recorrido = RECORRIDOS[(semilla % 5) as usize];
+                let recorrido = recorrido(semilla);
                 let a_mano = cambios.get(&id).map_or(&[][..], Vec::as_slice);
                 let desde_a_mano = a_mano.first().map(|(_, t)| *t);
                 let historial = recorrido
@@ -909,7 +961,7 @@ mod pruebas {
         let viejo = &sim.del_dia("sim-empresa-a-0001", date(2026, 11, 1))[0];
         assert_eq!(
             viejo.historial.len(),
-            RECORRIDOS[(viejo.semilla % 5) as usize].len(),
+            recorrido(viejo.semilla).len(),
             "ya recorrió todo"
         );
         assert_eq!(
@@ -1113,6 +1165,45 @@ mod pruebas {
         assert!(semana.len() > 50);
         assert!(con_comision > 0 && con_comision < semana.len(), "{con_comision}");
         assert!(sin_recaudo < semana.len() / 4, "{sin_recaudo}");
+    }
+
+    #[test]
+    fn el_pedido_completo_trae_el_texto_de_cada_novedad_y_la_lista_el_de_la_ultima() {
+        let sim = simulador();
+        let mes: Vec<PedidoSimulado> = (1..=30)
+            .flat_map(|d| sim.del_dia("sim-empresa-a-0001", date(2026, 11, d)))
+            .collect();
+        let mut solucionadas = 0;
+        let mut con_dos = 0;
+        for pedido in &mes {
+            let completo = pedido.json(true);
+            let historial = completo["history"].as_array().unwrap();
+            let textos: Vec<&str> = historial
+                .iter()
+                .filter(|h| h["status"] == "NOVEDAD")
+                .map(|h| h["novedad_servientrega"].as_str().unwrap())
+                .collect();
+            assert!(
+                historial
+                    .iter()
+                    .filter(|h| h["status"] != "NOVEDAD")
+                    .all(|h| h["novedad_servientrega"].is_null())
+            );
+            let lista = pedido.json(false);
+            assert_eq!(
+                lista["novedad_servientrega"].as_str(),
+                textos.last().copied(),
+                "{lista}"
+            );
+            assert!(textos.iter().all(|t| NOVEDADES.contains(t)));
+            if historial.iter().any(|h| h["status"] == "NOVEDAD SOLUCIONADA") {
+                solucionadas += 1;
+            }
+            if textos.len() == 2 {
+                con_dos += 1;
+            }
+        }
+        assert!(solucionadas > 0 && con_dos > 0, "{solucionadas} {con_dos}");
     }
 
     #[test]

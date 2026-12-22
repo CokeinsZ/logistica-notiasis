@@ -6,8 +6,10 @@
 //! - Listar pedidos por grupos y fechas, por páginas (PED-10), y descargarlos en CSV o XLSX (PED-11).
 //! - Cambiar el grupo de un estado (PED-04).
 //! - Productos que llegan sin estar en el catálogo (PED-09).
+//! - Los motivos de novedad y sus reglas (NOV-01, en `motivos`).
 
 pub(crate) mod errores;
+pub(crate) mod motivos;
 #[cfg(test)]
 mod pruebas;
 pub(crate) mod puertos;
@@ -25,7 +27,7 @@ use nucleo::{ErrorDeCampo, Transacciones};
 pub(crate) use self::errores::ErrorPedidos;
 use self::puertos::{
     Cursor, EstadoExterno, FichaPedido, FiltroDeLista, PedidoResumen, ProductoSinCatalogo,
-    RepositorioPedidos, Tienda,
+    RepositorioMotivosDeNovedad, RepositorioPedidos, Tienda,
 };
 use crate::dominio::Grupo;
 use crate::dominio::exportacion::{self, Celda};
@@ -44,7 +46,7 @@ const LARGO_MINIMO_BUSQUEDA: usize = 3;
 const LARGO_MAXIMO_BUSQUEDA: usize = 100;
 
 /// Tema de los cambios en vivo (el mismo que usa el registro de la sincronización).
-const TEMA: &str = crate::infraestructura::registro::TEMA;
+pub(crate) const TEMA: &str = crate::infraestructura::registro::TEMA;
 
 /// Qué datos de los pedidos puede ver quien pregunta (`ver_clientes` y `ver_valores` aplican a todas las
 /// respuestas).
@@ -139,6 +141,8 @@ const COLUMNAS: [&str; 15] = [
 pub(crate) struct CasosDeUso<C: Send> {
     pub(crate) transacciones: Arc<dyn Transacciones<C>>,
     pub(crate) repositorio: Arc<dyn RepositorioPedidos<C>>,
+    /// NOV-01 · Los motivos de novedad.
+    pub(crate) motivos: Arc<dyn RepositorioMotivosDeNovedad<C>>,
     pub(crate) auditoria: Arc<dyn Auditar<C>>,
     pub(crate) eventos: Arc<dyn Eventos<C>>,
 }

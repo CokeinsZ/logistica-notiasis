@@ -15,7 +15,8 @@ use plataforma::base_datos::UnidadDeTrabajo;
 use productos::api::{AlCatalogarProducto, ProductoCatalogado};
 
 /// `EmpresaCreada`: si se pidieron, `envios` siembra las transportadoras, recomendaciones y oficinas de ejemplo
-/// (ENV-07); `cortes` siempre siembra las horas de omisión de los cortes (CFG-02).
+/// (ENV-07); `pedidos` siempre siembra los motivos de novedad (NOV-01) y `cortes` las horas de omisión de los cortes
+/// (CFG-02).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AlCrearEmpresaApp;
 
@@ -30,6 +31,8 @@ impl AlCrearEmpresa<UnidadDeTrabajo> for AlCrearEmpresaApp {
         if con_ejemplos {
             envios::api::sembrar_ejemplos(c, empresa).await?;
         }
+        // NOV-01 · Los motivos de novedad de siempre (la empresa los ajusta después).
+        pedidos::api::sembrar_motivos_de_novedad(c, empresa).await?;
         cortes::api::sembrar_horas(c, empresa).await
     }
 }

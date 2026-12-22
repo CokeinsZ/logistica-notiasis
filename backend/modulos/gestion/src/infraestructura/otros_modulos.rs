@@ -304,7 +304,7 @@ impl OtrosModulos<UnidadDeTrabajo> for OtrosModulosPg {
                 .await?
                 .map(|r| RecomendacionDeLaCiudad {
                     ciudad: r.ciudad,
-                    de_la_ciudad: recomendada(r.transportadora, r.alterna, r.nota),
+                    de_la_ciudad: r.transportadora.map(|t| recomendada(t, r.alterna, r.nota)),
                     por_producto: r
                         .por_producto
                         .into_iter()

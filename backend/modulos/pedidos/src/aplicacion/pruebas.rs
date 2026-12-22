@@ -17,6 +17,7 @@ use nucleo::{ErrorPersistencia, IdEmpresa, IdUsuario, SinTransaccion};
 use super::puertos::*;
 use super::{CasosDeUso, ErrorPedidos, Formato, LIMITE_BUSQUEDA, LIMITE_EXPORTACION, LIMITE_LISTA};
 use crate::dominio::Grupo;
+use crate::dominio::novedades::MotivoValido;
 
 // ---------------------------------------------------------------------------------------------------
 // Dobles
@@ -301,9 +302,115 @@ fn estado(id: i64, nombre: &str, sugerido: Grupo) -> EstadoExterno {
     }
 }
 
+/// NOV-01 · Los motivos de novedad en memoria (de la empresa 1). Cuenta cuántas veces se reclasificó; el nombre repetido
+/// lo rechaza como la base.
+#[derive(Debug, Default)]
+struct Motivos {
+    motivos: Mutex<Vec<MotivoDeNovedad>>,
+    reclasificaciones: Mutex<u32>,
+    textos: Vec<TextoSinMotivo>,
+}
+
+#[async_trait]
+impl RepositorioMotivosDeNovedad<()> for Motivos {
+    async fn motivos(&self, _: &mut (), _: IdEmpresa) -> Result<Vec<MotivoDeNovedad>, ErrorPersistencia> {
+        let mut m = self.motivos.lock().unwrap().clone();
+        m.sort_by_key(|x| (x.orden, x.id));
+        Ok(m)
+    }
+
+    async fn motivo(
+        &self,
+        _: &mut (),
+        _: IdEmpresa,
+        id: i64,
+    ) -> Result<Option<MotivoDeNovedad>, ErrorPersistencia> {
+        Ok(self.motivos.lock().unwrap().iter().find(|m| m.id == id).cloned())
+    }
+
+    async fn crear(&self, _: &mut (), _: IdEmpresa, motivo: &MotivoValido) -> Result<i64, ErrorPersistencia> {
+        let mut motivos = self.motivos.lock().unwrap();
+        if motivos
+            .iter()
+            .any(|m| m.nombre.to_lowercase() == motivo.nombre.to_lowercase())
+        {
+            return Err(ErrorPersistencia::Duplicado {
+                restriccion: "motivo_novedad_nombre_uk".into(),
+            });
+        }
+        let id = motivos.iter().map(|m| m.id).max().unwrap_or(0) + 1;
+        let orden = motivos.iter().map(|m| m.orden).max().unwrap_or(0) + 1;
+        motivos.push(MotivoDeNovedad {
+            id,
+            nombre: motivo.nombre.clone(),
+            palabras: motivo.palabras.clone(),
+            orden,
+            version: 1,
+            novedades: 0,
+        });
+        Ok(id)
+    }
+
+    async fn actualizar(
+        &self,
+        _: &mut (),
+        _: IdEmpresa,
+        id: i64,
+        version: i32,
+        motivo: &MotivoValido,
+    ) -> Result<bool, ErrorPersistencia> {
+        let mut motivos = self.motivos.lock().unwrap();
+        let Some(m) = motivos.iter_mut().find(|m| m.id == id && m.version == version) else {
+            return Ok(false);
+        };
+        m.nombre = motivo.nombre.clone();
+        m.palabras = motivo.palabras.clone();
+        m.version += 1;
+        Ok(true)
+    }
+
+    async fn borrar(&self, _: &mut (), _: IdEmpresa, id: i64) -> Result<bool, ErrorPersistencia> {
+        let mut motivos = self.motivos.lock().unwrap();
+        let antes = motivos.len();
+        motivos.retain(|m| m.id != id);
+        Ok(motivos.len() < antes)
+    }
+
+    async fn ordenar(&self, _: &mut (), _: IdEmpresa, ids: &[i64]) -> Result<bool, ErrorPersistencia> {
+        let mut motivos = self.motivos.lock().unwrap();
+        let mut actuales: Vec<i64> = motivos.iter().map(|m| m.id).collect();
+        let mut nuevos = ids.to_vec();
+        actuales.sort_unstable();
+        nuevos.sort_unstable();
+        if actuales != nuevos {
+            return Ok(false);
+        }
+        for m in motivos.iter_mut() {
+            let posicion = ids.iter().position(|id| *id == m.id).unwrap();
+            m.orden = i16::try_from(posicion + 1).unwrap();
+        }
+        Ok(true)
+    }
+
+    async fn reclasificar(&self, _: &mut (), _: IdEmpresa) -> Result<(), ErrorPersistencia> {
+        *self.reclasificaciones.lock().unwrap() += 1;
+        Ok(())
+    }
+
+    async fn textos_sin_motivo(
+        &self,
+        _: &mut (),
+        _: IdEmpresa,
+        limite: u32,
+    ) -> Result<Vec<TextoSinMotivo>, ErrorPersistencia> {
+        Ok(self.textos.iter().take(limite as usize).cloned().collect())
+    }
+}
+
 struct Entorno {
     casos: CasosDeUso<()>,
     memoria: Arc<Memoria>,
+    motivos: Arc<Motivos>,
     auditoria: Arc<AuditoriaEnMemoria>,
     notificaciones: Arc<NotificacionesEnMemoria>,
 }
@@ -354,15 +461,24 @@ fn entorno_con(pedidos: i64) -> Entorno {
     });
     let auditoria = Arc::new(AuditoriaEnMemoria::default());
     let notificaciones = Arc::new(NotificacionesEnMemoria::default());
+    let motivos = Arc::new(Motivos {
+        textos: vec![TextoSinMotivo {
+            texto: "Se visita, no se logra entrega".into(),
+            novedades: 3,
+        }],
+        ..Motivos::default()
+    });
     let casos = CasosDeUso {
         transacciones: Arc::new(SinTransaccion),
         repositorio: memoria.clone(),
+        motivos: motivos.clone(),
         auditoria: auditoria.clone(),
         eventos: notificaciones.clone(),
     };
     Entorno {
         casos,
         memoria,
+        motivos,
         auditoria,
         notificaciones,
     }
@@ -991,4 +1107,150 @@ async fn no_se_exportan_mas_de_20000_pedidos() {
         .await
         .unwrap();
     assert_eq!(e.memoria.listas.lock().unwrap()[0].2, LIMITE_EXPORTACION);
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Motivos de novedad (NOV-01)
+// ---------------------------------------------------------------------------------------------------
+
+fn palabras(lista: &[&str]) -> Vec<String> {
+    lista.iter().map(|p| (*p).to_owned()).collect()
+}
+
+#[tokio::test]
+async fn los_motivos_de_novedad_son_solo_del_administrador() {
+    let e = entorno();
+    let otro = confirmador_con_todo();
+    assert!(matches!(
+        e.casos.motivos_de_novedad(&otro).await,
+        Err(ErrorPedidos::SinPermiso)
+    ));
+    assert!(matches!(
+        e.casos.textos_sin_motivo(&otro).await,
+        Err(ErrorPedidos::SinPermiso)
+    ));
+    assert!(matches!(
+        e.casos
+            .crear_motivo_de_novedad(&otro, "No contesta", &palabras(&["no contesta"]), ip())
+            .await,
+        Err(ErrorPedidos::SinPermiso)
+    ));
+    assert!(matches!(
+        e.casos.ordenar_motivos_de_novedad(&otro, &[], ip()).await,
+        Err(ErrorPedidos::SinPermiso)
+    ));
+    let textos = e.casos.textos_sin_motivo(&administrador()).await.unwrap();
+    assert_eq!(textos[0].texto, "Se visita, no se logra entrega");
+    assert!(e.auditoria.acciones().is_empty());
+}
+
+#[tokio::test]
+async fn crear_editar_ordenar_y_borrar_un_motivo_reclasifica_audita_y_avisa() {
+    let e = entorno();
+    let a = administrador();
+    let creado = e
+        .casos
+        .crear_motivo_de_novedad(
+            &a,
+            "  No   contesta ",
+            &palabras(&["no contesta", "NO CONTESTA", ""]),
+            ip(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (creado.nombre.as_str(), creado.palabras.clone()),
+        ("No contesta", palabras(&["no contesta"]))
+    );
+    let segundo = e
+        .casos
+        .crear_motivo_de_novedad(&a, "Dirección", &palabras(&["direccion"]), ip())
+        .await
+        .unwrap();
+    let editado = e
+        .casos
+        .editar_motivo_de_novedad(
+            &a,
+            creado.id,
+            creado.version,
+            "No contesta",
+            &palabras(&["apagado"]),
+            ip(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(editado.palabras, ["apagado"]);
+    // Con la versión vieja, otra persona ya lo cambió.
+    assert!(matches!(
+        e.casos
+            .editar_motivo_de_novedad(&a, creado.id, creado.version, "X y", &palabras(&["zz"]), ip())
+            .await,
+        Err(ErrorPedidos::Cambiado)
+    ));
+    let ordenados = e
+        .casos
+        .ordenar_motivos_de_novedad(&a, &[segundo.id, creado.id], ip())
+        .await
+        .unwrap();
+    assert_eq!(
+        ordenados.iter().map(|m| m.nombre.as_str()).collect::<Vec<_>>(),
+        ["Dirección", "No contesta"]
+    );
+    assert!(matches!(
+        e.casos.ordenar_motivos_de_novedad(&a, &[segundo.id], ip()).await,
+        Err(ErrorPedidos::Cambiado)
+    ));
+    e.casos
+        .borrar_motivo_de_novedad(&a, segundo.id, ip())
+        .await
+        .unwrap();
+    assert!(matches!(
+        e.casos.borrar_motivo_de_novedad(&a, segundo.id, ip()).await,
+        Err(ErrorPedidos::MotivoNoEncontrado)
+    ));
+    assert_eq!(
+        *e.motivos.reclasificaciones.lock().unwrap(),
+        5,
+        "cada cambio vuelve a clasificar"
+    );
+    assert_eq!(
+        e.auditoria.acciones(),
+        [
+            "motivo_novedad.creado",
+            "motivo_novedad.creado",
+            "motivo_novedad.editado",
+            "motivo_novedad.ordenados",
+            "motivo_novedad.borrado"
+        ]
+    );
+    assert_eq!(e.notificaciones.temas().len(), 5);
+}
+
+#[tokio::test]
+async fn un_motivo_sin_palabras_o_repetido_no_se_guarda() {
+    let e = entorno();
+    let a = administrador();
+    let error = e
+        .casos
+        .crear_motivo_de_novedad(&a, "Sin palabras", &palabras(&[" "]), ip())
+        .await
+        .unwrap_err();
+    assert_eq!(campos(&error), ["palabras"]);
+    e.casos
+        .crear_motivo_de_novedad(&a, "No contesta", &palabras(&["no contesta"]), ip())
+        .await
+        .unwrap();
+    assert!(matches!(
+        e.casos
+            .crear_motivo_de_novedad(&a, "no contesta", &palabras(&["apagado"]), ip())
+            .await,
+        Err(ErrorPedidos::MotivoRepetido)
+    ));
+    assert!(matches!(
+        e.casos
+            .editar_motivo_de_novedad(&a, 99, 1, "Otro", &palabras(&["ab"]), ip())
+            .await,
+        Err(ErrorPedidos::MotivoNoEncontrado)
+    ));
+    assert_eq!(e.auditoria.acciones(), ["motivo_novedad.creado"]);
 }

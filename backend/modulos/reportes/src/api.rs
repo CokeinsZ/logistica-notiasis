@@ -18,6 +18,7 @@ use crate::aplicacion::puertos::{
 };
 use crate::dominio::cancelaciones::{FilaDeCancelados, ValorDeMotivo};
 use crate::dominio::dinero::PedidosDeMoneda;
+use crate::dominio::novedades::ConteosDeNovedades;
 use crate::dominio::rendimiento::Cruce;
 use crate::dominio::rentabilidad::FilaDeRentabilidad;
 use crate::dominio::{Periodo, PorGrupo};
@@ -84,6 +85,8 @@ pub struct Huella {
     valor_de_cancelados: Vec<ValorDeMotivo>,
     /// DIN-07.
     rentabilidad: Vec<FilaDeRentabilidad>,
+    /// NOV-02 a NOV-05.
+    novedades: ConteosDeNovedades,
 }
 
 /// Retención · La [`Huella`] de los reportes de la empresa (o de una de sus tiendas: una fuente de `pedidos`). Si los
@@ -112,6 +115,7 @@ pub async fn huella(
         por_moneda: ReportesPg.por_moneda(c, empresa, None, None, tienda).await?,
         valor_de_cancelados: ReportesPg.valor_de_cancelados(c, empresa, todo, tienda).await?,
         rentabilidad: ReportesPg.rentabilidad(c, empresa, todo, tienda).await?,
+        novedades: ReportesPg.novedades(c, empresa, todo, tienda).await?,
     })
 }
 
@@ -158,6 +162,16 @@ pub async fn exportar(
             (
                 "totales_de_lo_borrado/efectividad.csv",
                 "reportes.efectividad_borrada",
+                &[],
+            ),
+            (
+                "totales_de_lo_borrado/pedidos_con_novedad.csv",
+                "reportes.pedidos_con_novedad_borrados",
+                &[],
+            ),
+            (
+                "totales_de_lo_borrado/motivos_de_novedad.csv",
+                "reportes.motivos_de_novedad_borrados",
                 &[],
             ),
         ],

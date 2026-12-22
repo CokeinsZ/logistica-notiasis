@@ -864,12 +864,43 @@ pub(crate) async fn avanzar_historial(
     Ok(())
 }
 
-pub(crate) async fn refrescos(c: &mut UnidadDeTrabajo, cuenta: i64) -> Result<Vec<i64>, ErrorPersistencia> {
-    sqlx::query_scalar("SELECT id_dropi FROM dropi.refresco WHERE cuenta_id = $1 ORDER BY solicitado_en")
-        .bind(cuenta)
-        .fetch_all(c.conexion())
-        .await
-        .map_err(a_error_persistencia)
+/// Los siguientes pedidos por traer uno por uno, hasta `cuantos`: primero los que pidió una persona y luego los
+/// que dejó el sistema para verificar (`solicitado_por` vacío), cada grupo por orden de llegada.
+pub(crate) async fn refrescos(
+    c: &mut UnidadDeTrabajo,
+    cuenta: i64,
+    cuantos: i64,
+) -> Result<Vec<i64>, ErrorPersistencia> {
+    sqlx::query_scalar(
+        "SELECT id_dropi FROM dropi.refresco WHERE cuenta_id = $1 \
+         ORDER BY solicitado_por IS NULL, solicitado_en, id_dropi LIMIT $2",
+    )
+    .bind(cuenta)
+    .bind(cuantos)
+    .fetch_all(c.conexion())
+    .await
+    .map_err(a_error_persistencia)
+}
+
+/// Deja pedidos para que la siguiente vuelta los pregunte a Dropi uno por uno (sin autor: los pide el sistema).
+/// Si alguno ya estaba en la lista, queda como estaba.
+pub(crate) async fn verificar(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    cuenta: i64,
+    ids_dropi: &[i64],
+) -> Result<(), ErrorPersistencia> {
+    sqlx::query(
+        "INSERT INTO dropi.refresco (empresa_id, cuenta_id, id_dropi) SELECT $1, $2, unnest($3::bigint[]) \
+         ON CONFLICT (cuenta_id, id_dropi) DO NOTHING",
+    )
+    .bind(empresa.valor())
+    .bind(cuenta)
+    .bind(ids_dropi)
+    .execute(c.conexion())
+    .await
+    .map_err(a_error_persistencia)?;
+    Ok(())
 }
 
 pub(crate) async fn quitar_refresco(

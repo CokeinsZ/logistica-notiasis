@@ -4,3 +4,5 @@ export { PaginaTablero } from './PaginaTablero';
 export { PaginaDesempeno } from './PaginaDesempeno';
 // Fase 10: la calculadora de rentabilidad (CAL-01 a CAL-05), lo primero que se toma de Optimux.
 export { PaginaCalculadora } from './PaginaCalculadora';
+// Fase 12: el análisis de novedades (NOV-02 a NOV-05).
+export { PaginaNovedades } from './PaginaNovedades';

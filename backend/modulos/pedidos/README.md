@@ -10,15 +10,15 @@ Sigue la plantilla de [`envios`](../envios/README.md): capas, reglas y cómo agr
 
 | | |
 |---|---|
-| Esquema | `fuente` (una por cuenta de Dropi, con su país), `estado_externo` (por país, con su grupo), `pedido` (desde la fase 11, con `con_recaudo`), `linea` (con su `costo`, DIN-01), `dinero` (lo que dijo el origen al pedir el pedido completo, DIN-03), `historial_estado`, `retencion` (hasta qué día se borraron los pedidos de la empresa) |
-| Funciones | `pedidos.buscar(texto, límite, fuente)` (`SECURITY DEFINER`, siempre dentro de `nucleo.empresa_actual()`, [ADR 0010](../../../docs/decisiones/0010-jit-off-y-busqueda-security-definer.md); con una fuente, solo sus pedidos); triggers que copian el grupo del estado al pedido y lo propagan cuando cambia |
-| Vistas publicadas | Para `reportes` y `cortes`, sin datos personales: `v_pedido`, `v_linea` (con el costo de cada unidad), `v_historial_estado`, `v_resumen_cliente`, `v_dinero` (el costo y la ganancia de cada pedido, fase 11) y, para la tienda de trabajo, `v_fuente` (las tiendas) y `v_fuente_del_pedido` (la tienda de cada pedido, también de los retirados) |
-| Fachada (`api.rs`) | Corren en la transacción de quien llama. Para `dropi`: `registrar` (una página de pedidos), `retirar_ausentes` (regla del 70 %), `guardados_por_dia` (la conciliación, DRO-08), `crear_fuente`, `renombrar_fuente` y, para la estrategia «detalle» (DIN-03), `sin_detalle`, `cuantos_sin_detalle` y `detalle_no_disponible`. Para `gestion`: `fuentes` (las tiendas, por país y nombre), `de_la_fuente` (de unos pedidos, los de una tienda: la tienda de trabajo), `pendientes`, `para_gestion`, `para_gestionar` (bloquea el pedido mientras se registra la gestión), `de_los_clientes` (GES-14), `en_seguimiento` (los pedidos en novedad u oficina, con desde cuándo están en su grupo: GES-18, GES-19), `historial` y `ultima_salida_de_pendiente` (GES-08). Para `productos` y `envios`: `ubicar`, `relacionar_producto` (PED-08, cuando cambia el catálogo) y `direcciones_con` (ENV-09: las direcciones con una frase, «reclama en oficina», agrupadas con su lugar, transportadora, cuántos pedidos y el último, para que `envios` cuente los usos de sus oficinas y proponga otras). Para el [borrado mensual](../../../docs/borrado-mensual.md): `para_borrar`, `borrar` y `borrados_hasta`. Para la operación: `creados_por_empresa` (OPS-03). EMP-19: `exportar` (fuentes, estados, pedidos, líneas, historial y retención en CSV). |
-| Casos de uso | `aplicacion/mod.rs`: buscar, listar por páginas y exportar (PED-10, PED-11), ficha (con el historial del cliente, CLI-02: cuántos pedidos tiene por grupo y los 20 más recientes, reconocido por su celular), estados y su grupo, productos sin catálogo, las tiendas de la empresa (EMP-22) |
-| Dominio | `dominio/exportacion.rs`: el CSV y el XLSX de la descarga (un ZIP mínimo con `flate2`, sin dependencias de hojas de cálculo) |
+| Esquema | `fuente` (una por cuenta de Dropi, con su país), `estado_externo` (por país, con su grupo), `pedido` (desde la fase 11, con `con_recaudo`), `linea` (con su `costo`, DIN-01), `dinero` (lo que dijo el origen al pedir el pedido completo, DIN-03; desde la fase 12, si ya trajo las novedades), `novedad` y `motivo_novedad` (cada novedad con su motivo y los motivos de la empresa con sus reglas, NOV-01), `historial_estado`, `retencion` (hasta qué día se borraron los pedidos de la empresa) |
+| Funciones | `pedidos.buscar(texto, límite, fuente)` (`SECURITY DEFINER`, siempre dentro de `nucleo.empresa_actual()`, [ADR 0010](../../../docs/decisiones/0010-jit-off-y-busqueda-security-definer.md); con una fuente, solo sus pedidos); triggers que copian el grupo del estado al pedido y lo propagan cuando cambia; `pedidos.motivo_de_novedad(empresa, texto)` (el motivo de un texto con las reglas de la empresa) y `pedidos.sembrar_motivos_de_novedad(empresa)` (los de siempre, NOV-01) |
+| Vistas publicadas | Para `reportes` y `cortes`, sin datos personales: `v_pedido`, `v_linea` (con el costo de cada unidad), `v_historial_estado`, `v_resumen_cliente`, `v_dinero` (el costo y la ganancia de cada pedido, fase 11), `v_novedad` (cada novedad sin su texto, con su motivo y su solución en el origen) y `v_motivo_novedad` (fase 12) y, para la tienda de trabajo, `v_fuente` (las tiendas) y `v_fuente_del_pedido` (la tienda de cada pedido, también de los retirados) |
+| Fachada (`api.rs`) | Corren en la transacción de quien llama. Para `dropi`: `registrar` (una página de pedidos), `retirar_ausentes` (regla del 70 %), `guardados_por_dia` (la conciliación, DRO-08), `crear_fuente`, `renombrar_fuente` y, para la estrategia «detalle» (DIN-03), `sin_detalle`, `cuantos_sin_detalle` y `detalle_no_disponible` (desde la fase 12, también los que pasaron por novedad sin que se leyeran sus novedades). Para `app`, al crear una empresa: `sembrar_motivos_de_novedad`. Para `gestion`: `fuentes` (las tiendas, por país y nombre), `de_la_fuente` (de unos pedidos, los de una tienda: la tienda de trabajo), `pendientes`, `para_gestion`, `para_gestionar` (bloquea el pedido mientras se registra la gestión), `de_los_clientes` (GES-14), `en_seguimiento` (los pedidos en novedad u oficina, con desde cuándo están en su grupo: GES-18, GES-19), `historial` y `ultima_salida_de_pendiente` (GES-08). Para `productos` y `envios`: `ubicar`, `relacionar_producto` (PED-08, cuando cambia el catálogo) y `direcciones_con` (ENV-09: las direcciones con una frase, «reclama en oficina», agrupadas con su lugar, transportadora, cuántos pedidos y el último, para que `envios` cuente los usos de sus oficinas y proponga otras). Para el [borrado mensual](../../../docs/borrado-mensual.md): `para_borrar`, `borrar` y `borrados_hasta`. Para la operación: `creados_por_empresa` (OPS-03). EMP-19: `exportar` (fuentes, estados, pedidos, líneas, dinero, novedades, motivos de novedad, historial y retención en CSV). |
+| Casos de uso | `aplicacion/mod.rs`: buscar, listar por páginas y exportar (PED-10, PED-11), ficha (con el historial del cliente, CLI-02: cuántos pedidos tiene por grupo y los 20 más recientes, reconocido por su celular), estados y su grupo, productos sin catálogo, las tiendas de la empresa (EMP-22); `aplicacion/motivos.rs`: los motivos de novedad (NOV-01) |
+| Dominio | `dominio/exportacion.rs`: el CSV y el XLSX de la descarga (un ZIP mínimo con `flate2`, sin dependencias de hojas de cálculo); `dominio/novedades.rs`: las novedades de un pedido según su historial y la validación de los motivos |
 | Otros módulos | La zona de la empresa para la hora de cada pedido en la descarga (`configuracion::api::zona_horaria`) |
-| Rutas | `GET /pedidos?q=&grupos=&desde=&hasta=&cursor=` · `GET /pedidos/exportacion.csv` · `GET /pedidos/exportacion.xlsx` · `GET /pedidos/{id}` · `GET /pedidos/productos-sin-catalogo` · `GET /estados-dropi` · `PUT /estados-dropi/{id}` · `GET /tiendas` |
-| Pantalla | `frontend/src/modulos/pedidos/`: búsqueda y ficha en `/app/pedidos` (quien gestiona pedidos abre también la ficha de gestión, que pone la app para no depender de `gestion`), la lista de una tarjeta del tablero con su descarga (`ListaDePedidos` y `FichaPedido` se exportan para `reportes`), estados en `/app/estados`, productos sin catálogo en `/app/productos` (con «Agregar» y «Agregar todos al catálogo», que guarda `productos`) |
+| Rutas | `GET /pedidos?q=&grupos=&desde=&hasta=&cursor=` · `GET /pedidos/exportacion.csv` · `GET /pedidos/exportacion.xlsx` · `GET /pedidos/{id}` · `GET /pedidos/productos-sin-catalogo` · `GET /estados-dropi` · `PUT /estados-dropi/{id}` · `GET /tiendas` · `GET·POST /novedades/motivos` · `PUT·DELETE /novedades/motivos/{id}` · `PUT /novedades/motivos-orden` · `GET /novedades/textos-sin-motivo` |
+| Pantalla | `frontend/src/modulos/pedidos/`: búsqueda y ficha en `/app/pedidos` (quien gestiona pedidos abre también la ficha de gestión, que pone la app para no depender de `gestion`), la lista de una tarjeta del tablero con su descarga (`ListaDePedidos` y `FichaPedido` se exportan para `reportes`), estados en `/app/estados`, productos sin catálogo en `/app/productos` (con «Agregar» y «Agregar todos al catálogo», que guarda `productos`), los motivos de novedad en `/app/motivos` (`MotivosDeNovedad`, debajo de los de cancelación) |
 
 Quién puede qué:
 
@@ -26,7 +26,7 @@ Quién puede qué:
 - **`exportar`** (además): descarga las listas.
 - **`ver_clientes`**: además ve nombre, celular, dirección y notas.
 - **`ver_valores`**: además ve los montos.
-- **Administrador**: decide el grupo de cada estado.
+- **Administrador**: decide el grupo de cada estado y los motivos de novedad (y ve los textos sin motivo).
 - **`gestionar_productos`**: ve los productos sin catálogo.
 - **Cualquier miembro**: ve las tiendas de la empresa (para elegir la de trabajo).
 
@@ -86,6 +86,22 @@ Quién puede qué:
       lo mismo, salvo el medio peso del flete que se redondea.
     - Se borra con el pedido (en cascada).
 
+11. **Las novedades** (NOV-01, fase 12): cada vez que un pedido entra en un estado del grupo novedad empieza una
+    (`novedad`), con la hora, lo que reportó la transportadora (dato personal, como `pedido.novedad`: se borra con el
+    pedido) y su motivo:
+    - **Lo que se ve en las listas**: al entrar en novedad, una nueva con la hora del cambio y el texto que trae;
+      mientras sigue en novedad, un texto nuevo es el de esa misma; un estado que soluciona la novedad (el origen lo
+      dice: en Dropi, «NOVEDAD SOLUCIONADA») le pone la hora a la última.
+    - **El historial del pedido completo** (la estrategia «detalle» de `dropi`) las reemplaza por las exactas
+      (`del_historial`): los estados de novedad seguidos son una sola, con el último texto; la última sin texto toma el
+      del pedido. Los pedidos que se pidieron en la fase 11 y pasaron por novedad se vuelven a pedir una vez
+      (`dinero.novedades_leidas`). Lo que ya había se cargó del historial de estados en la migración.
+    - **El motivo**: el primero de la empresa, por su orden, que tenga alguna de sus palabras en el texto, sin contar
+      mayúsculas ni tildes (`motivo_de_novedad`). Cada empresa empieza con 8 armados con los textos de Dropi; el
+      administrador los edita, ordena y borra, y cada cambio vuelve a clasificar todas las novedades. La auditoría
+      guarda los motivos, nunca los textos. Los textos sin motivo que se repiten (dos o más veces: un texto libre con
+      un nombre casi nunca se repite) se ven en la página para armar las reglas.
+
 ## Pruebas
 
 ```bash
@@ -96,4 +112,5 @@ cargo test -p app --test pedidos        # con PostgreSQL: registro, historial, g
 cargo test -p app --test tiendas        # la tienda de trabajo en todas las pantallas y en el borrado mensual
 cargo test -p app --test dinero         # DIN-01 a DIN-07: el costo, la ganancia estimada y la exacta en los reportes
 cargo test -p app --test dropi          # con el simulador: el detalle trae la ganancia exacta y el costo del pedido
+cargo test -p app --test novedades      # NOV-01 a NOV-05: las novedades de las listas y del historial, los motivos
 ```

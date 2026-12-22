@@ -19,7 +19,7 @@ en [integracion-dropi.md](../../../docs/diseno/integracion-dropi.md).
 | Rutas | `GET /dropi/paises` · `GET·POST /dropi/cuentas` · `PUT /dropi/cuentas/{id}` · `POST /dropi/cuentas/{id}/prueba` · `GET /dropi/estado` · `GET /dropi/ejecuciones` · `POST /dropi/sincronizaciones` · `POST /pedidos/{id}/refresco` |
 | Exportación (EMP-19) | `api::exportar`: las cuentas en CSV, sin el token cifrado ni la versión de su clave. Las vueltas, conciliaciones y refrescos no salen (son registros técnicos) |
 | Pantalla | `frontend/src/modulos/dropi/`, en `/app/dropi` (asistente de conexión, cuentas y estado) y el botón «Traer de Dropi» (en Mi día, «Por pasar a Dropi», novedades y oficina, pedidos, el tablero y Dropi) |
-| Simulador | `simulador.rs` (DRO-12): `notiasis simulador-dropi`, el servicio `dropi-simulador` de `make dev` (también en `127.0.0.1:8090`) y las pruebas. `POST /simulador/pedidos/{id}/estado` (no es de Dropi) cambia el estado de un pedido como si alguien lo confirmara en dropi.co: lo usan las E2E de la fase 5. Desde la fase 11 manda también el dinero como Dropi: el costo (`sale_price`, el 40 % del precio), el recaudo y, en el pedido completo, la ganancia de la tienda, el costo del pedido y la comisión |
+| Simulador | `simulador.rs` (DRO-12): `notiasis simulador-dropi`, el servicio `dropi-simulador` de `make dev` (también en `127.0.0.1:8090`) y las pruebas. `POST /simulador/pedidos/{id}/estado` (no es de Dropi) cambia el estado de un pedido como si alguien lo confirmara en dropi.co: lo usan las E2E de la fase 5. Desde la fase 11 manda también el dinero como Dropi: el costo (`sale_price`, el 40 % del precio), el recaudo y, en el pedido completo, la ganancia de la tienda, el costo del pedido y la comisión. Desde la fase 12, las novedades: en dos de cada tres pedidos del recorrido con novedad, se soluciona («NOVEDAD SOLUCIONADA») y se entrega, o se soluciona, vuelve a novedad y se devuelve; cada novedad trae uno de 8 textos (7 de Dropi y uno libre que ninguna regla reconoce) y el pedido completo, el de cada una en su historial |
 | Consola | `notiasis rotar-clave-dropi` vuelve a cifrar los tokens con una clave nueva ([ADR 0009](../../../docs/decisiones/0009-tokens-dropi-cifrados.md)) |
 
 Quién puede qué:
@@ -41,8 +41,16 @@ Quién puede qué:
    solo en desarrollo (por la del simulador).
 4. **Nunca más de 30 de 50** peticiones por minuto y cuenta, ni más del tope global. El límite vive en la memoria
    del worker, que tiene una sola réplica. Las vueltas se turnan con un presupuesto de páginas y tiempo.
-5. **Un día se retira completo o no se toca**: un pedido solo se retira si se recorrió entero su día de creación
-   y Dropi trajo al menos el 70 % de lo guardado (`pedidos::api::retirar_ausentes`).
+5. **Un pedido se retira por dos caminos**:
+   - **Por lista**, un día completo o nada: solo si se recorrió entero su día de creación y Dropi trajo al menos
+     el 70 % de lo guardado (`pedidos::api::retirar_ausentes`).
+   - **Uno por uno**: si `GET /myorders/{id}` responde que no existe (`pedidos::api::retirar`). Así se le
+     pregunta a Dropi por los ausentes que la regla del 70 % no deja retirar y por los que guardamos como
+     pendientes y ya no salen en la lista de pendientes. Esos van a `dropi.refresco` sin autor; cada vuelta trae
+     hasta 20, primero los que pidió una persona.
+
+   Al cambiarle la transportadora a un pedido, Dropi crea otro (otro número, la misma fecha de creación) y borra
+   el viejo. El 15/12/2026 se cambiaron tantos que la regla del 70 % dejó 103 viejos como pendientes.
 6. **Fallas**:
    - cinco seguidas pausan la cuenta 15 minutos;
    - un `401` la detiene hasta que le pongan otro token;
@@ -61,9 +69,14 @@ Quién puede qué:
    del día del pedido (`supplier_price`). Corre cada 2 minutos mientras haya pedidos que lo necesiten
    (`dropi.cuenta.detalles_pendientes`, que se anota al terminar cada vuelta) y siempre al final de la vuelta. Usa
    solo lo que sobra del límite: a lo sumo 20 pedidos y 30 segundos por vuelta, y para si en la ventana quedan 10
-   peticiones libres o menos; nunca espera turno. Una vuelta que pidió una persona no la corre. Si Dropi ya no tiene
-   un pedido o responde algo raro, el pedido queda anotado sin ganancia exacta (no se vuelve a pedir hasta que
-   termine en otro grupo); sin token o sin Dropi, se corta la vuelta como cualquier otra.
+   peticiones libres o menos; nunca espera turno. Una vuelta que pidió una persona no la corre. Si Dropi dice que el
+   pedido no existe, se retira, como en los refrescos (regla 5); si responde algo raro, el pedido queda anotado sin
+   ganancia exacta (no se vuelve a pedir hasta que termine en otro grupo); sin token o sin Dropi, se corta la vuelta
+   como cualquier otra.
+10. **Las novedades** (NOV-01, fase 12): la traducción entrega a `pedidos` el historial del pedido completo (cada
+    entrada de `history` con su estado, su hora y su `novedad_servientrega`) y marca los estados que solucionan una
+    novedad (los que dicen «SOLUCIONADA»: «NOVEDAD SOLUCIONADA»); `pedidos` arma con eso las novedades exactas. El
+    detalle se pide también, una vez, para los pedidos que pasaron por novedad y se pidieron antes de la fase 12.
 
 ## Pruebas
 

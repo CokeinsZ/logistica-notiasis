@@ -1,5 +1,5 @@
 //! ENV-01 y ENV-02: la transportadora recomendada por ciudad y producto de cada empresa. Cada ciudad tiene
-//! la suya, para todos los productos menos los que van con otra allí. Todos los miembros la consultan; con
+//! la suya, para todos los productos menos los que van con otra allí (o ninguna: solo la de algunos). Todos los miembros la consultan; con
 //! `editar_envios` se agrega, se edita y se borra (la ciudad completa, con sus productos). El municipio se
 //! reconoce por el nombre de la ciudad (sin departamento: un alias o el único municipio con ese nombre).
 
@@ -31,7 +31,7 @@ fn para_auditoria(r: &Recomendacion) -> Value {
     json!({
         "ciudad": r.ciudad,
         "municipio": r.municipio.as_ref().map(|m| &m.codigo),
-        "transportadora": r.transportadora.nombre,
+        "transportadora": r.transportadora.as_ref().map(|t| &t.nombre),
         "alterna": r.alterna.as_ref().map(|a| &a.nombre),
         "nota": r.nota,
         "por_producto": por_producto,
@@ -39,7 +39,11 @@ fn para_auditoria(r: &Recomendacion) -> Value {
 }
 
 fn elegidas(datos: &DatosRecomendacion) -> Vec<Elegida> {
-    let mut elegidas = vec![Elegida::nueva("transportadora_id", datos.transportadora)];
+    let mut elegidas: Vec<Elegida> = datos
+        .transportadora
+        .map(|id| Elegida::nueva("transportadora_id", id))
+        .into_iter()
+        .collect();
     elegidas.extend(datos.alterna.map(|id| Elegida::nueva("alterna_id", id)));
     for (i, p) in datos.por_producto.iter().enumerate() {
         elegidas.push(Elegida::nueva(
@@ -57,7 +61,8 @@ fn elegidas(datos: &DatosRecomendacion) -> Vec<Elegida> {
 /// Las transportadoras que ya tiene la ciudad, la suya y las de sus productos: al editarla se conservan aunque ya
 /// no se puedan elegir.
 fn transportadoras_de(r: &Recomendacion) -> Vec<IdTransportadora> {
-    std::iter::once(&r.transportadora)
+    r.transportadora
+        .iter()
         .chain(&r.alterna)
         .chain(
             r.por_producto

@@ -728,3 +728,131 @@ async fn la_efectividad_real_da_lo_mismo_despues_del_borrado() {
     assert_eq!(contar(&e, guardados, empresa).await, 1);
     e.terminar().await;
 }
+
+/// NOV-02 a NOV-05 · Pedidos de agosto (se borran) y de diciembre (se quedan) que pasaron por novedad, con motivos,
+/// solución en Dropi y en el seguimiento, y uno entregado sin novedad: el análisis de novedades da lo mismo después del
+/// borrado, en todo el periodo, en agosto solo, con un motivo, sin texto y con una transportadora.
+#[tokio::test]
+async fn el_analisis_de_novedades_da_lo_mismo_despues_del_borrado() {
+    let e = Entorno::nuevo().await;
+    let a = e.empresa_con_propietario("Tienda A", "dueno.a").await;
+    let empresa = a.empresa.unwrap();
+    let fuente = e.fuente(empresa, "Cuenta A").await;
+    let en =
+        |id: i64, creado: &str, transportadora: &str, estado: &str, desde: &str, novedad: Option<&str>| {
+            PedidoRecibido {
+                estado: estado.into(),
+                transportadora: transportadora.into(),
+                estado_desde: Some(desde.parse().unwrap()),
+                novedad: novedad.map(Into::into),
+                soluciona_novedad: estado.contains("SOLUCIONADA"),
+                ..pedido(id, creado, "573001112233", "Laura Gómez")
+            }
+        };
+    let (agosto, diciembre) = ("2026-08-03T15:00:00Z", "2026-12-01T15:00:00Z");
+    e.registrar(
+        &fuente,
+        &[
+            en(
+                8101,
+                agosto,
+                "ENVIA",
+                "NOVEDAD",
+                "2026-08-05T15:00:00Z",
+                Some("No contesta Cliente"),
+            ),
+            en(8102, agosto, "ENVIA", "NOVEDAD", "2026-08-05T15:00:00Z", None),
+            en(
+                8103,
+                agosto,
+                "SERVIENTREGA",
+                "ENTREGADO",
+                "2026-08-06T15:00:00Z",
+                None,
+            ),
+            en(
+                8104,
+                diciembre,
+                "ENVIA",
+                "NOVEDAD",
+                "2026-12-03T15:00:00Z",
+                Some("Texto libre del mensajero"),
+            ),
+        ],
+    )
+    .await;
+    let seguir = |id: i64| {
+        let e = &e;
+        let a = &a;
+        async move {
+            let pedido = e.id_del_pedido(id, a).await;
+            let r = e
+                .pedir(
+                    Method::POST,
+                    &format!("/api/v1/pedidos/{pedido}/seguimientos"),
+                    Some(json!({ "proceso": "novedad", "resultado": "solucionado" })),
+                    Some(a),
+                )
+                .await;
+            assert_eq!(r.estado, StatusCode::CREATED, "{:?}", r.cuerpo);
+        }
+    };
+    seguir(8102).await;
+    e.registrar(
+        &fuente,
+        &[
+            en(
+                8101,
+                agosto,
+                "ENVIA",
+                "NOVEDAD SOLUCIONADA",
+                "2026-08-06T15:00:00Z",
+                Some("No contesta Cliente"),
+            ),
+            en(8102, agosto, "ENVIA", "DEVOLUCION", "2026-08-08T15:00:00Z", None),
+        ],
+    )
+    .await;
+    e.registrar(
+        &fuente,
+        &[en(
+            8101,
+            agosto,
+            "ENVIA",
+            "ENTREGADO",
+            "2026-08-07T15:00:00Z",
+            Some("No contesta Cliente"),
+        )],
+    )
+    .await;
+
+    let rutas = [
+        "/api/v1/novedades/analisis?desde=2026-08-01&hasta=2026-12-31",
+        "/api/v1/novedades/analisis?desde=2026-08-01&hasta=2026-08-31",
+        "/api/v1/novedades/analisis?desde=2026-08-01&hasta=2026-12-31&motivo=No%20contesta",
+        "/api/v1/novedades/analisis?desde=2026-08-01&hasta=2026-12-31&sin_motivo=sin_texto",
+        "/api/v1/novedades/analisis?desde=2026-08-01&hasta=2026-12-31&transportadora=ENVIA",
+    ];
+    let mut antes = Vec::new();
+    for ruta in rutas {
+        antes.push(get(&e, ruta, &a).await);
+    }
+    assert_eq!(antes[0]["enviados"], 4);
+    assert_eq!(antes[0]["total"]["pedidos"], 3);
+    assert_eq!(antes[1]["total"]["pedidos"], 2, "los de agosto");
+    assert_eq!(antes[1]["total"]["con_solucion"]["entregados"], 1);
+    assert_eq!(antes[1]["total"]["gestionados"]["devueltos"], 1);
+
+    assert_eq!(borrar(&e, empresa, false).await.pedidos, 3);
+    for (ruta, antes) in rutas.into_iter().zip(antes) {
+        assert_eq!(get(&e, ruta, &a).await, antes, "{ruta}");
+    }
+    let guardados = contar(
+        &e,
+        "SELECT count(*) FROM reportes.motivos_de_novedad_borrados WHERE empresa_id = $1",
+        empresa,
+    )
+    .await;
+    assert_eq!(guardados, 2, "un motivo y «sin texto»");
+    e.terminar().await;
+}

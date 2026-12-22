@@ -17,7 +17,7 @@ use jiff::tz::TimeZone;
 use nucleo::{ErrorPersistencia, IdEmpresa, Telefono};
 use plataforma::base_datos::{UnidadDeTrabajo, a_error_persistencia};
 
-use crate::infraestructura::{dinero, direcciones, para_gestion, registro, retencion};
+use crate::infraestructura::{dinero, direcciones, novedades, para_gestion, registro, retencion};
 
 /// Un pedido como lo entrega el origen, ya traducido a los conceptos de la plataforma (lo arma `dropi`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,7 +51,24 @@ pub struct PedidoRecibido {
     pub con_recaudo: Option<bool>,
     /// DIN-03 · Lo que dice el origen cuando entrega el pedido completo (no desde una lista): `None` desde una lista.
     pub dinero: Option<DineroRecibido>,
+    /// NOV-01 · Su estado de ahora soluciona la novedad (en Dropi, «NOVEDAD SOLUCIONADA»).
+    pub soluciona_novedad: bool,
+    /// NOV-01 · Cada cambio de estado, del pedido completo (no desde una lista): con él se guardan sus novedades
+    /// exactas. `None` desde una lista.
+    pub historial: Option<Vec<EntradaDeHistorial>>,
     pub lineas: Vec<LineaRecibida>,
+}
+
+/// NOV-01 · Un cambio de estado del historial del pedido en el origen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntradaDeHistorial {
+    /// Tal como lo escribe el origen.
+    pub estado: String,
+    pub en: Timestamp,
+    /// Lo que reportó la transportadora en ese cambio, si lo dice (puede traer el nombre del cliente).
+    pub novedad: Option<String>,
+    /// El estado soluciona la novedad (en Dropi, «NOVEDAD SOLUCIONADA»).
+    pub soluciona_novedad: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,10 +152,20 @@ pub async fn registrar(
     registro::registrar(c, fuente, pedidos, ahora, al_cambiar).await
 }
 
+/// NOV-01 · Los motivos de novedad con que empieza una empresa (lo llama `app` al crearla). Si ya tiene uno con el mismo
+/// nombre, lo deja como está.
+pub async fn sembrar_motivos_de_novedad(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+) -> Result<(), ErrorPersistencia> {
+    novedades::sembrar(c, empresa).await
+}
+
 /// DIN-03 · Hasta `limite` pedidos de la fuente que necesitan que se pida su detalle al origen (su ganancia exacta y el
 /// costo del día del pedido), por su número en el origen: los que avanzaron (ni pendientes ni cancelados) y nunca se
 /// pidieron, y los que terminaron (entregados, devueltos o perdidos) en otro grupo que el que tenían cuando se pidieron.
-/// Primero los terminados y, entre iguales, los más nuevos.
+/// Primero los terminados y, entre iguales, los más nuevos. También (NOV-01) los que pasaron por novedad y se pidieron
+/// antes de que se leyera su historial de novedades.
 pub async fn sin_detalle(
     c: &mut UnidadDeTrabajo,
     empresa: IdEmpresa,
@@ -187,6 +214,30 @@ pub async fn retirar_ausentes(
     presentes: &[i64],
 ) -> Result<Retiro, ErrorPersistencia> {
     registro::retirar_ausentes(c, empresa, fuente, dia, presentes).await
+}
+
+/// Los pedidos guardados (sin retirar) de la fuente, creados entre dos días (incluidos), que el origen no trajo
+/// (`presentes`); con `estado`, solo los que tienen ese estado del origen. En orden de número.
+pub async fn ausentes(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    fuente: i64,
+    (desde, hasta): (Date, Date),
+    estado: Option<&str>,
+    presentes: &[i64],
+) -> Result<Vec<i64>, ErrorPersistencia> {
+    registro::ausentes(c, empresa, fuente, (desde, hasta), estado, presentes).await
+}
+
+/// PED-06 · Retira los pedidos que el origen, preguntado uno por uno, dijo que ya no tiene (sin la regla del
+/// 70 %: no se deduce de una lista). Devuelve cuántos retiró. Si alguno vuelve a llegar, deja de estar retirado.
+pub async fn retirar(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+    fuente: i64,
+    ids_externos: &[i64],
+) -> Result<u32, ErrorPersistencia> {
+    registro::retirar(c, empresa, fuente, ids_externos).await
 }
 
 /// Cuántos pedidos (sin retirar) hay guardados por día de creación, entre dos días (incluidos). Para la
@@ -519,6 +570,8 @@ pub async fn exportar(
             ("pedidos/pedidos.csv", "pedidos.pedido", &[]),
             ("pedidos/lineas.csv", "pedidos.linea", &[]),
             ("pedidos/dinero.csv", "pedidos.dinero", &[]),
+            ("pedidos/novedades.csv", "pedidos.novedad", &[]),
+            ("pedidos/motivos_de_novedad.csv", "pedidos.motivo_novedad", &[]),
             (
                 "pedidos/historial_de_estados.csv",
                 "pedidos.historial_estado",

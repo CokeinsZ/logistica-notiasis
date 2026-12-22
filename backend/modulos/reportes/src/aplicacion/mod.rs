@@ -5,12 +5,14 @@
 //! - `desempeno`: hoy por franja, y por día (REP-05), y los motivos de cancelación (REP-07), con `ver_desempeno`.
 //! - `calculadora`: las cifras reales para llenar la calculadora (CAL-05), con `ver_pedidos`; el dinero, con
 //!   `ver_valores`.
+//! - `novedades`: el análisis de novedades (NOV-02 a NOV-05), con `ver_pedidos`.
 //!
 //! El «hoy» es el de la zona horaria de la empresa (antes era el del aparato de cada persona).
 
 pub(crate) mod calculadora;
 pub(crate) mod desempeno;
 pub(crate) mod errores;
+pub(crate) mod novedades;
 #[cfg(test)]
 mod pruebas;
 pub(crate) mod puertos;

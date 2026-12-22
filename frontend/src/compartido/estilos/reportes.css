@@ -386,3 +386,70 @@ details.cortes-detalle summary {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+
+/* NOV-02 a NOV-05 · El análisis de novedades: los filtros, las barras de cómo terminan y de la solución, y los motivos
+   de cada transportadora debajo de ella. */
+.filtros-de-novedades {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 4px 0 8px;
+  font-size: 13px;
+  color: var(--tenue);
+}
+.filtros-de-novedades label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.filtros-de-novedades select {
+  border: 1px solid var(--linea);
+  background: var(--tarjeta);
+  color: var(--tinta);
+  border-radius: 9px;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 14px;
+  max-width: 100%;
+}
+.barra-apilada {
+  display: inline-flex;
+  width: 120px;
+  height: 10px;
+  border-radius: 5px;
+  overflow: hidden;
+  gap: 1px;
+  vertical-align: middle;
+  background: var(--chip);
+}
+.barra-apilada > span {
+  min-width: 3px;
+}
+.barra-con-texto {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.reportes .tabla tr.subfila th {
+  font-weight: 400;
+  padding-left: 26px;
+  color: var(--tenue);
+}
+.reportes .tabla tr.subfila td {
+  color: var(--tenue);
+}
+.reportes .tabla th .insignia {
+  margin-left: 6px;
+}
+/* Una tarjeta cuyo valor es un nombre largo («INTERRAPIDISIMO», «Dirección errada o incompleta»): más pequeño y se
+   parte donde haga falta, para no ensanchar la pantalla en el celular. */
+.indicador.de-texto strong {
+  font-size: 17px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.indicador.de-texto {
+  min-width: 0;
+}

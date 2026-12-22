@@ -3,7 +3,7 @@
 //!
 //! | Estrategia | Qué trae | Cuándo |
 //! |---|---|---|
-//! | Pedidos | Los que una persona pidió traer (DRO-07) | En la siguiente vuelta |
+//! | Pedidos | Uno por uno: los que una persona pidió traer (DRO-07) y los que el sistema dejó para verificar (los que dejaron la lista de pendientes y los ausentes que la regla del 70 % no deja retirar) | En la siguiente vuelta, de a 20 |
 //! | Pendientes | `PENDIENTE CONFIRMACION` de los últimos 7 días | Cada 2 min de día |
 //! | Nuevos | Creados hoy (y ayer, hasta la 01:00) | Cada 2 min de día, 15 de noche |
 //! | Cambios | Con cambio de estado hoy (y ayer, hasta la 01:00), de cualquier antigüedad | Cada 5 min de día, 30 de noche |

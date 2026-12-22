@@ -10,6 +10,7 @@ use jiff::tz::TimeZone;
 use nucleo::{ErrorPersistencia, IdEmpresa, IdUsuario};
 
 use crate::dominio::Grupo;
+use crate::dominio::novedades::MotivoValido;
 
 /// Los datos del cliente de un pedido (personales: solo con `ver_clientes`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,6 +164,77 @@ impl Cursor {
             id: pedido.id,
         }
     }
+}
+
+/// NOV-01 · Un motivo de novedad de la empresa con sus reglas.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct MotivoDeNovedad {
+    pub(crate) id: i64,
+    pub(crate) nombre: String,
+    /// Las palabras o frases que lo reconocen en el texto de la novedad (sin contar mayúsculas ni tildes).
+    pub(crate) palabras: Vec<String>,
+    /// El primero, por orden, que coincide decide.
+    pub(crate) orden: i16,
+    pub(crate) version: i32,
+    /// Novedades (de pedidos sin retirar) que tienen este motivo.
+    pub(crate) novedades: u32,
+}
+
+/// NOV-01 · Un texto de novedad que ninguna regla reconoce y que se repite.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TextoSinMotivo {
+    pub(crate) texto: String,
+    pub(crate) novedades: u32,
+}
+
+/// NOV-01 · Los motivos de novedad de la empresa. Cada cambio vuelve a clasificar sus novedades ([`Self::reclasificar`]).
+#[async_trait]
+pub(crate) trait RepositorioMotivosDeNovedad<C: Send>: Send + Sync + fmt::Debug {
+    /// Por su orden.
+    async fn motivos(&self, c: &mut C, empresa: IdEmpresa)
+    -> Result<Vec<MotivoDeNovedad>, ErrorPersistencia>;
+
+    async fn motivo(
+        &self,
+        c: &mut C,
+        empresa: IdEmpresa,
+        id: i64,
+    ) -> Result<Option<MotivoDeNovedad>, ErrorPersistencia>;
+
+    /// Al final. Un nombre repetido es `Duplicado` (`motivo_novedad_nombre_uk`).
+    async fn crear(
+        &self,
+        c: &mut C,
+        empresa: IdEmpresa,
+        motivo: &MotivoValido,
+    ) -> Result<i64, ErrorPersistencia>;
+
+    /// `false` si la versión no es la leída (o no existe).
+    async fn actualizar(
+        &self,
+        c: &mut C,
+        empresa: IdEmpresa,
+        id: i64,
+        version: i32,
+        motivo: &MotivoValido,
+    ) -> Result<bool, ErrorPersistencia>;
+
+    /// `false` si no existe.
+    async fn borrar(&self, c: &mut C, empresa: IdEmpresa, id: i64) -> Result<bool, ErrorPersistencia>;
+
+    /// `false` si la lista no tiene exactamente los motivos de la empresa.
+    async fn ordenar(&self, c: &mut C, empresa: IdEmpresa, ids: &[i64]) -> Result<bool, ErrorPersistencia>;
+
+    /// Vuelve a poner el motivo de cada novedad con las reglas de ahora.
+    async fn reclasificar(&self, c: &mut C, empresa: IdEmpresa) -> Result<(), ErrorPersistencia>;
+
+    /// Los textos sin motivo que se repiten, de más a menos.
+    async fn textos_sin_motivo(
+        &self,
+        c: &mut C,
+        empresa: IdEmpresa,
+        limite: u32,
+    ) -> Result<Vec<TextoSinMotivo>, ErrorPersistencia>;
 }
 
 #[async_trait]

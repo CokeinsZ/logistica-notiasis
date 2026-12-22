@@ -11,6 +11,7 @@ use nucleo::{ErrorPersistencia, IdEmpresa, IdUsuario};
 
 use crate::dominio::cancelaciones::{FilaDeCancelados, ValorDeMotivo};
 use crate::dominio::dinero::PedidosDeMoneda;
+use crate::dominio::novedades::ConteosDeNovedades;
 use crate::dominio::rendimiento::{Cruce, TiempoDeEntrega};
 use crate::dominio::rentabilidad::FilaDeRentabilidad;
 use crate::dominio::{Periodo, PorGrupo, Resultado};
@@ -240,6 +241,16 @@ pub(crate) trait RepositorioReportes<C: Send>: Send + Sync + fmt::Debug {
         periodo: Periodo,
         tienda: Option<i64>,
     ) -> Result<Vec<FilaDeRentabilidad>, ErrorPersistencia>;
+
+    /// NOV-02 a NOV-05 · De los pedidos creados en el periodo que la transportadora ya recogió (también los borrados):
+    /// los enviados de cada transportadora, los que pasaron por novedad y lo mismo por motivo. Ordenados.
+    async fn novedades(
+        &self,
+        c: &mut C,
+        empresa: IdEmpresa,
+        periodo: Periodo,
+        tienda: Option<i64>,
+    ) -> Result<ConteosDeNovedades, ErrorPersistencia>;
 }
 
 /// Lo que se necesita de los ajustes de la empresa.

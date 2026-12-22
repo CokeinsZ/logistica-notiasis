@@ -10,6 +10,7 @@ use sqlx::PgPool;
 
 use crate::aplicacion::CasosDeUso;
 use crate::http;
+use crate::infraestructura::novedades::MotivosPg;
 use crate::infraestructura::postgres::PedidosPg;
 
 #[derive(Debug, Clone)]
@@ -23,6 +24,7 @@ impl ModuloPedidos {
             casos: Arc::new(CasosDeUso {
                 transacciones: Arc::new(TransaccionesPg::nuevas(pool)),
                 repositorio: Arc::new(PedidosPg),
+                motivos: Arc::new(MotivosPg),
                 auditoria: Arc::new(AuditoriaPg),
                 eventos: Arc::new(EventosPg),
             }),

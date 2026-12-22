@@ -509,6 +509,8 @@ pub fn pedido_recibido(id_externo: i64) -> PedidoRecibido {
         novedad: None,
         con_recaudo: None,
         dinero: None,
+        soluciona_novedad: false,
+        historial: None,
         lineas: vec![LineaRecibida {
             producto_id_externo: Some(555),
             nombre: "Crema facial".into(),

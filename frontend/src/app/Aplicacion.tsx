@@ -13,10 +13,10 @@ import { PaginaEnvios } from '@modulos/envios';
 import { PaginaEquipo } from '@modulos/equipo';
 import { FichaGestion, PaginaEtiquetas, PaginaMiDia, PaginaMotivos, PaginaPorPasar, PaginaReparto, PaginaSeguimiento } from '@modulos/gestion';
 import { PaginaPlantillas } from '@modulos/notificaciones';
-import { PaginaEstados, PaginaPedidos } from '@modulos/pedidos';
+import { MotivosDeNovedad, PaginaEstados, PaginaPedidos } from '@modulos/pedidos';
 import { PaginaPlataforma } from '@modulos/plataforma';
 import { PaginaProductos } from '@modulos/productos';
-import { PaginaCalculadora, PaginaDesempeno, PaginaTablero } from '@modulos/reportes';
+import { PaginaCalculadora, PaginaDesempeno, PaginaNovedades, PaginaTablero } from '@modulos/reportes';
 
 /** EMP-21 · Empezó una pausa activa (la API responde 403 `pausa_activa`): el selector trae hasta cuándo y la app
  * muestra la pantalla de pausa. */
@@ -67,6 +67,7 @@ const enrutador = createBrowserRouter([
           { path: 'tablero', element: <Permitida seccion="tablero"><PaginaTablero /></Permitida> },
           { path: 'desempeno', element: <Permitida seccion="desempeno"><PaginaDesempeno /></Permitida> },
           { path: 'calculadora', element: <Permitida seccion="calculadora"><PaginaCalculadora /></Permitida> },
+          { path: 'novedades', element: <Permitida seccion="novedades"><PaginaNovedades /></Permitida> },
           { path: 'dropi', element: <Permitida seccion="dropi"><PaginaDropi /></Permitida> },
           { path: 'estados', element: <Permitida seccion="estados"><PaginaEstados /></Permitida> },
           { path: 'envios', element: <Permitida seccion="envios"><PaginaEnvios /></Permitida> },
@@ -77,7 +78,15 @@ const enrutador = createBrowserRouter([
           { path: 'ajustes', element: <Permitida seccion="ajustes"><PaginaAjustes /></Permitida> },
           { path: 'plantillas', element: <Permitida seccion="plantillas"><PaginaPlantillas /></Permitida> },
           { path: 'etiquetas', element: <Permitida seccion="etiquetas"><PaginaEtiquetas /></Permitida> },
-          { path: 'motivos', element: <Permitida seccion="motivos"><PaginaMotivos /></Permitida> },
+          {
+            path: 'motivos',
+            element: (
+              <Permitida seccion="motivos">
+                <PaginaMotivos />
+                <MotivosDeNovedad />
+              </Permitida>
+            ),
+          },
           { path: 'auditoria', element: <Permitida seccion="auditoria"><PaginaAuditoria /></Permitida> },
           { path: 'cuenta', element: <PaginaCuenta /> },
           { path: 'plataforma', element: <Permitida seccion="plataforma"><PaginaPlataforma /></Permitida> },

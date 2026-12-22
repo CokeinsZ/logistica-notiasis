@@ -3148,6 +3148,340 @@
         }
       }
     },
+    "/api/v1/novedades/analisis": {
+      "get": {
+        "tags": [
+          "reportes"
+        ],
+        "summary": "El análisis de novedades (NOV-02 a NOV-05): de los pedidos creados en el periodo que la transportadora ya recogió\n(también los borrados), en la tienda de trabajo, cuántos pasaron por novedad en cada transportadora, por qué\nmotivo, con o sin solución (en Dropi o en el seguimiento), gestionados o no y cómo terminaron. Sin fechas, los de\nhoy; hasta dos años. Pide `ver_pedidos`.",
+        "operationId": "analisis_de_novedades",
+        "parameters": [
+          {
+            "name": "desde",
+            "in": "query",
+            "description": "El primer día (AAAA-MM-DD).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "hasta",
+            "in": "query",
+            "description": "El último día (AAAA-MM-DD).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "transportadora",
+            "in": "query",
+            "description": "Solo esta transportadora (como sale en la respuesta).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "motivo",
+            "in": "query",
+            "description": "Solo este motivo de la empresa, por su nombre.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sin_motivo",
+            "in": "query",
+            "description": "Solo los que ninguna regla reconoce (`otros`) o los que llegaron sin texto (`sin_texto`). No va con `motivo`.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TipoDeMotivo"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Correcto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalisisDeNovedadesRespuesta"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin `ver_pedidos` (sin_permiso)",
+            "content": {
+              "application/problem+json": {}
+            }
+          },
+          "422": {
+            "description": "Una fecha mal escrita, al revés, un periodo de más de dos años o un motivo y «sin motivo» a la vez (datos_invalidos)",
+            "content": {
+              "application/problem+json": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/novedades/motivos": {
+      "get": {
+        "tags": [
+          "pedidos"
+        ],
+        "summary": "Los motivos de novedad, por su orden, con cuántas novedades tiene cada uno (NOV-01).",
+        "operationId": "motivos_de_novedad",
+        "responses": {
+          "200": {
+            "description": "Por su orden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MotivoDeNovedadRespuesta"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No es administrador (sin_permiso)",
+            "content": {
+              "application/problem+json": {}
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "pedidos"
+        ],
+        "summary": "Crear un motivo de novedad, al final (NOV-01). Vuelve a clasificar las novedades; queda en la auditoría.",
+        "operationId": "crear_motivo_de_novedad",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MotivoDeNovedadPeticion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Creado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MotivoDeNovedadRespuesta"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No es administrador (sin_permiso)",
+            "content": {
+              "application/problem+json": {}
+            }
+          },
+          "409": {
+            "description": "Ya hay uno con ese nombre (motivo_repetido)",
+            "content": {
+              "application/problem+json": {}
+            }
+          },
+          "422": {
+            "description": "Datos inválidos o ya hay 40 (datos_invalidos)",
+            "content": {
+              "application/problem+json": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/novedades/motivos-orden": {
+      "put": {
+        "tags": [
+          "pedidos"
+        ],
+        "summary": "Poner los motivos de novedad en otro orden (NOV-01): el primero que reconoce un texto decide. Trae todos.",
+        "operationId": "ordenar_motivos_de_novedad",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrdenDeMotivosPeticion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "En el orden nuevo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MotivoDeNovedadRespuesta"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No es administrador (sin_permiso)",
+            "content": {
+              "application/problem+json": {}
+            }
+          },
+          "409": {
+            "description": "La lista no tiene los motivos de ahora: alguien agregó o borró uno (registro_cambiado)",
+            "content": {
+              "application/problem+json": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/novedades/motivos/{id}": {
+      "put": {
+        "tags": [
+          "pedidos"
+        ],
+        "summary": "Cambiar el nombre y las palabras de un motivo de novedad (NOV-01). Vuelve a clasificar las novedades.",
+        "operationId": "editar_motivo_de_novedad",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EdicionMotivoDeNovedadPeticion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Editado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MotivoDeNovedadRespuesta"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No es administrador (sin_permiso)",
+            "content": {
+              "application/problem+json": {}
+            }
+          },
+          "404": {
+            "description": "No existe (motivo_no_encontrado)",
+            "content": {
+              "application/problem+json": {}
+            }
+          },
+          "409": {
+            "description": "Otra persona lo cambió (registro_cambiado) o nombre repetido (motivo_repetido)",
+            "content": {
+              "application/problem+json": {}
+            }
+          },
+          "422": {
+            "description": "Datos inválidos (datos_invalidos)",
+            "content": {
+              "application/problem+json": {}
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "pedidos"
+        ],
+        "summary": "Borrar un motivo de novedad (NOV-01): sus novedades pasan al siguiente que las reconozca o quedan sin motivo.",
+        "operationId": "borrar_motivo_de_novedad",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Borrado"
+          },
+          "403": {
+            "description": "No es administrador (sin_permiso)",
+            "content": {
+              "application/problem+json": {}
+            }
+          },
+          "404": {
+            "description": "No existe (motivo_no_encontrado)",
+            "content": {
+              "application/problem+json": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/novedades/textos-sin-motivo": {
+      "get": {
+        "tags": [
+          "pedidos"
+        ],
+        "summary": "Los textos de novedad que ninguna regla reconoce y se repiten (dos o más veces), de más a menos, hasta 30\n(NOV-01). Solo un administrador: el mensajero puede escribir el nombre del cliente.",
+        "operationId": "textos_sin_motivo",
+        "responses": {
+          "200": {
+            "description": "De más a menos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TextoSinMotivoRespuesta"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No es administrador (sin_permiso)",
+            "content": {
+              "application/problem+json": {}
+            }
+          }
+        }
+      }
+    },
     "/api/v1/pausas": {
       "get": {
         "tags": [
@@ -6213,6 +6547,82 @@
           }
         }
       },
+      "AnalisisDeNovedadesRespuesta": {
+        "type": "object",
+        "required": [
+          "hoy",
+          "desde",
+          "hasta",
+          "enviados",
+          "total",
+          "transportadoras",
+          "motivos",
+          "transportadoras_disponibles",
+          "motivos_disponibles"
+        ],
+        "properties": {
+          "desde": {
+            "type": "string"
+          },
+          "enviados": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Los pedidos que recogieron las transportadoras (las del filtro).",
+            "minimum": 0
+          },
+          "hasta": {
+            "type": "string"
+          },
+          "hoy": {
+            "type": "string",
+            "description": "El día de la empresa."
+          },
+          "motivo_mas_repetido": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "El motivo de la empresa más repetido, en pedidos (`null` si no hay: «otros» y «sin texto» no cuentan)."
+          },
+          "motivos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NovedadesDeMotivoRespuesta"
+            },
+            "description": "De todas las transportadoras: los de la empresa de más a menos pedidos y al final «otros» y «sin texto»."
+          },
+          "motivos_disponibles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MotivoAnalizadoRespuesta"
+            }
+          },
+          "total": {
+            "$ref": "#/components/schemas/ConteoDeNovedadesRespuesta"
+          },
+          "transportadora_con_mas": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "La de más pedidos que pasaron por novedad (`null` si ninguno pasó)."
+          },
+          "transportadoras": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NovedadesDeTransportadoraRespuesta"
+            },
+            "description": "De más a menos enviados, también las que no tuvieron novedades."
+          },
+          "transportadoras_disponibles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Para los filtros: todas las del periodo, sin filtrar."
+          }
+        }
+      },
       "AnticipoPeticion": {
         "type": "object",
         "required": [
@@ -7373,6 +7783,51 @@
         "format": "binary",
         "description": "El contenido del archivo, crudo (solo describe el cuerpo en OpenAPI)."
       },
+      "ConteoDeNovedadesRespuesta": {
+        "type": "object",
+        "description": "Los pedidos que pasaron por novedad (de una transportadora, un motivo o todos).",
+        "required": [
+          "pedidos",
+          "novedades",
+          "desenlace",
+          "con_solucion",
+          "sin_solucion",
+          "gestionados",
+          "sin_gestion"
+        ],
+        "properties": {
+          "con_solucion": {
+            "$ref": "#/components/schemas/DesenlaceRespuesta",
+            "description": "Los que tuvieron solución en su última novedad (en Dropi o en el seguimiento, contados una vez)."
+          },
+          "desenlace": {
+            "$ref": "#/components/schemas/DesenlaceRespuesta",
+            "description": "Cómo terminaron."
+          },
+          "gestionados": {
+            "$ref": "#/components/schemas/DesenlaceRespuesta",
+            "description": "A los que el equipo les registró alguna gestión de novedad en el seguimiento."
+          },
+          "novedades": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Cuántas veces entraron en novedad.",
+            "minimum": 0
+          },
+          "pedidos": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Los pedidos que pasaron por novedad (la suma de `desenlace`).",
+            "minimum": 0
+          },
+          "sin_gestion": {
+            "$ref": "#/components/schemas/DesenlaceRespuesta"
+          },
+          "sin_solucion": {
+            "$ref": "#/components/schemas/DesenlaceRespuesta"
+          }
+        }
+      },
       "ConteoPorGrupo": {
         "type": "object",
         "description": "Cuántos pedidos hay en cada grupo.",
@@ -8166,6 +8621,41 @@
           }
         }
       },
+      "DesenlaceRespuesta": {
+        "type": "object",
+        "description": "Cómo van unos pedidos que pasaron por novedad, por su grupo de hoy.",
+        "required": [
+          "entregados",
+          "devueltos",
+          "en_curso",
+          "perdidos"
+        ],
+        "properties": {
+          "devueltos": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "en_curso": {
+            "type": "integer",
+            "format": "int32",
+            "description": "En camino, en oficina o de nuevo en novedad.",
+            "minimum": 0
+          },
+          "entregados": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Recuperados.",
+            "minimum": 0
+          },
+          "perdidos": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Indemnizados o perdidos.",
+            "minimum": 0
+          }
+        }
+      },
       "DiaDeDesempenoRespuesta": {
         "type": "object",
         "required": [
@@ -8460,6 +8950,30 @@
           }
         ],
         "description": "Una etiqueta editada, con la `version` que se leyó."
+      },
+      "EdicionMotivoDeNovedadPeticion": {
+        "type": "object",
+        "description": "Lo que se cambia de un motivo, con la `version` que se leyó.",
+        "required": [
+          "version",
+          "nombre",
+          "palabras"
+        ],
+        "properties": {
+          "nombre": {
+            "type": "string"
+          },
+          "palabras": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
       },
       "EdicionMotivoPeticion": {
         "allOf": [
@@ -10544,6 +11058,26 @@
           }
         }
       },
+      "MotivoAnalizadoRespuesta": {
+        "type": "object",
+        "description": "Un motivo: uno de la empresa (con su nombre), «otros» o «sin texto».",
+        "required": [
+          "tipo"
+        ],
+        "properties": {
+          "nombre": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "El nombre, si es de la empresa.",
+            "example": "No contesta"
+          },
+          "tipo": {
+            "$ref": "#/components/schemas/TipoDeMotivo"
+          }
+        }
+      },
       "MotivoContadoRespuesta": {
         "type": "object",
         "description": "Cuántos pedidos cancelados con un motivo.",
@@ -10573,6 +11107,75 @@
               "$ref": "#/components/schemas/ValorPorMonedaRespuesta"
             },
             "description": "DIN-06 · El valor de esos cancelados por moneda, sin los retirados. `null` sin `ver_valores` y en los motivos\nde cada producto."
+          }
+        }
+      },
+      "MotivoDeNovedadPeticion": {
+        "type": "object",
+        "description": "Un motivo nuevo.",
+        "required": [
+          "nombre",
+          "palabras"
+        ],
+        "properties": {
+          "nombre": {
+            "type": "string",
+            "description": "De 2 a 60 letras; no se repite en la empresa."
+          },
+          "palabras": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "De 1 a 40 palabras o frases de 2 a 60 letras (las vacías se ignoran; las repetidas quedan una vez)."
+          }
+        }
+      },
+      "MotivoDeNovedadRespuesta": {
+        "type": "object",
+        "description": "Un motivo de novedad con sus reglas.",
+        "required": [
+          "id",
+          "nombre",
+          "palabras",
+          "orden",
+          "novedades",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "nombre": {
+            "type": "string",
+            "example": "No contesta"
+          },
+          "novedades": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Novedades (de pedidos sin retirar) con este motivo.",
+            "minimum": 0
+          },
+          "orden": {
+            "type": "integer",
+            "format": "int32",
+            "description": "El primero, por orden, que reconoce un texto decide."
+          },
+          "palabras": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Las palabras o frases que lo reconocen en el texto de la novedad, sin contar mayúsculas ni tildes.",
+            "example": [
+              "no contesta",
+              "apagado"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -10809,6 +11412,54 @@
           },
           "ultima": {
             "$ref": "#/components/schemas/NotaRespuesta"
+          }
+        }
+      },
+      "NovedadesDeMotivoRespuesta": {
+        "type": "object",
+        "description": "Un motivo con sus pedidos.",
+        "required": [
+          "motivo",
+          "conteo"
+        ],
+        "properties": {
+          "conteo": {
+            "$ref": "#/components/schemas/ConteoDeNovedadesRespuesta"
+          },
+          "motivo": {
+            "$ref": "#/components/schemas/MotivoAnalizadoRespuesta"
+          }
+        }
+      },
+      "NovedadesDeTransportadoraRespuesta": {
+        "type": "object",
+        "description": "Una transportadora con sus enviados, los que pasaron por novedad y sus motivos.",
+        "required": [
+          "nombre",
+          "enviados",
+          "conteo",
+          "motivos"
+        ],
+        "properties": {
+          "conteo": {
+            "$ref": "#/components/schemas/ConteoDeNovedadesRespuesta"
+          },
+          "enviados": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Los pedidos que recogió.",
+            "minimum": 0
+          },
+          "motivos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NovedadesDeMotivoRespuesta"
+            },
+            "description": "Un pedido cuenta en cada motivo que tuvo: no suman `conteo`."
+          },
+          "nombre": {
+            "type": "string",
+            "example": "ENVIA"
           }
         }
       },
@@ -11049,6 +11700,22 @@
           },
           "worker": {
             "$ref": "#/components/schemas/WorkerRespuesta"
+          }
+        }
+      },
+      "OrdenDeMotivosPeticion": {
+        "type": "object",
+        "description": "Todos los motivos de la empresa, en el orden nuevo.",
+        "required": [
+          "ids"
+        ],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
           }
         }
       },
@@ -12943,8 +13610,7 @@
       "RecomendacionPeticion": {
         "type": "object",
         "required": [
-          "ciudad",
-          "transportadora_id"
+          "ciudad"
         ],
         "properties": {
           "alterna_id": {
@@ -12952,7 +13618,8 @@
               "integer",
               "null"
             ],
-            "format": "int32"
+            "format": "int32",
+            "description": "La alterna de la de la ciudad: solo si hay una."
           },
           "ciudad": {
             "type": "string",
@@ -12972,9 +13639,12 @@
             "description": "Los productos que van con otra transportadora en esta ciudad (hasta 300). Si no viene, todos van con la de\nla ciudad. Los errores de una llegan en `por_producto.{lugar}.{campo}`, contando desde 0."
           },
           "transportadora_id": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int32",
-            "description": "La de todos los productos, menos los de `por_producto`."
+            "description": "La de todos los productos, menos los de `por_producto`. `null` o sin enviar: ninguna («Ninguna» en el\nformulario); entonces `por_producto` lleva al menos una y no hay `alterna_id`."
           }
         }
       },
@@ -12984,7 +13654,6 @@
         "required": [
           "id",
           "ciudad",
-          "transportadora",
           "por_producto",
           "version"
         ],
@@ -12992,7 +13661,8 @@
           "alterna": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/TransportadoraElegida"
+                "$ref": "#/components/schemas/TransportadoraElegida",
+                "description": "La alterna de la de la ciudad (sin ella, no hay)."
               },
               {
                 "type": "null"
@@ -13033,8 +13703,15 @@
             "description": "Los productos que van con otra en esta ciudad, juntos los que van igual. Un producto está una sola vez."
           },
           "transportadora": {
-            "$ref": "#/components/schemas/TransportadoraElegida",
-            "description": "La de todos los productos, menos los de `por_producto`."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TransportadoraElegida",
+                "description": "La de todos los productos, menos los de `por_producto`. `null`: ninguna (la ciudad solo tiene la de los\nproductos de `por_producto`; los demás no tienen transportadora recomendada allí)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "version": {
             "type": "integer",
@@ -13954,6 +14631,25 @@
           }
         }
       },
+      "TextoSinMotivoRespuesta": {
+        "type": "object",
+        "description": "Un texto de novedad que ninguna regla reconoce y se repite.",
+        "required": [
+          "texto",
+          "novedades"
+        ],
+        "properties": {
+          "novedades": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "texto": {
+            "type": "string",
+            "example": "Se visita, no se logra entrega"
+          }
+        }
+      },
       "TiendaRespuesta": {
         "type": "object",
         "description": "Una tienda de la empresa (una cuenta de Dropi).",
@@ -13979,6 +14675,15 @@
             "example": "CO"
           }
         }
+      },
+      "TipoDeMotivo": {
+        "type": "string",
+        "description": "Qué clase de motivo es.",
+        "enum": [
+          "regla",
+          "otros",
+          "sin_texto"
+        ]
       },
       "TipoDeSincronizacionPeticion": {
         "type": "string",
@@ -14638,7 +15343,7 @@
     },
     {
       "name": "reportes",
-      "description": "El tablero de pedidos (por grupo, día, transportadora, ciudad y estado, con los duplicados, y cómo le fue a cada transportadora en cada ciudad), el desempeño del equipo con los motivos de cancelación y las cifras reales para la calculadora"
+      "description": "El tablero de pedidos (por grupo, día, transportadora, ciudad y estado, con los duplicados, y cómo le fue a cada transportadora en cada ciudad), el desempeño del equipo con los motivos de cancelación, las cifras reales para la calculadora y el análisis de novedades"
     },
     {
       "name": "cortes",

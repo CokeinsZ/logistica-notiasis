@@ -7,9 +7,11 @@
 //! - `direcciones`: las direcciones con la frase de reclamo en oficina, para `envios` (ENV-09).
 //! - `dinero`: el costo de las líneas y lo que llega con el pedido completo, y qué pedidos necesitan que se pida su
 //!   detalle al origen (DIN-01 a DIN-03, para `dropi`).
+//! - `novedades`: las novedades que registra la sincronización y los motivos de novedad de la empresa (NOV-01).
 
 pub(crate) mod dinero;
 pub(crate) mod direcciones;
+pub(crate) mod novedades;
 pub(crate) mod para_gestion;
 pub(crate) mod postgres;
 pub(crate) mod registro;

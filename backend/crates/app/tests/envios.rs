@@ -1121,6 +1121,67 @@ async fn la_ficha_del_pedido_trae_la_transportadora_recomendada() {
         false,
         "TCC es la alterna"
     );
+
+    // «Ninguna» para Medellín, solo la de la crema: sin ella no se guarda, y no tiene alterna.
+    let ruta = format!("/api/v1/envios/recomendaciones/{}", medellin["id"]);
+    let sin_la_de_la_ciudad = |version: &Value, cambio: Value| {
+        let mut cuerpo = json!({
+            "ciudad": "Medellín", "transportadora_id": null, "version": version,
+            "por_producto": [{ "productos": [crema], "transportadora_id": coordinadora }]
+        });
+        cuerpo
+            .as_object_mut()
+            .unwrap()
+            .extend(cambio.as_object().unwrap().clone());
+        cuerpo
+    };
+    let version = r.cuerpo["version"].clone();
+    for (cambio, campo) in [
+        (json!({ "por_producto": [] }), "transportadora_id"),
+        (json!({ "alterna_id": tcc }), "alterna_id"),
+    ] {
+        let r = e
+            .pedir(
+                Method::PUT,
+                &ruta,
+                Some(sin_la_de_la_ciudad(&version, cambio)),
+                Some(&ana),
+            )
+            .await;
+        assert_eq!(r.codigo(), "datos_invalidos", "{:?}", r.cuerpo);
+        assert_eq!(r.cuerpo["errores"][0]["campo"], campo);
+    }
+    let r = e
+        .pedir(
+            Method::PUT,
+            &ruta,
+            Some(sin_la_de_la_ciudad(&version, json!({}))),
+            Some(&ana),
+        )
+        .await;
+    assert_eq!(r.estado, StatusCode::OK, "{:?}", r.cuerpo);
+    assert_eq!(
+        (&r.cuerpo["transportadora"], &r.cuerpo["alterna"]),
+        (&Value::Null, &Value::Null)
+    );
+    let f = ficha(9101).await;
+    assert_eq!(
+        recomendada(&f),
+        [("Crema facial".to_owned(), "Coordinadora".to_owned())]
+    );
+    assert_eq!(f["recomendada"]["otra_en_dropi"], false);
+    // El reloj queda sin recomendada: sale solo la de la crema, sin comparar con Dropi.
+    let f = ficha(9102).await;
+    assert_eq!(
+        recomendada(&f),
+        [("Crema facial".to_owned(), "Coordinadora".to_owned())]
+    );
+    assert_eq!(f["recomendada"]["otra_en_dropi"], false);
+    assert_eq!(
+        ficha(9103).await["recomendada"]["otra_en_dropi"],
+        true,
+        "en Dropi va con TCC"
+    );
     e.terminar().await;
 }
 

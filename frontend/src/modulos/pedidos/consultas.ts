@@ -10,6 +10,8 @@ export type EstadoDropi = components['schemas']['EstadoDropiRespuesta'];
 export type GrupoEstado = components['schemas']['GrupoEstado'];
 export type ProductoSinCatalogo = components['schemas']['ProductoSinCatalogoRespuesta'];
 export type HistorialCliente = components['schemas']['HistorialDelClienteRespuesta'];
+export type MotivoDeNovedad = components['schemas']['MotivoDeNovedadRespuesta'];
+export type TextoSinMotivo = components['schemas']['TextoSinMotivoRespuesta'];
 
 /** Lo mínimo para buscar (como el backend: menos de 3 letras no busca). */
 export const LARGO_MINIMO = 3;
@@ -94,6 +96,41 @@ export function useProductosSinCatalogo(activo: boolean) {
 
 export const asignarGrupo = async ({ id, version, grupo }: { id: number; version: number; grupo: GrupoEstado | null }) =>
   datos(await api.PUT('/api/v1/estados-dropi/{id}', { params: { path: { id } }, body: { version, grupo_asignado: grupo } }));
+
+/** NOV-01 · Los motivos de novedad de la empresa, por su orden (solo administradores). Con la clave de `pedidos`: se
+ * recargan con los cambios en vivo (cada cambio de un motivo vuelve a clasificar las novedades). */
+export function useMotivosDeNovedad() {
+  return useQuery({
+    queryKey: ['pedidos', ambito(), 'motivos-de-novedad'],
+    queryFn: async () => datos(await api.GET('/api/v1/novedades/motivos')),
+  });
+}
+
+/** NOV-01 · Los textos de novedad que ninguna regla reconoce y se repiten. */
+export function useTextosSinMotivo() {
+  return useQuery({
+    queryKey: ['pedidos', ambito(), 'textos-sin-motivo'],
+    queryFn: async () => datos(await api.GET('/api/v1/novedades/textos-sin-motivo')),
+  });
+}
+
+export const crearMotivoDeNovedad = async (nombre: string, palabras: string[]) =>
+  datos(await api.POST('/api/v1/novedades/motivos', { body: { nombre, palabras } }));
+
+export const editarMotivoDeNovedad = async (m: { id: number; version: number; nombre: string; palabras: string[] }) =>
+  datos(
+    await api.PUT('/api/v1/novedades/motivos/{id}', {
+      params: { path: { id: m.id } },
+      body: { version: m.version, nombre: m.nombre, palabras: m.palabras },
+    }),
+  );
+
+export const borrarMotivoDeNovedad = async (id: number) => {
+  datos(await api.DELETE('/api/v1/novedades/motivos/{id}', { params: { path: { id } } }));
+};
+
+export const ordenarMotivosDeNovedad = async (ids: number[]) =>
+  datos(await api.PUT('/api/v1/novedades/motivos-orden', { body: { ids } }));
 
 /** DRO-07 · Pide traer de Dropi un pedido (lo hace el worker en segundos; llega por el tema `pedidos`). */
 export const actualizarDeDropi = async (id: number) => {
