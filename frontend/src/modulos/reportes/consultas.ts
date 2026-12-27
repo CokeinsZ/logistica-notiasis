@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import { ambito, api, datos } from '@compartido/api/cliente';
+import { guardarDescarga } from '@compartido/api/descarga';
 import type { components } from '@compartido/api/esquema';
 
 import type { Rango } from './rangos';
@@ -31,6 +32,29 @@ export type MotivoAnalizado = components['schemas']['MotivoAnalizadoRespuesta'];
 export type NovedadesDeTransportadora = components['schemas']['NovedadesDeTransportadoraRespuesta'];
 export type NovedadesDeMotivo = components['schemas']['NovedadesDeMotivoRespuesta'];
 
+export type ConsultaDeLogistica = components['schemas']['ConsultaDeLogisticaPeticion'];
+export type DimensionDeLogistica = components['schemas']['DimensionDeLogistica'];
+export type ColumnaDeLogistica = components['schemas']['ColumnaDeLogistica'];
+export type CifraDeLogistica = components['schemas']['CifraDeLogistica'];
+export type NivelDeLogistica = components['schemas']['NivelDeLogisticaRespuesta'];
+export type FilaDeLogistica = components['schemas']['FilaDeLogisticaRespuesta'];
+export type MedidasDeLogistica = components['schemas']['MedidasDeLogisticaRespuesta'];
+export type OpcionesDeLogistica = components['schemas']['OpcionesDeLogisticaRespuesta'];
+export type ValorDeLogistica = components['schemas']['ValorDeLogisticaRespuesta'];
+export type DetalleDeProducto = components['schemas']['DetalleDeProductoRespuesta'];
+
+export type Reporte = components['schemas']['ReporteRespuesta'];
+export type DineroDelReporte = components['schemas']['DineroDelReporteRespuesta'];
+export type CostosDelMes = components['schemas']['CostosDelMesRespuesta'];
+export type CostosDeTienda = components['schemas']['CostosDeTiendaRespuesta'];
+export type CostosEscritos = components['schemas']['CostosDelMesPeticion'];
+
+/** CAJ-02 · Los porcentajes que se esperan (de 0 a 100). Sin uno, el real de cada moneda. */
+export interface Esperado {
+  confirmacion?: number;
+  devolucion?: number;
+}
+
 /** Lo que se elige en los filtros del análisis de novedades: una transportadora y un motivo (o «sin motivo»). */
 export interface FiltroDeNovedades {
   transportadora?: string;
@@ -39,7 +63,7 @@ export interface FiltroDeNovedades {
 }
 
 // Las claves empiezan por el tema de los cambios en vivo que las recarga (`cascaron/eventos.ts`): el tablero
-// con `pedidos`; el desempeño con `pedidos` y `gestion`; los cortes con `cortes`.
+// con `pedidos` y con `costos`; el desempeño con `pedidos` y `gestion`; los cortes con `cortes`.
 
 /** REP-01 · «Ahora mismo»: cuántos pedidos hay en cada grupo de los creados en el rango (sin rango, todos). */
 export function useTableroAhora(rango: Rango, activo: boolean) {
@@ -103,6 +127,71 @@ export function useAnalisisDeNovedades(rango: Rango, filtro: FiltroDeNovedades, 
     placeholderData: keepPreviousData,
   });
 }
+
+/** LOG-01 a LOG-05, LOG-07 y LOG-10 · Un nivel de la logística: el que sigue a la `ruta` en la `vista`. Con la clave
+ * del tablero: se recarga con los mismos cambios en vivo. */
+export function useNivelDeLogistica(consulta: ConsultaDeLogistica, vista: DimensionDeLogistica, ruta: string[], activo: boolean) {
+  return useQuery({
+    queryKey: ['tablero', ambito(), 'logistica', vista, ruta, consulta],
+    queryFn: async () => datos(await api.POST('/api/v1/logistica', { body: { ...consulta, vista, ruta } })),
+    enabled: activo,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** LOG-06 · Lo que se puede elegir en los filtros de la logística del periodo, en la moneda de trabajo. */
+export function useOpcionesDeLogistica(rango: Rango, moneda: string | undefined, activo: boolean) {
+  return useQuery({
+    queryKey: ['tablero', ambito(), 'logistica-opciones', rango.desde ?? '', rango.hasta ?? '', moneda ?? ''],
+    queryFn: async () => datos(await api.GET('/api/v1/logistica/opciones', { params: { query: { ...rango, moneda } } })),
+    enabled: activo,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** LOG-08 · El detalle de un producto en la logística. */
+export function useProductoDeLogistica(rango: Rango, moneda: string | undefined, producto: string | null) {
+  return useQuery({
+    queryKey: ['tablero', ambito(), 'logistica-producto', rango.desde ?? '', rango.hasta ?? '', moneda ?? '', producto ?? ''],
+    queryFn: async () =>
+      datos(await api.GET('/api/v1/logistica/producto', { params: { query: { ...rango, moneda, producto: producto ?? undefined } } })),
+    enabled: producto !== null,
+  });
+}
+
+/** LOG-09 · Descarga en Excel la vista de logística con las columnas que se ven. */
+export async function descargarLogistica(consulta: ConsultaDeLogistica, vista: DimensionDeLogistica, columnas: ColumnaDeLogistica[]) {
+  const resultado = await api.POST('/api/v1/logistica/exportacion.xlsx', { body: { ...consulta, vista, columnas }, parseAs: 'blob' });
+  guardarDescarga(datos(resultado) as Blob, resultado.response, 'logistica.xlsx');
+}
+
+/** CAJ-02, CAJ-03 y CAJ-05 · El reporte de los pedidos creados en el rango. Con la clave del tablero: se recarga con los
+ * mismos cambios en vivo, y con los costos del mes. */
+export function useReporte(rango: Rango, esperado: Esperado, activo: boolean) {
+  return useQuery({
+    queryKey: ['tablero', ambito(), 'reporte', rango.desde ?? '', rango.hasta ?? '', esperado.confirmacion ?? '', esperado.devolucion ?? ''],
+    queryFn: async () => datos(await api.GET('/api/v1/reporte', { params: { query: { ...rango, ...esperado } } })),
+    enabled: activo,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** CAJ-06 · Descarga en Excel el reporte que se ve. */
+export async function descargarReporte(rango: Rango, esperado: Esperado) {
+  const resultado = await api.GET('/api/v1/reporte/exportacion.xlsx', { params: { query: { ...rango, ...esperado } }, parseAs: 'blob' });
+  guardarDescarga(datos(resultado) as Blob, resultado.response, 'reporte.xlsx');
+}
+
+/** CAJ-01 · Los costos de un mes (AAAA-MM) de cada tienda de trabajo (administradores). */
+export function useCostosDelMes(mes: string) {
+  return useQuery({
+    queryKey: ['costos', ambito(), mes],
+    queryFn: async () => datos(await api.GET('/api/v1/costos-del-mes', { params: { query: { mes } } })),
+  });
+}
+
+/** CAJ-01 · Escribir los de una tienda con la versión que se leyó (409 si otra persona los cambió). */
+export const guardarCostosDelMes = async (costos: CostosEscritos) => datos(await api.PUT('/api/v1/costos-del-mes', { body: costos }));
 
 /** REP-05 · Lo de hoy, del equipo y de cada persona. */
 export function useDesempenoHoy() {

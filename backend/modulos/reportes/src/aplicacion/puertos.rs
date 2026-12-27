@@ -10,7 +10,9 @@ use jiff::tz::TimeZone;
 use nucleo::{ErrorPersistencia, IdEmpresa, IdUsuario};
 
 use crate::dominio::cancelaciones::{FilaDeCancelados, ValorDeMotivo};
+use crate::dominio::costos::{CostoGuardado, Costos, Mes};
 use crate::dominio::dinero::PedidosDeMoneda;
+use crate::dominio::logistica::Hoja;
 use crate::dominio::novedades::ConteosDeNovedades;
 use crate::dominio::rendimiento::{Cruce, TiempoDeEntrega};
 use crate::dominio::rentabilidad::FilaDeRentabilidad;
@@ -251,6 +253,60 @@ pub(crate) trait RepositorioReportes<C: Send>: Send + Sync + fmt::Debug {
         periodo: Periodo,
         tienda: Option<i64>,
     ) -> Result<ConteosDeNovedades, ErrorPersistencia>;
+
+    /// LOG-01 a LOG-08 · Las hojas de la logística de los pedidos confirmados creados en el periodo (también los
+    /// borrados), en todas las monedas, ordenadas. El tiempo en curso se mide hasta `ahora`.
+    async fn logistica(
+        &self,
+        c: &mut C,
+        empresa: IdEmpresa,
+        periodo: Periodo,
+        tienda: Option<i64>,
+        ahora: Timestamp,
+    ) -> Result<Vec<Hoja>, ErrorPersistencia>;
+
+    /// LOG-08 · El proveedor del producto del catálogo con ese ID en el origen, si tiene.
+    async fn proveedor(
+        &self,
+        c: &mut C,
+        empresa: IdEmpresa,
+        producto_id_externo: i64,
+        hoy: Date,
+    ) -> Result<Option<String>, ErrorPersistencia>;
+}
+
+/// Los costos que se escriben de una tienda en un mes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CostoNuevo {
+    pub(crate) tienda: i64,
+    pub(crate) mes: Mes,
+    /// La de la tienda.
+    pub(crate) moneda: String,
+    pub(crate) costos: Costos,
+    /// La que se leyó. `None`: no había costos de ese mes.
+    pub(crate) version: Option<i32>,
+}
+
+/// CAJ-01 · Los costos del mes de cada tienda.
+#[async_trait]
+pub(crate) trait RepositorioCostos<C: Send>: Send + Sync + fmt::Debug {
+    /// Los que hay entre dos meses (incluidos), de una tienda o de todas. Ordenados por mes y tienda.
+    async fn entre(
+        &self,
+        c: &mut C,
+        empresa: IdEmpresa,
+        desde: Mes,
+        hasta: Mes,
+        tienda: Option<i64>,
+    ) -> Result<Vec<CostoGuardado>, ErrorPersistencia>;
+
+    /// Guarda los de una tienda en un mes. `None` si ya no están en la versión que se leyó.
+    async fn guardar(
+        &self,
+        c: &mut C,
+        empresa: IdEmpresa,
+        costo: CostoNuevo,
+    ) -> Result<Option<CostoGuardado>, ErrorPersistencia>;
 }
 
 /// Lo que se necesita de los ajustes de la empresa.

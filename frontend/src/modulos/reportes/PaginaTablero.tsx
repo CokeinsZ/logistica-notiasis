@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 
 import { mensajeDeError } from '@compartido/api/cliente';
 import { dinero } from '@compartido/formato/dinero';
@@ -14,6 +14,7 @@ import { useTableroAhora, useTableroPeriodo, type ConteoPorGrupo, type TableroPe
 import { ComportamientoDiario, DineroAhoraMismo, DineroDelPeriodoTarjetas, RentabilidadPorProducto, valorDelGrupo } from './DineroDelTablero';
 import { numero, porcentaje } from './formato';
 import { GraficoApilado, type Serie } from './GraficoApilado';
+import { Indicador } from './Indicador';
 import { ATAJOS_AHORA, ATAJOS_PERIODO, enOrden, resolver, textoDeRango, type Eleccion, type Rango } from './rangos';
 import { RendimientoPorCiudad } from './RendimientoPorCiudad';
 import { SelectorDeRango } from './SelectorDeRango';
@@ -67,51 +68,6 @@ function valoresDelDia(g: ConteoPorGrupo): Record<string, number> {
 interface Abierta {
   titulo: string;
   filtro: FiltroDeLista;
-}
-
-/** Una tarjeta del tablero: un número con su parte del total. Con `alAbrir`, abre la lista de esos pedidos. */
-function Indicador({
-  titulo,
-  valor,
-  detalle,
-  parte,
-  clase,
-  color,
-  monto,
-  alAbrir,
-}: {
-  titulo: string;
-  valor: ReactNode;
-  detalle: string;
-  parte?: string;
-  clase?: string;
-  color?: string;
-  /** DIN-04 · El valor de esos pedidos, con `ver_valores`. */
-  monto?: ReactNode;
-  alAbrir?: () => void;
-}) {
-  const contenido = (
-    <>
-      <span className="indicador-titulo">
-        {color && <i style={{ background: color }} aria-hidden="true" />}
-        {titulo}
-      </span>
-      {/* El espacio antes de la parte separa los dos números al leerlos («120 78%», no «12078%»). */}
-      <strong className={clase}>
-        {valor}
-        {parte && <> <em>{parte}</em></>}
-      </strong>
-      <small>{detalle}</small>
-      {monto && <small className="monto-de-tarjeta">{monto}</small>}
-    </>
-  );
-  return alAbrir ? (
-    <button type="button" className="indicador abre" onClick={alAbrir}>
-      {contenido}
-    </button>
-  ) : (
-    <div className="indicador">{contenido}</div>
-  );
 }
 
 const COLUMNAS_DE_GRUPOS: { titulo: string; valor: (g: ConteoPorGrupo) => number }[] = [
@@ -270,7 +226,7 @@ export function PaginaTablero() {
             titulo="Pendientes de confirmar"
             valor={numero(a.pendiente_confirmacion)}
             detalle="esperando confirmación"
-            clase={a.pendiente_confirmacion ? 'texto-mal' : 'texto-bien'}
+            tono={a.pendiente_confirmacion ? 'mal' : 'bien'}
             color={COLOR.pendiente_confirmacion}
             alAbrir={() => abrir('Pendientes de confirmar', ['pendiente_confirmacion'], rangoAhora)}
           />
@@ -299,7 +255,7 @@ export function PaginaTablero() {
             titulo="Con novedad"
             valor={numero(a.novedad)}
             detalle="requieren gestión"
-            clase={a.novedad ? 'texto-mal' : undefined}
+            tono={a.novedad ? 'mal' : undefined}
             color={COLOR.novedad}
             alAbrir={() => abrir('Con novedad', ['novedad'], rangoAhora)}
           />
@@ -347,7 +303,7 @@ export function PaginaTablero() {
               valor={numero(t.confirmados)}
               parte={parte(t.confirmados)}
               detalle="del total de pedidos"
-              clase="texto-bien"
+              tono="bien"
               monto={valorDelGrupo(p.dinero, 'confirmados')}
               alAbrir={enPeriodo('Confirmados', CONFIRMADOS)}
             />
@@ -356,7 +312,7 @@ export function PaginaTablero() {
               valor={numero(t.pendiente_confirmacion)}
               parte={parte(t.pendiente_confirmacion)}
               detalle="del total de pedidos"
-              clase={t.pendiente_confirmacion ? 'texto-mal' : undefined}
+              tono={t.pendiente_confirmacion ? 'mal' : undefined}
               color={COLOR.pendiente_confirmacion}
               monto={valorDelGrupo(p.dinero, 'pendiente_confirmacion')}
               alAbrir={enPeriodo('Pendientes de confirmar', ['pendiente_confirmacion'])}
@@ -402,7 +358,7 @@ export function PaginaTablero() {
               valor={numero(t.novedad)}
               parte={parte(t.novedad)}
               detalle="requieren gestión"
-              clase={t.novedad ? 'texto-mal' : undefined}
+              tono={t.novedad ? 'mal' : undefined}
               color={COLOR.novedad}
               monto={valorDelGrupo(p.dinero, 'novedad')}
               alAbrir={enPeriodo('Con novedad', ['novedad'])}
@@ -412,7 +368,7 @@ export function PaginaTablero() {
               valor={numero(t.entregado)}
               parte={parte(t.entregado)}
               detalle="del total de pedidos"
-              clase="texto-bien"
+              tono="bien"
               color={COLOR.entregado}
               monto={valorDelGrupo(p.dinero, 'entregado')}
               alAbrir={enPeriodo('Entregados', ['entregado'])}
@@ -422,7 +378,7 @@ export function PaginaTablero() {
               valor={numero(t.devolucion)}
               parte={parte(t.devolucion)}
               detalle="del total de pedidos"
-              clase={t.devolucion ? 'texto-mal' : undefined}
+              tono={t.devolucion ? 'mal' : undefined}
               color={COLOR.devolucion}
               monto={valorDelGrupo(p.dinero, 'devolucion')}
               alAbrir={enPeriodo('Devoluciones', ['devolucion'])}
@@ -442,7 +398,7 @@ export function PaginaTablero() {
                 valor={numero(t.sin_estado)}
                 parte={parte(t.sin_estado)}
                 detalle="estados sin grupo (revísalos en Estados)"
-                clase="texto-mal"
+                tono="mal"
                 color={COLOR.sin_estado}
                 alAbrir={enPeriodo('Sin clasificar', ['sin_estado'])}
               />
@@ -452,7 +408,7 @@ export function PaginaTablero() {
               valor={numero(p.duplicados.pedidos)}
               parte={parte(p.duplicados.pedidos)}
               detalle={`${numero(p.duplicados.clientes)} ${p.duplicados.clientes === 1 ? 'cliente' : 'clientes'} con más de un pedido`}
-              clase={p.duplicados.pedidos ? 'texto-mal' : undefined}
+              tono={p.duplicados.pedidos ? 'mal' : undefined}
             />
             {p.valor_entregado && (
               <Indicador

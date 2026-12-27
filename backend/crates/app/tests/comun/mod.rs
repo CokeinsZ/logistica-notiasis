@@ -305,6 +305,32 @@ impl Entorno {
         (partes.status, partes.headers, bytes.to_vec())
     }
 
+    /// Como [`Entorno::descargar`], con `POST` y un cuerpo JSON (una descarga con filtros que no caben en la URL).
+    pub async fn descargar_con(
+        &self,
+        ruta: &str,
+        cuerpo: Value,
+        quien: &Persona,
+    ) -> (StatusCode, HeaderMap, Vec<u8>) {
+        let mut peticion = Request::builder()
+            .method(Method::POST)
+            .uri(ruta)
+            .header(header::COOKIE, &quien.cookie)
+            .header(header::CONTENT_TYPE, "application/json");
+        if let Some(empresa) = quien.empresa {
+            peticion = peticion.header("x-notiasis-empresa", empresa.to_string());
+        }
+        let respuesta = self
+            .app
+            .clone()
+            .oneshot(peticion.body(Body::from(cuerpo.to_string())).unwrap())
+            .await
+            .unwrap();
+        let (partes, cuerpo) = respuesta.into_parts();
+        let bytes = cuerpo.collect().await.unwrap().to_bytes();
+        (partes.status, partes.headers, bytes.to_vec())
+    }
+
     /// El ID del perfil «Confirmador» de la empresa (el que trae `gestionar_pedidos`).
     pub async fn perfil_confirmador(&self, administrador: &Persona) -> i64 {
         let perfiles = self

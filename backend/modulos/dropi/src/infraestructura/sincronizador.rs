@@ -210,6 +210,7 @@ impl Sincronizador {
             cortada: false,
             conteos: Conteos::default(),
             estados_nuevos: Vec::new(),
+            dinero_sin_avisar: false,
             dejaron_pendiente: None,
         };
         let resultado = vuelta.correr(&tareas).await;
@@ -218,6 +219,12 @@ impl Sincronizador {
         conteos.esperas_por_limite = vuelta.conexion.esperas_por_limite;
         let estados_nuevos = std::mem::take(&mut vuelta.estados_nuevos);
         let cortada = vuelta.cortada;
+        // DIN-03 · Una vez por vuelta, también si se cortó: lo que alcanzó a llegar ya está guardado.
+        if vuelta.dinero_sin_avisar {
+            let mut c = self.sistema(empresa).await?;
+            pedidos::api::avisar(&mut c, empresa).await?;
+            c.confirmar().await.map_err(a_error_persistencia)?;
+        }
         if !estados_nuevos.is_empty() {
             self.avisar_estados_nuevos(empresa, &estados_nuevos).await?;
         }
@@ -428,6 +435,8 @@ struct Vuelta<'a> {
     cortada: bool,
     conteos: Conteos,
     estados_nuevos: Vec<String>,
+    /// DIN-03 · Llegó dinero de pedidos que no cambiaron: se avisa a las pantallas al terminar.
+    dinero_sin_avisar: bool,
     dejaron_pendiente: Option<DejaronPendiente>,
 }
 
@@ -644,6 +653,7 @@ impl Vuelta<'_> {
         self.conteos.pedidos_nuevos += registro.nuevos;
         self.conteos.pedidos_actualizados += registro.actualizados;
         self.conteos.cambios_de_grupo += registro.cambios_de_grupo;
+        self.dinero_sin_avisar |= registro.dinero_sin_avisar;
         for estado in &registro.estados_nuevos {
             if !self.estados_nuevos.contains(estado) {
                 self.estados_nuevos.push(estado.clone());

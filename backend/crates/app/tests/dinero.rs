@@ -317,4 +317,5 @@ async fn el_dinero_de_los_reportes_cuadra_a_mano_cada_moneda_aparte_y_sigue_igua
         .unwrap();
     assert_eq!(dinero, 0, "el dinero de los pedidos se borra con ellos");
     assert_eq!(reportes(&e, &a).await, antes);
+    e.terminar().await;
 }

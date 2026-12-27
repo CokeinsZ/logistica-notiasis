@@ -5,31 +5,23 @@ import { dia } from '@compartido/formato/fecha';
 import { Desplazable } from '@compartido/ui';
 
 import { useRentabilidad, type ConteoPorGrupo, type DineroAhora, type DineroDelPeriodo, type ProductoRentable } from './consultas';
-import { numero, porcentaje } from './formato';
+import { decimal, numero, porcentaje } from './formato';
+import { Indicador } from './Indicador';
 import { Montos, type Monto } from './Montos';
 import type { Rango } from './rangos';
 
 /** Una tarjeta de dinero (no abre nada): el título, los montos por moneda y una nota. */
 function TarjetaDeDinero({ titulo, montos, detalle }: { titulo: string; montos: Monto[]; detalle?: ReactNode }) {
-  const vacia = montos.length === 0;
-  return (
-    <div className="indicador">
-      <span className="indicador-titulo">{titulo}</span>
-      <strong>
-        {vacia ? (
-          '—'
-        ) : (
-          montos.map((m) => (
-            <span key={m.moneda} className="monto">
-              <Montos valores={[m]} />
-              {montos.length > 1 && <em> {m.moneda}</em>}
-            </span>
-          ))
-        )}
-      </strong>
-      {detalle && <small>{detalle}</small>}
-    </div>
-  );
+  const valor =
+    montos.length === 0
+      ? '—'
+      : montos.map((m) => (
+          <span key={m.moneda} className="monto">
+            <Montos valores={[m]} />
+            {montos.length > 1 && <em> {m.moneda}</em>}
+          </span>
+        ));
+  return <Indicador titulo={titulo} valor={valor} detalle={detalle} />;
 }
 
 /** Los montos de una lista por moneda que existen (`null`: no se sabe, no se muestra). */
@@ -51,15 +43,15 @@ function deDondeLaGanancia(conGanancia: number, exactas: number, pedidos: number
   return partes.join(' · ');
 }
 
-/** DIN-05 · El dinero de «Ahora mismo»: lo que está pendiente de confirmar y lo que sigue en curso. */
-export function DineroAhoraMismo({ dinero }: { dinero: DineroAhora[] }) {
+/** DIN-05 · El dinero de lo que no ha terminado: lo que está pendiente de confirmar y lo que sigue en curso. */
+export function DineroAhoraMismo({ dinero, etiqueta = 'Dinero de ahora mismo' }: { dinero: DineroAhora[]; etiqueta?: string }) {
   const pendientes = dinero.reduce((n, d) => n + d.pendientes.pedidos, 0);
   const enCurso = dinero.reduce((n, d) => n + d.en_curso.pedidos, 0);
   const conGanancia = dinero.reduce((n, d) => n + d.en_curso.con_ganancia, 0);
   const exactas = dinero.reduce((n, d) => n + d.en_curso.exactas, 0);
   const pendientesConGanancia = dinero.reduce((n, d) => n + d.pendientes.con_ganancia, 0);
   return (
-    <div className="indicadores" role="group" aria-label="Dinero de ahora mismo">
+    <div className="indicadores" role="group" aria-label={etiqueta}>
       <TarjetaDeDinero
         titulo="Valor pendiente de confirmar"
         montos={montosDe(dinero, (d) => d.pendientes.valor)}
@@ -131,28 +123,14 @@ export function ComportamientoDiario({ desde, hasta, dias }: { desde: string; ha
   const promedio = enElRango > 0 ? total / enElRango : 0;
   return (
     <div className="indicadores" role="group" aria-label="Comportamiento diario">
-      <div className="indicador">
-        <span className="indicador-titulo">Día con más pedidos</span>
-        <strong>{pico ? numero(pico.n) : '—'}</strong>
-        <small>{pico ? dia(pico.fecha) : 'sin pedidos'}</small>
-      </div>
-      <div className="indicador">
-        <span className="indicador-titulo">Día con más entregados</span>
-        <strong>{entregados ? numero(entregados.n) : '—'}</strong>
-        <small>{entregados ? `de los creados el ${dia(entregados.fecha)}` : 'ninguno todavía'}</small>
-      </div>
-      <div className="indicador">
-        <span className="indicador-titulo">Promedio por día</span>
-        <strong>{new Intl.NumberFormat('es-CO', { maximumFractionDigits: 1 }).format(promedio)}</strong>
-        <small>pedidos creados</small>
-      </div>
-      <div className="indicador">
-        <span className="indicador-titulo">Días del periodo</span>
-        <strong>{numero(enElRango)}</strong>
-        <small>
-          {numero(dias.length)} con pedidos
-        </small>
-      </div>
+      <Indicador titulo="Día con más pedidos" valor={pico ? numero(pico.n) : '—'} detalle={pico ? dia(pico.fecha) : 'sin pedidos'} />
+      <Indicador
+        titulo="Día con más entregados"
+        valor={entregados ? numero(entregados.n) : '—'}
+        detalle={entregados ? `de los creados el ${dia(entregados.fecha)}` : 'ninguno todavía'}
+      />
+      <Indicador titulo="Promedio por día" valor={decimal(promedio)} detalle="pedidos creados" />
+      <Indicador titulo="Días del periodo" valor={numero(enElRango)} detalle={`${numero(dias.length)} con pedidos`} />
     </div>
   );
 }

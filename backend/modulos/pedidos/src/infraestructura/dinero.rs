@@ -121,6 +121,8 @@ struct FilaCosto {
 ///   una línea que llegó sin él).
 ///
 /// Las líneas de los pedidos `reescritos` (los que cambiaron y se acaban de guardar con su costo) no se vuelven a tocar.
+///
+/// Devuelve si guardó algo.
 pub(crate) async fn guardar_dinero(
     c: &mut UnidadDeTrabajo,
     empresa: IdEmpresa,
@@ -128,7 +130,7 @@ pub(crate) async fn guardar_dinero(
     pedidos: &[&PedidoRecibido],
     reescritos: &HashSet<i64>,
     ahora: Timestamp,
-) -> Result<(), ErrorPersistencia> {
+) -> Result<bool, ErrorPersistencia> {
     let mut dinero = Vec::new();
     let mut costos = Vec::new();
     for p in pedidos {
@@ -154,10 +156,11 @@ pub(crate) async fn guardar_dinero(
             }
         }
     }
+    let mut guardados = 0;
     if !costos.is_empty() {
         let costos = serde_json::to_value(&costos).map_err(|e| ErrorPersistencia::Otro(e.to_string()))?;
         // El del día del pedido manda; el de hoy, solo donde no hay costo.
-        sqlx::query(
+        guardados += sqlx::query(
             "UPDATE pedidos.linea l SET costo = f.costo, costo_del_pedido = f.del_pedido \
              FROM jsonb_to_recordset($3) AS f(id_externo bigint, posicion smallint, producto_id_externo bigint, \
                 costo bigint, del_pedido boolean) \
@@ -172,13 +175,14 @@ pub(crate) async fn guardar_dinero(
         .bind(costos)
         .execute(c.conexion())
         .await
-        .map_err(a_error_persistencia)?;
+        .map_err(a_error_persistencia)?
+        .rows_affected();
     }
     if dinero.is_empty() {
-        return Ok(());
+        return Ok(guardados > 0);
     }
     let dinero = serde_json::to_value(&dinero).map_err(|e| ErrorPersistencia::Otro(e.to_string()))?;
-    sqlx::query(
+    guardados += sqlx::query(
         "INSERT INTO pedidos.dinero (empresa_id, pedido_id, ganancia, comision, detalle_en, detalle_grupo, \
             novedades_leidas) \
          SELECT p.empresa_id, p.id, f.ganancia, f.comision, $3, p.grupo, true \
@@ -194,6 +198,7 @@ pub(crate) async fn guardar_dinero(
     .bind(dinero)
     .execute(c.conexion())
     .await
-    .map_err(a_error_persistencia)?;
-    Ok(())
+    .map_err(a_error_persistencia)?
+    .rows_affected();
+    Ok(guardados > 0)
 }

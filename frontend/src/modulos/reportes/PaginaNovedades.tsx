@@ -7,6 +7,7 @@ import { useEmpresa, useTienda } from '@modulos/cascaron';
 
 import {
   useAnalisisDeNovedades,
+  type AnalisisDeNovedades,
   type ConteoDeNovedades,
   type DesenlaceDeNovedades,
   type FiltroDeNovedades,
@@ -14,6 +15,7 @@ import {
   type NovedadesDeTransportadora,
 } from './consultas';
 import { numero, porcentaje } from './formato';
+import { Indicador } from './Indicador';
 import { ATAJOS_CALCULADORA, enOrden, resolver, textoDeRango, type Eleccion } from './rangos';
 import { SelectorDeRango } from './SelectorDeRango';
 
@@ -86,41 +88,30 @@ function Desenlace({ d }: { d: DesenlaceDeNovedades }) {
   );
 }
 
-/** Una tarjeta del resumen. `texto`: el valor es un nombre (una transportadora, un motivo), no un número. */
-function Tarjeta({ titulo, valor, detalle, texto = false }: { titulo: string; valor: string; detalle?: string; texto?: boolean }) {
-  return (
-    <div className={texto ? 'indicador de-texto' : 'indicador'}>
-      <span className="indicador-titulo">{titulo}</span>
-      <strong>{valor}</strong>
-      {detalle && <small>{detalle}</small>}
-    </div>
-  );
-}
-
 const plural = (n: number, uno: string, varios: string) => `${numero(n)} ${n === 1 ? uno : varios}`;
 
 /** NOV-05 · Las tarjetas de resumen. */
-function Resumen({ a }: { a: NonNullable<ReturnType<typeof useAnalisisDeNovedades>['data']> }) {
+function Resumen({ a }: { a: AnalisisDeNovedades }) {
   const t = a.total;
   const mayor = a.transportadoras.find((x) => x.nombre === a.transportadora_con_mas);
   const motivo = a.motivos.find((m) => m.motivo.tipo === 'regla' && m.motivo.nombre === a.motivo_mas_repetido);
   const con = totalDe(t.con_solucion);
   return (
     <div className="indicadores" role="group" aria-label="Resumen de novedades">
-      <Tarjeta
+      <Indicador
         titulo="Pasaron por novedad"
         valor={porcentaje(t.pedidos, a.enviados)}
         detalle={`${plural(t.pedidos, 'pedido', 'pedidos')} de ${plural(a.enviados, 'enviado', 'enviados')} · ${plural(t.novedades, 'novedad', 'novedades')}`}
       />
-      <Tarjeta
+      <Indicador
         titulo="Transportadora con más novedades"
         texto
         valor={mayor?.nombre ?? '–'}
         detalle={mayor ? `${plural(mayor.conteo.pedidos, 'pedido', 'pedidos')} (${porcentaje(mayor.conteo.pedidos, mayor.enviados)} de sus enviados)` : undefined}
       />
-      <Tarjeta titulo="Motivo más repetido" texto valor={motivo?.motivo.nombre ?? '–'} detalle={motivo ? plural(motivo.conteo.pedidos, 'pedido', 'pedidos') : undefined} />
-      <Tarjeta titulo="Con solución" valor={porcentaje(con, t.pedidos)} detalle={`${plural(con, 'pedido', 'pedidos')}, en Dropi o en el seguimiento`} />
-      <Tarjeta
+      <Indicador titulo="Motivo más repetido" texto valor={motivo?.motivo.nombre ?? '–'} detalle={motivo ? plural(motivo.conteo.pedidos, 'pedido', 'pedidos') : undefined} />
+      <Indicador titulo="Con solución" valor={porcentaje(con, t.pedidos)} detalle={`${plural(con, 'pedido', 'pedidos')}, en Dropi o en el seguimiento`} />
+      <Indicador
         titulo="Recuperados"
         valor={porcentaje(t.desenlace.entregados, t.pedidos)}
         detalle={`${plural(t.desenlace.entregados, 'entregado', 'entregados')} después de la novedad`}
@@ -223,7 +214,7 @@ function FilasDeTransportadora({ t, conNovedad }: { t: NovedadesDeTransportadora
 }
 
 /** NOV-02 y N7 · Por transportadora, con sus motivos, y la fila de totales. */
-function PorTransportadora({ a }: { a: NonNullable<ReturnType<typeof useAnalisisDeNovedades>['data']> }) {
+function PorTransportadora({ a }: { a: AnalisisDeNovedades }) {
   return (
     <Desplazable etiqueta="Novedades por transportadora" clase="tarjeta">
       <table className="tabla novedades-por-transportadora">
@@ -281,7 +272,7 @@ function PorTransportadora({ a }: { a: NonNullable<ReturnType<typeof useAnalisis
 }
 
 /** NOV-03 · Por motivo, de todas las transportadoras. */
-function PorMotivo({ a }: { a: NonNullable<ReturnType<typeof useAnalisisDeNovedades>['data']> }) {
+function PorMotivo({ a }: { a: AnalisisDeNovedades }) {
   return (
     <Desplazable etiqueta="Novedades por motivo" clase="tarjeta">
       <table className="tabla">

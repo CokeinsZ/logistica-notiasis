@@ -13,6 +13,7 @@ use nucleo::{ErrorPersistencia, IdEmpresa, IdUsuario};
 use pedidos::api::{AlCambiarEstado, SalidaDePendiente};
 use plataforma::base_datos::UnidadDeTrabajo;
 use productos::api::{AlCatalogarProducto, ProductoCatalogado};
+use reportes::api::{Tienda, Tiendas};
 
 /// `EmpresaCreada`: si se pidieron, `envios` siembra las transportadoras, recomendaciones y oficinas de ejemplo
 /// (ENV-07); `pedidos` siempre siembra los motivos de novedad (NOV-01) y `cortes` las horas de omisión de los cortes
@@ -178,6 +179,36 @@ impl reportes::api::Equipo<UnidadDeTrabajo> for EquipoApp {
         empresa: IdEmpresa,
     ) -> Result<Vec<(IdUsuario, String)>, ErrorPersistencia> {
         empresas::api::quienes_gestionan(c, empresa).await
+    }
+}
+
+/// Las tiendas de la empresa para `reportes` (CAJ-01, CAJ-05): las fuentes de `pedidos` con la moneda de su país, por la
+/// API de `dropi`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TiendasApp;
+
+#[async_trait]
+impl Tiendas<UnidadDeTrabajo> for TiendasApp {
+    async fn tiendas(
+        &self,
+        c: &mut UnidadDeTrabajo,
+        empresa: IdEmpresa,
+    ) -> Result<Vec<Tienda>, ErrorPersistencia> {
+        let monedas = dropi::api::monedas(c).await?;
+        pedidos::api::fuentes(c, empresa)
+            .await?
+            .into_iter()
+            .map(|f| {
+                let moneda = monedas.get(&f.pais).cloned().ok_or_else(|| {
+                    ErrorPersistencia::Otro(format!("el país {} de una tienda no tiene moneda", f.pais))
+                })?;
+                Ok(Tienda {
+                    id: f.id,
+                    nombre: f.nombre,
+                    moneda,
+                })
+            })
+            .collect()
     }
 }
 

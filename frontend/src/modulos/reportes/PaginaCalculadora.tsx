@@ -12,7 +12,6 @@ import {
   ENTRADAS_VACIAS,
   errorDeCampo,
   faltantes,
-  paraElCampo,
   type CampoDeEntrada,
   type Entradas,
   type ModoPauta,
@@ -20,11 +19,11 @@ import {
   type Resultados,
 } from './calculadora';
 import { useCifrasDeLaCalculadora, type CifrasDeMoneda } from './consultas';
-import { numero } from './formato';
+import { numero, porcentajeDe } from './formato';
+import { Indicador, tonoDe } from './Indicador';
+import { paraElCampo } from './numeros';
 import { ATAJOS_CALCULADORA, enOrden, resolver, textoDeRango, type Eleccion } from './rangos';
 import { SelectorDeRango } from './SelectorDeRango';
-
-const unDecimal = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 1 });
 
 /** Lo que se recuerda en este navegador, por empresa: lo escrito y la moneda elegida. */
 interface Guardado {
@@ -226,9 +225,6 @@ function monto(valor: number | null, moneda: string): string {
   return valor === null ? '—' : dinero(aUnidadMenor(valor, moneda) + 0, moneda);
 }
 
-function pct(valor: number | null): string {
-  return valor === null ? '—' : `${unDecimal.format(Math.round(valor * 10) / 10 + 0)}%`;
-}
 
 /** CAL-05 · Las cifras reales del periodo elegido, con «Usar estas cifras». */
 function CifrasReales({ moneda, alUsar }: { moneda: string; alUsar: (cifras: CifrasDeMoneda, periodo: string) => void }) {
@@ -270,13 +266,13 @@ function CifrasReales({ moneda, alUsar }: { moneda: string; alUsar: (cifras: Cif
                 {delPeriodo.monedas.length > 1 && ` en ${m.moneda}`}.
               </p>
               <div className="indicadores">
-                <Cifra titulo="% de confirmación" valor={pct(m.porcentaje_confirmacion ?? null)} detalle={`${numero(m.grupos.confirmados)} confirmados de ${numero(m.decididos)} ya decididos`} />
-                <Cifra titulo="% de entrega" valor={pct(m.porcentaje_entrega ?? null)} detalle={`${numero(m.grupos.entregado)} entregados de ${numero(m.terminados)} que terminaron`} />
+                <Indicador titulo="% de confirmación" valor={porcentajeDe(m.porcentaje_confirmacion ?? null)} detalle={`${numero(m.grupos.confirmados)} confirmados de ${numero(m.decididos)} ya decididos`} />
+                <Indicador titulo="% de entrega" valor={porcentajeDe(m.porcentaje_entrega ?? null)} detalle={`${numero(m.grupos.entregado)} entregados de ${numero(m.terminados)} que terminaron`} />
                 {delPeriodo.valores && (
                   <>
-                    <Cifra titulo="Precio promedio" valor={monto(m.precio_promedio == null ? null : deUnidadMenor(m.precio_promedio, m.moneda), m.moneda)} detalle="de los confirmados" />
-                    <Cifra titulo="Flete promedio" valor={monto(m.flete_promedio == null ? null : deUnidadMenor(m.flete_promedio, m.moneda), m.moneda)} detalle="de los confirmados" />
-                    <Cifra
+                    <Indicador titulo="Precio promedio" valor={monto(m.precio_promedio == null ? null : deUnidadMenor(m.precio_promedio, m.moneda), m.moneda)} detalle="de los confirmados" />
+                    <Indicador titulo="Flete promedio" valor={monto(m.flete_promedio == null ? null : deUnidadMenor(m.flete_promedio, m.moneda), m.moneda)} detalle="de los confirmados" />
+                    <Indicador
                       titulo="Costo promedio"
                       valor={monto(m.costo_promedio == null ? null : deUnidadMenor(m.costo_promedio, m.moneda), m.moneda)}
                       detalle="del producto, por pedido"
@@ -302,18 +298,6 @@ function CifrasReales({ moneda, alUsar }: { moneda: string; alUsar: (cifras: Cif
   );
 }
 
-/** Una cifra en su tarjeta. `tono`: verde si es buena, rojo si es mala. */
-function Cifra({ titulo, valor, detalle, tono }: { titulo: string; valor: string; detalle?: string; tono?: 'bien' | 'mal' }) {
-  return (
-    <div className="indicador">
-      <span className="indicador-titulo">{titulo}</span>
-      <strong className={tono ? `texto-${tono}` : undefined}>{valor}</strong>
-      {detalle && <small>{detalle}</small>}
-    </div>
-  );
-}
-
-const tonoDe = (valor: number | null): 'bien' | 'mal' | undefined => (valor === null || valor === 0 ? undefined : valor > 0 ? 'bien' : 'mal');
 
 function Grupo({ titulo, children }: { titulo: string; children: ReactNode }) {
   return (
@@ -330,48 +314,48 @@ function ResultadosDeLaCalculadora({ r, moneda }: { r: Resultados; moneda: strin
   return (
     <div className="calculadora-resultados">
       <Grupo titulo="Flujo de pedidos">
-        <Cifra titulo="Pedidos que entran" valor={numero(r.ingresados)} detalle="facturación ÷ precio" />
-        <Cifra titulo="No confirmados" valor={numero(r.noConfirmados)} />
-        <Cifra titulo="Confirmados y despachados" valor={numero(r.confirmados)} />
-        <Cifra titulo="Entregados" valor={numero(r.entregados)} />
-        <Cifra titulo="No entregados" valor={numero(r.noEntregados)} />
+        <Indicador titulo="Pedidos que entran" valor={numero(r.ingresados)} detalle="facturación ÷ precio" />
+        <Indicador titulo="No confirmados" valor={numero(r.noConfirmados)} />
+        <Indicador titulo="Confirmados y despachados" valor={numero(r.confirmados)} />
+        <Indicador titulo="Entregados" valor={numero(r.entregados)} />
+        <Indicador titulo="No entregados" valor={numero(r.noEntregados)} />
       </Grupo>
       <Grupo titulo="Por cada entrega">
-        <Cifra titulo="Pauta" valor={m(r.pautaPorEntrega)} detalle="pauta del mes ÷ entregados" />
-        <Cifra titulo="Flete" valor={m(r.fletePorEntrega)} detalle="despacho y devoluciones ÷ entregados" />
-        <Cifra titulo="Margen directo" valor={m(r.margenDirectoPorEntrega)} detalle="si todos se confirmaran y entregaran" tono={tonoDe(r.margenDirectoPorEntrega)} />
-        <Cifra titulo="Margen real" valor={m(r.margenRealPorEntrega)} detalle="con las confirmaciones y entregas" tono={tonoDe(r.margenRealPorEntrega)} />
-        <Cifra titulo="Utilidad del mes" valor={m(r.utilidadPorEntrega)} detalle="con los gastos fijos" tono={tonoDe(r.utilidadPorEntrega)} />
+        <Indicador titulo="Pauta" valor={m(r.pautaPorEntrega)} detalle="pauta del mes ÷ entregados" />
+        <Indicador titulo="Flete" valor={m(r.fletePorEntrega)} detalle="despacho y devoluciones ÷ entregados" />
+        <Indicador titulo="Margen directo" valor={m(r.margenDirectoPorEntrega)} detalle="si todos se confirmaran y entregaran" tono={tonoDe(r.margenDirectoPorEntrega)} />
+        <Indicador titulo="Margen real" valor={m(r.margenRealPorEntrega)} detalle="con las confirmaciones y entregas" tono={tonoDe(r.margenRealPorEntrega)} />
+        <Indicador titulo="Utilidad del mes" valor={m(r.utilidadPorEntrega)} detalle="con los gastos fijos" tono={tonoDe(r.utilidadPorEntrega)} />
       </Grupo>
       <Grupo titulo="Conversión y facturación">
-        <Cifra titulo="Conversión a entrega" valor={pct(r.conversion)} detalle="confirmación × entrega" />
-        <Cifra titulo="Facturación entregada" valor={m(r.facturacionEntregada)} detalle="facturación × conversión" />
-        <Cifra titulo="Contribución por pedido que entra" valor={m(r.contribucionPorPedido)} tono={tonoDe(r.contribucionPorPedido)} />
-        <Cifra titulo="Valor de los pedidos que entran" valor={m(r.valorDePedidos)} detalle="la facturación del mes" />
+        <Indicador titulo="Conversión a entrega" valor={porcentajeDe(r.conversion)} detalle="confirmación × entrega" />
+        <Indicador titulo="Facturación entregada" valor={m(r.facturacionEntregada)} detalle="facturación × conversión" />
+        <Indicador titulo="Contribución por pedido que entra" valor={m(r.contribucionPorPedido)} tono={tonoDe(r.contribucionPorPedido)} />
+        <Indicador titulo="Valor de los pedidos que entran" valor={m(r.valorDePedidos)} detalle="la facturación del mes" />
       </Grupo>
       <Grupo titulo="Punto de equilibrio">
         {r.pedidosDeEquilibrio === null ? (
-          <Cifra titulo="Pedidos para no perder" valor="No se alcanza" detalle="cada pedido que entra deja cero o pierde" tono="mal" />
+          <Indicador titulo="Pedidos para no perder" valor="No se alcanza" detalle="cada pedido que entra deja cero o pierde" tono="mal" />
         ) : (
-          <Cifra titulo="Pedidos para no perder" valor={numero(r.pedidosDeEquilibrio)} detalle="gastos fijos ÷ contribución por pedido" />
+          <Indicador titulo="Pedidos para no perder" valor={numero(r.pedidosDeEquilibrio)} detalle="gastos fijos ÷ contribución por pedido" />
         )}
-        <Cifra titulo="Facturación para no perder" valor={m(r.facturacionDeEquilibrio)} />
-        <Cifra titulo="Facturación entregada para no perder" valor={m(r.facturacionEntregadaDeEquilibrio)} />
+        <Indicador titulo="Facturación para no perder" valor={m(r.facturacionDeEquilibrio)} />
+        <Indicador titulo="Facturación entregada para no perder" valor={m(r.facturacionEntregadaDeEquilibrio)} />
       </Grupo>
-      <Grupo titulo={`Margen objetivo de ${pct(r.margenObjetivo)}`}>
-        <Cifra titulo="Precio para lograrlo" valor={m(r.precioParaElMargen)} detalle="con el costo de ahora" />
-        <Cifra titulo="Costo máximo del producto" valor={m(r.costoMaximo)} detalle="con el precio de ahora" />
+      <Grupo titulo={`Margen objetivo de ${porcentajeDe(r.margenObjetivo)}`}>
+        <Indicador titulo="Precio para lograrlo" valor={m(r.precioParaElMargen)} detalle="con el costo de ahora" />
+        <Indicador titulo="Costo máximo del producto" valor={m(r.costoMaximo)} detalle="con el precio de ahora" />
       </Grupo>
       <Grupo titulo="Resultado del mes">
-        <Cifra titulo="Utilidad operativa" valor={m(r.utilidadOperativa)} detalle="antes de impuestos" tono={tonoDe(r.utilidadOperativa)} />
-        <Cifra titulo="Sobre la facturación" valor={pct(r.margenSobreFacturacion)} tono={tonoDe(r.margenSobreFacturacion)} />
-        <Cifra titulo="Sobre la facturación entregada" valor={pct(r.margenSobreEntregada)} tono={tonoDe(r.margenSobreEntregada)} />
+        <Indicador titulo="Utilidad operativa" valor={m(r.utilidadOperativa)} detalle="antes de impuestos" tono={tonoDe(r.utilidadOperativa)} />
+        <Indicador titulo="Sobre la facturación" valor={porcentajeDe(r.margenSobreFacturacion)} tono={tonoDe(r.margenSobreFacturacion)} />
+        <Indicador titulo="Sobre la facturación entregada" valor={porcentajeDe(r.margenSobreEntregada)} tono={tonoDe(r.margenSobreEntregada)} />
       </Grupo>
       <Grupo titulo="Pauta">
-        <Cifra titulo="CPA según el %" valor={m(r.cpaCalculado)} detalle="precio × % de pauta" />
-        <Cifra titulo="CPA que se usa" valor={m(r.cpaAplicado)} />
-        <Cifra titulo="Pauta del mes" valor={m(r.pautaDelMes)} />
-        <Cifra titulo="Pauta sobre la facturación" valor={pct(r.pautaEfectiva)} />
+        <Indicador titulo="CPA según el %" valor={m(r.cpaCalculado)} detalle="precio × % de pauta" />
+        <Indicador titulo="CPA que se usa" valor={m(r.cpaAplicado)} />
+        <Indicador titulo="Pauta del mes" valor={m(r.pautaDelMes)} />
+        <Indicador titulo="Pauta sobre la facturación" valor={porcentajeDe(r.pautaEfectiva)} />
       </Grupo>
     </div>
   );
@@ -419,7 +403,7 @@ function EstadoDeResultados({ r, moneda }: { r: Resultados; moneda: string }) {
                 {f.base && <div className="pequeno">{f.base}</div>}
               </th>
               <td className={`numero sin-salto${f.renglon.valor < 0 ? ' texto-mal' : ''}`}>{monto(f.renglon.valor, moneda)}</td>
-              <td className="numero">{pct(f.renglon.porcentaje)}</td>
+              <td className="numero">{porcentajeDe(f.renglon.porcentaje)}</td>
             </tr>
           ))}
         </tbody>

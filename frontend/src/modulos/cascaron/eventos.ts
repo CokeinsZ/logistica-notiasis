@@ -26,6 +26,8 @@ const CONSULTAS_POR_TEMA: Record<string, string[]> = {
   gestion: ['mi-dia', 'por-pasar', 'gestion', 'desempeno', 'reparto', 'seguimiento'],
   // Un corte tomado (a su hora o a mano) o las horas cambiadas.
   cortes: ['cortes'],
+  // CAJ-01 · Los costos del mes cambian la caja del reporte (en las consultas del tablero).
+  costos: ['costos', 'tablero'],
   etiquetas: ['etiquetas'],
   // Las marcas de un cliente salen como alerta en Mi día y en la ficha (fase 8).
   clientes: ['clientes', 'mi-dia', 'gestion'],

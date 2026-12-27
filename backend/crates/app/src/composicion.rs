@@ -30,7 +30,9 @@ use sqlx::PgPool;
 use crate::acceso::{EstadoAcceso, VENTANA_PUBLICA};
 use crate::exportacion::Exportaciones;
 use crate::operacion::Operacion;
-use crate::reacciones::{AlCatalogarProductoApp, AlCrearEmpresaApp, DireccionesDePedidosApp, EquipoApp};
+use crate::reacciones::{
+    AlCatalogarProductoApp, AlCrearEmpresaApp, DireccionesDePedidosApp, EquipoApp, TiendasApp,
+};
 
 #[derive(Debug, Clone)]
 pub struct Composicion {
@@ -101,7 +103,7 @@ impl Composicion {
             notificaciones: ModuloNotificaciones::nuevo(pool.clone(), central),
             archivos,
             gestion,
-            reportes: ModuloReportes::nuevo(pool.clone(), Arc::new(EquipoApp)),
+            reportes: ModuloReportes::nuevo(pool.clone(), Arc::new(EquipoApp), Arc::new(TiendasApp)),
             cortes: ModuloCortes::nuevo(pool.clone(), Arc::new(EquipoApp)),
             operacion: Operacion {
                 pool: pool.clone(),

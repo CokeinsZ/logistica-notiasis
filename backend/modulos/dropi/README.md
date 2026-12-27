@@ -72,7 +72,8 @@ Quién puede qué:
    peticiones libres o menos; nunca espera turno. Una vuelta que pidió una persona no la corre. Si Dropi dice que el
    pedido no existe, se retira, como en los refrescos (regla 5); si responde algo raro, el pedido queda anotado sin
    ganancia exacta (no se vuelve a pedir hasta que termine en otro grupo); sin token o sin Dropi, se corta la vuelta
-   como cualquier otra.
+   como cualquier otra. Las ganancias que llegan sin que el pedido cambie se avisan a las pantallas una sola vez, al
+   final de la vuelta (también si se cortó).
 10. **Las novedades** (NOV-01, fase 12): la traducción entrega a `pedidos` el historial del pedido completo (cada
     entrada de `history` con su estado, su hora y su `novedad_servientrega`) y marca los estados que solucionan una
     novedad (los que dicen «SOLUCIONADA»: «NOVEDAD SOLUCIONADA»); `pedidos` arma con eso las novedades exactas. El

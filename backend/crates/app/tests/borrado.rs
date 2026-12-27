@@ -856,3 +856,89 @@ async fn el_analisis_de_novedades_da_lo_mismo_despues_del_borrado() {
     assert_eq!(guardados, 2, "un motivo y «sin texto»");
     e.terminar().await;
 }
+
+/// LOG-01 a LOG-08 · Pedidos de agosto (se borran) y de diciembre (se quedan), confirmados, despachados y entregados o
+/// devueltos: la logística da lo mismo después del borrado, en todo el periodo, en agosto solo y comparando diciembre
+/// con agosto (un mes ya borrado), con sus tiempos y su dinero.
+#[tokio::test]
+async fn la_logistica_da_lo_mismo_despues_del_borrado_y_se_compara_con_un_mes_borrado() {
+    let e = Entorno::nuevo().await;
+    let a = e.empresa_con_propietario("Tienda A", "dueno.a").await;
+    let empresa = a.empresa.unwrap();
+    let fuente = e.fuente(empresa, "Cuenta A").await;
+    let en = |id: i64, creado: &str, estado: &str, desde: &str| PedidoRecibido {
+        estado: estado.into(),
+        estado_desde: Some(desde.parse().unwrap()),
+        flete: 18_000,
+        con_recaudo: Some(true),
+        ..pedido(id, creado, "573001112233", "Laura Gómez")
+    };
+    let (agosto, diciembre) = ("2026-08-03T15:00:00Z", "2026-12-03T15:00:00Z");
+    e.registrar(
+        &fuente,
+        &[
+            pedido(9101, agosto, "573001112233", "Laura"),
+            pedido(9102, diciembre, "573001112233", "Laura"),
+        ],
+    )
+    .await;
+    for (estado, dias) in [("PENDIENTE", 4), ("EN TRANSITO", 5), ("ENTREGADO", 7)] {
+        e.registrar(
+            &fuente,
+            &[
+                en(9101, agosto, estado, &format!("2026-08-0{dias}T15:00:00Z")),
+                en(
+                    9102,
+                    diciembre,
+                    if estado == "ENTREGADO" {
+                        "DEVOLUCION"
+                    } else {
+                        estado
+                    },
+                    &format!("2026-12-0{dias}T15:00:00Z"),
+                ),
+            ],
+        )
+        .await;
+    }
+    let consultas = [
+        json!({ "desde": "2026-08-01", "hasta": "2026-12-31", "vista": "producto" }),
+        json!({ "desde": "2026-08-01", "hasta": "2026-08-31", "vista": "transportadora", "ruta": ["COORDINADORA"] }),
+        json!({ "desde": "2026-12-01", "hasta": "2026-12-05", "vista": "ciudad", "comparar": "2026-08" }),
+    ];
+    let mut antes = Vec::new();
+    for consulta in &consultas {
+        let r = e
+            .pedir(
+                Method::POST,
+                "/api/v1/logistica",
+                Some(consulta.clone()),
+                Some(&a),
+            )
+            .await;
+        assert_eq!(r.estado, StatusCode::OK, "{:?}", r.cuerpo);
+        antes.push(r.cuerpo);
+    }
+    assert_eq!(antes[0]["total"]["confirmados"], 2);
+    assert_eq!(antes[1]["total"]["entregados"], 1);
+    assert!(antes[1]["total"]["dias_hasta_entregar"].as_f64().unwrap() > 0.0);
+    assert_eq!(
+        antes[2]["total_antes"]["entregados"], 1,
+        "agosto, en el mismo rango de días"
+    );
+
+    assert_eq!(borrar(&e, empresa, false).await.pedidos, 1);
+    for (consulta, antes) in consultas.iter().zip(antes) {
+        let despues = e
+            .pedir(
+                Method::POST,
+                "/api/v1/logistica",
+                Some(consulta.clone()),
+                Some(&a),
+            )
+            .await
+            .cuerpo;
+        assert_eq!(despues, antes, "{consulta}");
+    }
+    e.terminar().await;
+}

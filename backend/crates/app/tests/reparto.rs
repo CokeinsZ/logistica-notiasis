@@ -217,6 +217,7 @@ async fn las_carteras_separan_los_paises_y_la_toma_la_decide_la_base() {
         .await;
     assert_eq!(r.estado, StatusCode::NO_CONTENT);
     assert_eq!(a.asignacion(de_colombia).await, None);
+    a.e.terminar().await;
 }
 
 #[tokio::test]
@@ -287,4 +288,5 @@ async fn el_reparto_la_asignacion_a_mano_y_la_salida_de_pendiente() {
         (r.estado, r.codigo()),
         (StatusCode::CONFLICT, "pedido_no_pendiente")
     );
+    a.e.terminar().await;
 }

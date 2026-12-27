@@ -5,9 +5,11 @@
 
 use axum::Json;
 use axum::extract::State;
-use axum::http::{HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
-use plataforma::http::{ConEmpresa, Consulta, ContextoDeAcceso, CuerpoJson, ErrorHttp, Ruta};
+use axum::http::StatusCode;
+use axum::response::Response;
+use plataforma::http::{
+    ConEmpresa, Consulta, ContextoDeAcceso, CuerpoJson, ErrorHttp, Ruta, TIPO_XLSX, descarga,
+};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
@@ -407,8 +409,6 @@ pub(crate) struct EdicionOficinaPeticion {
     oficina: OficinaPeticion,
 }
 
-const TIPO_XLSX: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-
 /// Descargar en Excel las transportadoras por ciudad y producto y las oficinas de la empresa (ENV-11): una hoja
 /// «Transportadoras» (una fila por ciudad y otra por cada producto que va con otra allí) y una «Oficinas» (las
 /// apagadas, con la columna «Activa», solo para quien tiene `editar_envios`). Pide `exportar`; queda en la auditoría.
@@ -420,18 +420,8 @@ pub(crate) async fn descargar_envios(
     ConEmpresa(actor): ConEmpresa,
     acceso: ContextoDeAcceso,
 ) -> Result<Response, ErrorHttp> {
-    let descarga = casos.descargar(&actor, acceso.ip).await?;
-    let disposicion = HeaderValue::from_str(&format!("attachment; filename=\"{}\"", descarga.nombre))
-        .unwrap_or(HeaderValue::from_static("attachment"));
-    Ok((
-        [
-            (header::CONTENT_TYPE, HeaderValue::from_static(TIPO_XLSX)),
-            (header::CONTENT_DISPOSITION, disposicion),
-            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
-        ],
-        descarga.contenido,
-    )
-        .into_response())
+    let archivo = casos.descargar(&actor, acceso.ip).await?;
+    Ok(descarga(archivo.nombre, TIPO_XLSX, archivo.contenido))
 }
 
 #[derive(Deserialize, IntoParams)]

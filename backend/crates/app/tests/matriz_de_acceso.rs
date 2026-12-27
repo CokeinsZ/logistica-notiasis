@@ -158,6 +158,16 @@ const DE_EMPRESA: &[(&str, &str)] = &[
     ("GET", "/api/v1/tablero/rentabilidad"),
     // NOV-02 a NOV-05 · El análisis de novedades de A no trae lo de B (abajo).
     ("GET", "/api/v1/novedades/analisis"),
+    // LOG-01 a LOG-10 · La logística de A no trae lo de B (abajo).
+    ("POST", "/api/v1/logistica"),
+    ("GET", "/api/v1/logistica/opciones"),
+    ("GET", "/api/v1/logistica/producto"),
+    ("POST", "/api/v1/logistica/exportacion.xlsx"),
+    // CAJ-01 a CAJ-06 · Los costos del mes y el reporte de A no traen lo de B, ni A escribe los de B (abajo).
+    ("GET", "/api/v1/costos-del-mes"),
+    ("PUT", "/api/v1/costos-del-mes"),
+    ("GET", "/api/v1/reporte"),
+    ("GET", "/api/v1/reporte/exportacion.xlsx"),
     ("GET", "/api/v1/cortes"),
     ("POST", "/api/v1/cortes"),
     ("GET", "/api/v1/cortes/horas"),
@@ -1014,6 +1024,81 @@ async fn ninguna_empresa_ve_ni_toca_lo_de_otra() {
             .iter()
             .all(|m| !ids_de_motivos_b.contains(&m["id"].as_i64().unwrap())),
         "los motivos de novedad de A no traen los de B"
+    );
+    let logistica_a = e
+        .pedir(
+            Method::POST,
+            "/api/v1/logistica",
+            Some(json!({ "desde": "2026-11-01", "hasta": "2026-12-31", "vista": "producto" })),
+            Some(&a),
+        )
+        .await
+        .cuerpo;
+    assert_eq!(logistica_a["filas"], json!([]), "{logistica_a:?}");
+    assert_eq!(logistica_a["monedas"], json!([]), "{logistica_a:?}");
+    let opciones_a = e
+        .pedir(
+            Method::GET,
+            "/api/v1/logistica/opciones?desde=2026-11-01&hasta=2026-12-31",
+            None,
+            Some(&a),
+        )
+        .await
+        .cuerpo;
+    assert_eq!(opciones_a["productos"], json!([]), "{opciones_a:?}");
+    let detalle_de_b = e
+        .pedir(
+            Method::GET,
+            "/api/v1/logistica/producto?desde=2026-11-01&hasta=2026-12-31&producto=555",
+            None,
+            Some(&a),
+        )
+        .await;
+    assert_eq!(
+        detalle_de_b.estado,
+        StatusCode::NOT_FOUND,
+        "el producto de B no está en la logística de A"
+    );
+    let costos_de_b =
+        json!({ "tienda_id": fuente_b.id, "mes": "2026-11", "administrativos": 5_000, "publicidad": 0 });
+    let r = e
+        .pedir(
+            Method::PUT,
+            "/api/v1/costos-del-mes",
+            Some(costos_de_b.clone()),
+            Some(&b),
+        )
+        .await;
+    assert_eq!(r.estado, StatusCode::OK, "{:?}", r.cuerpo);
+    let r = e
+        .pedir(Method::PUT, "/api/v1/costos-del-mes", Some(costos_de_b), Some(&a))
+        .await;
+    assert_eq!(r.estado, StatusCode::NOT_FOUND, "la tienda de B no es de A");
+    let costos_a = e
+        .pedir(Method::GET, "/api/v1/costos-del-mes?mes=2026-11", None, Some(&a))
+        .await
+        .cuerpo;
+    assert!(
+        costos_a["tiendas"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["tienda_id"] != fuente_b.id && t["administrativos"].is_null()),
+        "{costos_a:?}"
+    );
+    let reporte_a = e
+        .pedir(
+            Method::GET,
+            "/api/v1/reporte?desde=2026-11-01&hasta=2026-12-31",
+            None,
+            Some(&a),
+        )
+        .await
+        .cuerpo;
+    assert_eq!(
+        (&reporte_a["total"]["total"], &reporte_a["dinero"]),
+        (&json!(0), &json!([])),
+        "ni los pedidos ni los costos de B"
     );
     let textos_a = e
         .pedir(Method::GET, "/api/v1/novedades/textos-sin-motivo", None, Some(&a))

@@ -216,7 +216,10 @@ pub(crate) struct MotivoContadoRespuesta {
 }
 
 /// Los motivos, con su valor si se pidió (`valores`: el de cada motivo y moneda).
-fn motivos(lista: Vec<MotivoContado>, valores: Option<&[ValorDeMotivo]>) -> Vec<MotivoContadoRespuesta> {
+pub(super) fn motivos(
+    lista: Vec<MotivoContado>,
+    valores: Option<&[ValorDeMotivo]>,
+) -> Vec<MotivoContadoRespuesta> {
     lista
         .into_iter()
         .map(|m| MotivoContadoRespuesta {

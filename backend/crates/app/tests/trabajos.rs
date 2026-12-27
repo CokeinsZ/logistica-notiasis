@@ -243,4 +243,5 @@ async fn pedir_un_trabajo_que_ya_esta_en_la_cola_lo_adelanta() {
         .await
         .unwrap();
     assert_eq!(total, 1);
+    e.terminar().await;
 }

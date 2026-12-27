@@ -20,11 +20,13 @@ use crate::aplicacion::puertos::{
 };
 use crate::dominio::cancelaciones::{FilaDeCancelados, ProductoDelOrigen, ValorDeMotivo};
 use crate::dominio::dinero::{PedidosDeMoneda, Sumas};
+use crate::dominio::logistica::Hoja;
 use crate::dominio::novedades::ConteosDeNovedades;
 use crate::dominio::rendimiento::{Cruce, TiempoDeEntrega};
 use crate::dominio::rentabilidad::FilaDeRentabilidad;
 use crate::dominio::{Periodo, PorGrupo, Resultado};
 use crate::infraestructura::dinero::{POR_DIA_DE_PRODUCTO, partes_de_producto};
+use crate::infraestructura::resultados::{DEL_PERIODO, EQUIPO, FRANJA, PERSONA, gestiones_de_confirmacion};
 
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct ReportesPg;
@@ -537,17 +539,8 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
     ) -> Result<Vec<ValorDeMotivo>, ErrorPersistencia> {
         // Los mismos cancelados de `cancelados` (el resultado que gana en cada pedido y día para el equipo), con el
         // total y la moneda de su pedido: los retirados no tienen valor.
-        let filas: Vec<(Option<String>, String, i64)> = sqlx::query_as(
-            "WITH g AS ( \
-               SELECT id, pedido_id, fecha_operacion, registrada_en, resultado, motivo_id, \
-                      CASE resultado WHEN 'confirmado' THEN 3 WHEN 'cancelado' THEN 2 ELSE 1 END AS prioridad \
-               FROM gestion.v_gestion \
-               WHERE empresa_id = $1 AND proceso = 'confirmacion' AND fecha_operacion BETWEEN $2 AND $3 \
-                 AND ($4::bigint IS NULL OR EXISTS (SELECT 1 FROM pedidos.v_fuente_del_pedido f \
-                      WHERE f.empresa_id = $1 AND f.id = v_gestion.pedido_id AND f.fuente_id = $4))), \
-             equipo AS ( \
-               SELECT DISTINCT ON (fecha_operacion, pedido_id) fecha_operacion, pedido_id, resultado, motivo_id \
-               FROM g ORDER BY fecha_operacion, pedido_id, prioridad DESC, registrada_en DESC, id DESC) \
+        let filas: Vec<(Option<String>, String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "WITH {g}, {EQUIPO} \
              SELECT motivo, moneda, sum(valor)::bigint FROM ( \
                SELECT m.nombre AS motivo, p.moneda, sum(p.total) AS valor \
                FROM equipo e \
@@ -561,7 +554,8 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
                  AND moneda IS NOT NULL AND valor IS NOT NULL \
                GROUP BY motivo, moneda \
              ) t GROUP BY motivo, moneda ORDER BY motivo, moneda",
-        )
+            g = gestiones_de_confirmacion(DEL_PERIODO),
+        )))
         .bind(empresa.valor())
         .bind(periodo.desde.to_sqlx())
         .bind(periodo.hasta.to_sqlx())
@@ -739,29 +733,13 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
         tienda: Option<i64>,
     ) -> Result<Vec<FilaDeResultados>, ErrorPersistencia> {
         // Como `gestion.v_resultado_diario` y `v_resultado_diario_equipo`, en una sola lectura.
-        let filas: Vec<(jiff_sqlx::Date, Option<i64>, String, i32, i64)> = sqlx::query_as(
-            "WITH g AS ( \
-               SELECT id, pedido_id, usuario_id, fecha_operacion, hora_operacion, registrada_en, \
-                      CASE resultado WHEN 'confirmado' THEN 'confirmado' WHEN 'cancelado' THEN 'cancelado' \
-                           ELSE 'gestionado' END AS resultado, \
-                      CASE resultado WHEN 'confirmado' THEN 3 WHEN 'cancelado' THEN 2 ELSE 1 END AS prioridad \
-               FROM gestion.v_gestion \
-               WHERE empresa_id = $1 AND proceso = 'confirmacion' AND fecha_operacion BETWEEN $2 AND $3 \
-                 AND ($4::bigint IS NULL OR EXISTS (SELECT 1 FROM pedidos.v_fuente_del_pedido f \
-                      WHERE f.empresa_id = $1 AND f.id = v_gestion.pedido_id AND f.fuente_id = $4))), \
-             persona AS ( \
-               SELECT DISTINCT ON (fecha_operacion, usuario_id, pedido_id) \
-                      fecha_operacion, usuario_id, resultado, hora_operacion \
-               FROM g ORDER BY fecha_operacion, usuario_id, pedido_id, prioridad DESC, registrada_en DESC, id DESC), \
-             equipo AS ( \
-               SELECT DISTINCT ON (fecha_operacion, pedido_id) \
-                      fecha_operacion, NULL::bigint AS usuario_id, resultado, hora_operacion \
-               FROM g ORDER BY fecha_operacion, pedido_id, prioridad DESC, registrada_en DESC, id DESC), \
+        let filas: Vec<(jiff_sqlx::Date, Option<i64>, String, i32, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "WITH {g}, {PERSONA}, {EQUIPO}, \
              vivos AS ( \
-               SELECT fecha_operacion AS fecha, usuario_id, resultado, \
-                      CASE WHEN hora_operacion < '12:00' THEN 0 WHEN hora_operacion < '18:00' THEN 1 ELSE 2 END AS franja, \
-                      count(*) AS pedidos \
-               FROM (SELECT * FROM persona UNION ALL SELECT * FROM equipo) r \
+               SELECT fecha_operacion AS fecha, usuario_id, resultado, {FRANJA} AS franja, count(*) AS pedidos \
+               FROM (SELECT fecha_operacion, usuario_id, resultado, hora_operacion FROM persona \
+                     UNION ALL \
+                     SELECT fecha_operacion, NULL::bigint, resultado, hora_operacion FROM equipo) r \
                GROUP BY 1, 2, 3, 4) \
              SELECT fecha, usuario_id, resultado, franja, sum(pedidos)::bigint FROM ( \
                SELECT * FROM vivos \
@@ -770,7 +748,8 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
                FROM reportes.resultados_borrados WHERE empresa_id = $1 AND fecha BETWEEN $2 AND $3 \
                  AND ($4::bigint IS NULL OR fuente_id = $4) \
              ) t GROUP BY 1, 2, 3, 4",
-        )
+            g = gestiones_de_confirmacion(DEL_PERIODO),
+        )))
         .bind(empresa.valor())
         .bind(periodo.desde.to_sqlx())
         .bind(periodo.hasta.to_sqlx())
@@ -843,17 +822,8 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
     ) -> Result<Vec<FilaDeCancelados>, ErrorPersistencia> {
         // El resultado que gana en cada pedido y día para el equipo, como en `resultados`; si es un cancelado, su
         // motivo (el del último cancelado de ese día). Un pedido cuenta una vez en cada producto que lleva.
-        let filas: Vec<(bool, Option<i64>, Option<String>, Option<String>, i64)> = sqlx::query_as(
-            "WITH g AS ( \
-               SELECT id, pedido_id, fecha_operacion, registrada_en, resultado, motivo_id, \
-                      CASE resultado WHEN 'confirmado' THEN 3 WHEN 'cancelado' THEN 2 ELSE 1 END AS prioridad \
-               FROM gestion.v_gestion \
-               WHERE empresa_id = $1 AND proceso = 'confirmacion' AND fecha_operacion BETWEEN $2 AND $3 \
-                 AND ($4::bigint IS NULL OR EXISTS (SELECT 1 FROM pedidos.v_fuente_del_pedido f \
-                      WHERE f.empresa_id = $1 AND f.id = v_gestion.pedido_id AND f.fuente_id = $4))), \
-             equipo AS ( \
-               SELECT DISTINCT ON (fecha_operacion, pedido_id) fecha_operacion, pedido_id, resultado, motivo_id \
-               FROM g ORDER BY fecha_operacion, pedido_id, prioridad DESC, registrada_en DESC, id DESC), \
+        let filas: Vec<(bool, Option<i64>, Option<String>, Option<String>, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "WITH {g}, {EQUIPO}, \
              cancelados AS ( \
                SELECT e.fecha_operacion AS fecha, e.pedido_id, m.nombre AS motivo \
                FROM equipo e LEFT JOIN gestion.v_motivo m ON m.empresa_id = $1 AND m.id = e.motivo_id \
@@ -878,7 +848,8 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
                WHERE empresa_id = $1 AND fecha BETWEEN $2 AND $3 AND ($4::bigint IS NULL OR fuente_id = $4) \
                GROUP BY producto_id_externo, nombre_producto, motivo \
              ) t GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4",
-        )
+            g = gestiones_de_confirmacion(DEL_PERIODO),
+        )))
         .bind(empresa.valor())
         .bind(periodo.desde.to_sqlx())
         .bind(periodo.hasta.to_sqlx())
@@ -914,5 +885,26 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
         tienda: Option<i64>,
     ) -> Result<ConteosDeNovedades, ErrorPersistencia> {
         super::novedades::conteos(c, empresa, periodo, tienda).await
+    }
+
+    async fn logistica(
+        &self,
+        c: &mut UnidadDeTrabajo,
+        empresa: IdEmpresa,
+        periodo: Periodo,
+        tienda: Option<i64>,
+        ahora: jiff::Timestamp,
+    ) -> Result<Vec<Hoja>, ErrorPersistencia> {
+        super::logistica::hojas(c, empresa, periodo, tienda, ahora).await
+    }
+
+    async fn proveedor(
+        &self,
+        c: &mut UnidadDeTrabajo,
+        empresa: IdEmpresa,
+        producto_id_externo: i64,
+        hoy: Date,
+    ) -> Result<Option<String>, ErrorPersistencia> {
+        super::otros_modulos::proveedor(c, empresa, producto_id_externo, hoy).await
     }
 }

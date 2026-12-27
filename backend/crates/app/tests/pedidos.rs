@@ -155,6 +155,7 @@ async fn registrar_crea_los_nuevos_y_solo_toca_los_que_cambiaron() {
             actualizados: 0,
             cambios_de_grupo: 0,
             estados_nuevos: vec!["PENDIENTE CONFIRMACION".into()],
+            dinero_sin_avisar: false,
         }
     );
 

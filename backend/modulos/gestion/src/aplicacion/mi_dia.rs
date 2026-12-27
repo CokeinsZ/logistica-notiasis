@@ -18,7 +18,8 @@ use jiff::civil::Date;
 use nucleo::{IdEmpresa, IdUsuario};
 
 use super::puertos::{NotasDelPedido, Resultados};
-use super::{CasosDeUso, ErrorGestion, Momento, Vista};
+use super::reparto::Asignados;
+use super::{CasosDeUso, ErrorGestion, Vista};
 use crate::dominio::alertas::{Alertas, PedidoDelCliente, ReglasDeAlertas};
 use crate::dominio::asignacion::{Asignacion, Cuenta, ParaLaPersona};
 use crate::dominio::mi_dia::{
@@ -233,39 +234,16 @@ impl<C: Send> CasosDeUso<C> {
         consulta: ConsultaMiDia,
     ) -> Result<MiDia, ErrorGestion> {
         let vista = Self::exigir_gestion(actor)?;
-        let ver = match consulta.ver {
-            Some(ver) if !actor.es_administrador() && ver != Ver::Persona(actor.usuario) => {
-                return Err(ErrorGestion::SinPermiso);
-            }
-            Some(ver) => ver,
-            None if actor.es_administrador() => Ver::Equipo,
-            None => Ver::Persona(actor.usuario),
-        };
+        let ver = a_quien_ve(actor, consulta.ver)?;
         let empresa = actor.empresa;
         let mut c = self.transacciones.iniciar(actor.alcance()).await?;
         let (momento, ajustes) = self.momento(&mut c, empresa).await?;
-        let Momento { hoy, .. } = momento;
+        let hoy = momento.hoy;
         let todos = self.pendientes(&mut c, empresa, actor.tienda(), hoy).await?;
         let ids_pendientes: HashSet<i64> = todos.iter().map(|p| p.pedido.id).collect();
         let ids: Vec<i64> = ids_pendientes.iter().copied().collect();
         let asignados = self.asignados(&mut c, empresa, &ids, momento.ahora).await?;
-        let pendientes: Vec<Pendiente> = match ver {
-            Ver::Equipo => todos,
-            Ver::Persona(persona) => todos
-                .into_iter()
-                .filter_map(|mut p| {
-                    let marco = p.estado.marca.as_ref().map(|m| m.usuario);
-                    if !asignados.lo_ve(persona, &p.pedido, marco) {
-                        return None;
-                    }
-                    p.tomado_por_otra = matches!(
-                        asignados.para(persona, &p.pedido),
-                        ParaLaPersona::TomadoPorOtra(_)
-                    );
-                    Some(p)
-                })
-                .collect(),
-        };
+        let pendientes = los_que_ve(todos, ver, &asignados);
         let (elegidos, coinciden) = seleccionar(&pendientes, &consulta.criterios, hoy, MAXIMO_DE_TARJETAS);
         let ids: Vec<i64> = elegidos.iter().map(|p| p.pedido.id).collect();
 
@@ -279,65 +257,16 @@ impl<C: Send> CasosDeUso<C> {
             .alertas(&mut c, empresa, ajustes.alertas, vista.clientes, &pedidos)
             .await?;
         let mut notas = self.repositorio.notas_de(&mut c, empresa, &ids).await?;
+        let de_hoy = PendientesDeHoy {
+            hoy,
+            visibles: &pendientes,
+            todos: &ids_pendientes,
+        };
+        let (hoy_resultados, progreso) = self
+            .progreso_de_hoy(&mut c, actor, ver, de_hoy, &asignados)
+            .await?;
 
-        let usuario = match ver {
-            Ver::Persona(u) => Some(u),
-            Ver::Equipo => None,
-        };
-        let mut resultados = self.repositorio.resultados(&mut c, empresa, hoy, usuario).await?;
-        let mut marcados = self.repositorio.marcados_el_dia(&mut c, empresa, hoy).await?;
-        if let Some(tienda) = actor.tienda() {
-            let ids: Vec<i64> = resultados
-                .iter()
-                .map(|(id, _)| *id)
-                .chain(marcados.iter().copied())
-                .collect();
-            let de_la_tienda: HashSet<i64> = self
-                .otros
-                .de_la_cuenta(&mut c, empresa, tienda, &ids)
-                .await?
-                .into_iter()
-                .collect();
-            resultados.retain(|(id, _)| de_la_tienda.contains(id));
-            marcados.retain(|id| de_la_tienda.contains(id));
-        }
-        let hoy_resultados = Resultados::de(resultados.into_iter().map(|(_, r)| r));
-        let en_ruta: HashSet<i64> = pendientes
-            .iter()
-            .filter(|p| p.lugar(hoy) == Lugar::Ruta)
-            .map(|p| p.pedido.id)
-            .collect();
-        marcados.retain(|id| !en_ruta.contains(id));
-        let marcados_hoy = match ver {
-            Ver::Equipo => marcados.len(),
-            Ver::Persona(persona) => {
-                // Lo que sigue pendiente (por pasar a Dropi) cuenta si lo ve; lo que ya salió, si es de sus cuentas.
-                let visibles: HashSet<i64> = pendientes.iter().map(|p| p.pedido.id).collect();
-                let salieron: Vec<i64> = marcados
-                    .iter()
-                    .copied()
-                    .filter(|id| !ids_pendientes.contains(id))
-                    .collect();
-                let siguen = marcados.iter().filter(|id| visibles.contains(id)).count();
-                let de_sus_cuentas = if asignados.carteras.hay() && !salieron.is_empty() {
-                    self.otros
-                        .pedidos(&mut c, empresa, &salieron)
-                        .await?
-                        .iter()
-                        .filter(|p| asignados.carteras.atiende(persona, asignados.cuenta(p)))
-                        .count()
-                } else {
-                    salieron.len()
-                };
-                siguen + de_sus_cuentas
-            }
-        };
-        let progreso = Progreso {
-            hechos: hoy_resultados.total(),
-            total: u32::try_from(en_ruta.len() + marcados_hoy).unwrap_or(u32::MAX),
-        };
-
-        let mut usuarios: Vec<IdUsuario> = elegidos
+        let usuarios: Vec<IdUsuario> = elegidos
             .iter()
             .flat_map(|p| {
                 p.estado
@@ -357,43 +286,16 @@ impl<C: Send> CasosDeUso<C> {
             Ver::Persona(persona) => asignados.cuentas_de(persona),
             Ver::Equipo => None,
         };
-        let mut asignaciones = asignados.asignaciones;
-        let personas = if actor.es_administrador() {
-            let mut personas = asignados.personas;
-            for u in self.repositorio.quienes_gestionaron(&mut c, empresa, hoy).await? {
-                if !personas.iter().any(|(p, _)| *p == u) {
-                    usuarios.push(u);
-                    personas.push((u, String::new()));
-                }
-            }
-            if let Ver::Persona(u) = ver
-                && !personas.iter().any(|(p, _)| *p == u)
-            {
-                usuarios.push(u);
-                personas.push((u, String::new()));
-            }
-            personas
-        } else {
-            Vec::new()
-        };
-        usuarios.sort_unstable();
-        usuarios.dedup();
-        let nombres = self.equipo.nombres(&mut c, empresa, &usuarios).await?;
+        let Asignados {
+            personas: quienes_confirman,
+            mut asignaciones,
+            ..
+        } = asignados;
+        let (personas, nombres) = self
+            .personas_y_nombres(&mut c, actor, ver, hoy, usuarios, quienes_confirman)
+            .await?;
         self.transacciones.confirmar(c).await?;
 
-        let mut personas: Vec<(IdUsuario, String)> = personas
-            .into_iter()
-            .map(|(u, nombre)| {
-                let nombre = if nombre.is_empty() {
-                    nombres.get(&u).cloned().unwrap_or_default()
-                } else {
-                    nombre
-                };
-                (u, nombre)
-            })
-            .filter(|(_, nombre)| !nombre.is_empty())
-            .collect();
-        personas.sort_by_key(|(_, nombre)| nucleo::texto::normalizar(nombre));
         let tarjetas = elegidos
             .into_iter()
             .map(|p| Tarjeta {
@@ -420,6 +322,133 @@ impl<C: Send> CasosDeUso<C> {
             monto_anticipo: ajustes.monto_anticipo,
             atiende,
         })
+    }
+
+    /// GES-04 · Lo de hoy de quien se ve: sus resultados (con una tienda, solo los de sus pedidos) y el avance: lo hecho
+    /// de lo que hay en ruta más lo que se marcó hoy. Quien confirma cuenta lo marcado que sigue pendiente si lo ve, y
+    /// lo que ya salió si es de sus cuentas.
+    async fn progreso_de_hoy(
+        &self,
+        c: &mut C,
+        actor: &ActorDeEmpresa,
+        ver: Ver,
+        de_hoy: PendientesDeHoy<'_>,
+        asignados: &Asignados,
+    ) -> Result<(Resultados, Progreso), ErrorGestion> {
+        let PendientesDeHoy {
+            hoy,
+            visibles: pendientes,
+            todos: ids_pendientes,
+        } = de_hoy;
+        let empresa = actor.empresa;
+        let usuario = match ver {
+            Ver::Persona(u) => Some(u),
+            Ver::Equipo => None,
+        };
+        let mut resultados = self.repositorio.resultados(c, empresa, hoy, usuario).await?;
+        let mut marcados = self.repositorio.marcados_el_dia(c, empresa, hoy).await?;
+        if let Some(tienda) = actor.tienda() {
+            let ids: Vec<i64> = resultados
+                .iter()
+                .map(|(id, _)| *id)
+                .chain(marcados.iter().copied())
+                .collect();
+            let de_la_tienda: HashSet<i64> = self
+                .otros
+                .de_la_cuenta(c, empresa, tienda, &ids)
+                .await?
+                .into_iter()
+                .collect();
+            resultados.retain(|(id, _)| de_la_tienda.contains(id));
+            marcados.retain(|id| de_la_tienda.contains(id));
+        }
+        let hoy_resultados = Resultados::de(resultados.into_iter().map(|(_, r)| r));
+        let en_ruta: HashSet<i64> = pendientes
+            .iter()
+            .filter(|p| p.lugar(hoy) == Lugar::Ruta)
+            .map(|p| p.pedido.id)
+            .collect();
+        marcados.retain(|id| !en_ruta.contains(id));
+        let marcados_hoy = match ver {
+            Ver::Equipo => marcados.len(),
+            Ver::Persona(persona) => {
+                let visibles: HashSet<i64> = pendientes.iter().map(|p| p.pedido.id).collect();
+                let salieron: Vec<i64> = marcados
+                    .iter()
+                    .copied()
+                    .filter(|id| !ids_pendientes.contains(id))
+                    .collect();
+                let siguen = marcados.iter().filter(|id| visibles.contains(id)).count();
+                let de_sus_cuentas = if asignados.carteras.hay() && !salieron.is_empty() {
+                    self.otros
+                        .pedidos(c, empresa, &salieron)
+                        .await?
+                        .iter()
+                        .filter(|p| asignados.carteras.atiende(persona, asignados.cuenta(p)))
+                        .count()
+                } else {
+                    salieron.len()
+                };
+                siguen + de_sus_cuentas
+            }
+        };
+        let progreso = Progreso {
+            hechos: hoy_resultados.total(),
+            total: u32::try_from(en_ruta.len() + marcados_hoy).unwrap_or(u32::MAX),
+        };
+        Ok((hoy_resultados, progreso))
+    }
+
+    /// Los nombres de las personas de las tarjetas y, para un administrador, a quién puede ver: quienes confirman, quienes
+    /// gestionaron hoy y la persona que está viendo, por nombre.
+    async fn personas_y_nombres(
+        &self,
+        c: &mut C,
+        actor: &ActorDeEmpresa,
+        ver: Ver,
+        hoy: Date,
+        mut usuarios: Vec<IdUsuario>,
+        quienes_confirman: Vec<(IdUsuario, String)>,
+    ) -> Result<(Vec<(IdUsuario, String)>, HashMap<IdUsuario, String>), ErrorGestion> {
+        let empresa = actor.empresa;
+        let personas = if actor.es_administrador() {
+            let mut personas = quienes_confirman;
+            let ademas = self
+                .repositorio
+                .quienes_gestionaron(c, empresa, hoy)
+                .await?
+                .into_iter()
+                .chain(match ver {
+                    Ver::Persona(u) => Some(u),
+                    Ver::Equipo => None,
+                });
+            for u in ademas {
+                if !personas.iter().any(|(p, _)| *p == u) {
+                    usuarios.push(u);
+                    personas.push((u, String::new()));
+                }
+            }
+            personas
+        } else {
+            Vec::new()
+        };
+        usuarios.sort_unstable();
+        usuarios.dedup();
+        let nombres = self.equipo.nombres(c, empresa, &usuarios).await?;
+        let mut personas: Vec<(IdUsuario, String)> = personas
+            .into_iter()
+            .map(|(u, nombre)| {
+                let nombre = if nombre.is_empty() {
+                    nombres.get(&u).cloned().unwrap_or_default()
+                } else {
+                    nombre
+                };
+                (u, nombre)
+            })
+            .filter(|(_, nombre)| !nombre.is_empty())
+            .collect();
+        personas.sort_by_key(|(_, nombre)| nucleo::texto::normalizar(nombre));
+        Ok((personas, nombres))
     }
 
     /// GES-20 · Lo marcado que Dropi aún muestra pendiente, de la marca más vieja a la más nueva, con el número
@@ -474,5 +503,48 @@ impl<C: Send> CasosDeUso<C> {
             vista,
             minutos_espera: ajustes.minutos_espera_reflejo,
         })
+    }
+}
+
+/// Los pendientes de hoy: los que ve quien se ve y los números de todos (también los que no ve).
+#[derive(Debug, Clone, Copy)]
+struct PendientesDeHoy<'a> {
+    hoy: Date,
+    visibles: &'a [Pendiente],
+    todos: &'a HashSet<i64>,
+}
+
+/// GES-01 · A quién se ve: lo pedido (otra persona o el equipo, solo un administrador) o, sin pedirlo, el equipo para un
+/// administrador y la propia persona para quien confirma.
+fn a_quien_ve(actor: &ActorDeEmpresa, pedido: Option<Ver>) -> Result<Ver, ErrorGestion> {
+    match pedido {
+        Some(ver) if !actor.es_administrador() && ver != Ver::Persona(actor.usuario) => {
+            Err(ErrorGestion::SinPermiso)
+        }
+        Some(ver) => Ok(ver),
+        None if actor.es_administrador() => Ok(Ver::Equipo),
+        None => Ok(Ver::Persona(actor.usuario)),
+    }
+}
+
+/// GES-15 y GES-16 · Los pendientes que ve: el equipo, todos; una persona, los que le tocan (ver `reparto`), marcando los
+/// que tomó otra.
+fn los_que_ve(todos: Vec<Pendiente>, ver: Ver, asignados: &Asignados) -> Vec<Pendiente> {
+    match ver {
+        Ver::Equipo => todos,
+        Ver::Persona(persona) => todos
+            .into_iter()
+            .filter_map(|mut p| {
+                let marco = p.estado.marca.as_ref().map(|m| m.usuario);
+                if !asignados.lo_ve(persona, &p.pedido, marco) {
+                    return None;
+                }
+                p.tomado_por_otra = matches!(
+                    asignados.para(persona, &p.pedido),
+                    ParaLaPersona::TomadoPorOtra(_)
+                );
+                Some(p)
+            })
+            .collect(),
     }
 }

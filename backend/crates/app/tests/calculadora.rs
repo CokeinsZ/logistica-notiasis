@@ -198,6 +198,7 @@ async fn las_cifras_salen_de_los_pedidos_del_tablero_cada_moneda_aparte_y_el_din
             r.cuerpo
         );
     }
+    e.terminar().await;
 }
 
 #[tokio::test]
@@ -262,4 +263,5 @@ async fn el_borrado_mensual_deja_las_mismas_cifras_y_lo_borrado_sin_flete_no_cue
         json!({ "moneda": "COP", "confirmados": 6, "decididos": 7, "terminados": 5, "confirmacion": 85.7,
                 "entrega": 80.0, "precio": 118_333, "flete": 22_500 })
     );
+    e.terminar().await;
 }

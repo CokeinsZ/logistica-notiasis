@@ -453,3 +453,201 @@ details.cortes-detalle summary {
 .indicador.de-texto {
   min-width: 0;
 }
+
+/* LOG-01 a LOG-11 · La logística: la tabla en árbol con columnas de ancho fijo que se ensanchan, el punto de color de
+   las efectividades, la comparación debajo de cada valor y los filtros de selección múltiple. */
+.controles-de-logistica,
+.filtros-de-logistica {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 14px;
+  margin: 8px 0;
+  font-size: 13px;
+  color: var(--tenue);
+}
+.controles-de-logistica label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.controles-de-logistica select,
+.controles-de-logistica input {
+  border: 1px solid var(--linea);
+  background: var(--tarjeta);
+  color: var(--tinta);
+  border-radius: 9px;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 14px;
+  max-width: 100%;
+}
+.controles-de-logistica input {
+  width: 110px;
+}
+.filtro-multiple {
+  position: relative;
+}
+.filtro-multiple summary {
+  cursor: pointer;
+  border: 1px solid var(--linea);
+  background: var(--tarjeta);
+  color: var(--tinta);
+  border-radius: 9px;
+  padding: 6px 10px;
+  font-size: 14px;
+  list-style: none;
+}
+.filtro-multiple-panel {
+  position: absolute;
+  z-index: 5;
+  margin-top: 4px;
+  width: min(300px, calc(100vw - 32px));
+  background: var(--tarjeta);
+  border: 1px solid var(--linea);
+  border-radius: 12px;
+  padding: 10px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
+}
+.filtro-multiple-panel input[type='search'] {
+  width: 100%;
+  border: 1px solid var(--linea);
+  background: var(--tarjeta);
+  color: var(--tinta);
+  border-radius: 9px;
+  padding: 6px 8px;
+  font: inherit;
+}
+.filtro-multiple-lista {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  color: var(--tinta);
+}
+.filtro-multiple-lista label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+}
+.tabla-logistica {
+  table-layout: fixed;
+  min-width: 100%;
+}
+.tabla-logistica th,
+.tabla-logistica td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tabla-logistica thead th {
+  position: relative;
+  white-space: normal;
+  vertical-align: bottom;
+}
+.tabla-logistica .columna-nombre {
+  text-align: left;
+}
+.ajustar-ancho {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 8px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+}
+.ajustar-ancho:hover,
+.ajustar-ancho:focus-visible {
+  background: var(--linea);
+  outline: 2px solid var(--tinta);
+  outline-offset: -2px;
+}
+.abrir-fila {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 0 4px 0 0;
+}
+.tabla-logistica td .antes {
+  display: block;
+  font-size: 11px;
+  color: var(--tenue);
+  white-space: nowrap;
+}
+.semaforo-verde::before,
+.semaforo-amarillo::before,
+.semaforo-naranja::before,
+.semaforo-rojo::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.semaforo-verde::before {
+  background: var(--semaforo-verde);
+}
+.semaforo-amarillo::before {
+  background: var(--semaforo-amarillo);
+}
+.semaforo-naranja::before {
+  background: var(--semaforo-naranja);
+}
+.semaforo-rojo::before {
+  background: var(--semaforo-rojo);
+}
+
+/* CAJ-05 · El reporte impreso o guardado en PDF desde el navegador: sin el encabezado, los filtros ni los botones; las
+   tablas, enteras; y sin partir una tarjeta ni una fila entre dos hojas. Los colores van en claro (tokens.css). */
+@media print {
+  @page {
+    margin: 12mm;
+  }
+  body:has(.reporte) .encabezado,
+  .reporte .no-imprimir,
+  .reporte dialog {
+    display: none;
+  }
+  .reporte .indicadores {
+    grid-template-columns: repeat(5, 1fr);
+  }
+  .reporte .indicador,
+  .reporte .tabla tr {
+    break-inside: avoid;
+  }
+  .reporte h3.parte {
+    break-after: avoid;
+  }
+  .reporte .indicador {
+    padding: 6px 8px;
+  }
+  .reporte .indicador strong,
+  .reporte .indicador .monto {
+    font-size: 15px;
+  }
+  .reporte .desplazable {
+    overflow: visible;
+  }
+  .reporte .tabla {
+    font-size: 9px;
+  }
+  .reporte .tabla th,
+  .reporte .tabla td {
+    padding: 4px 3px;
+  }
+  /* El navegador repite el pie en cada hoja: el total va solo al final. */
+  .reporte .tabla tfoot {
+    display: table-row-group;
+  }
+}
+
+/* CAJ-01 · El diálogo de los costos: aire entre el mes y las tiendas. */
+.costos-de-tienda {
+  margin-top: 12px;
+}

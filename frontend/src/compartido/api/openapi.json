@@ -920,6 +920,103 @@
         }
       }
     },
+    "/api/v1/costos-del-mes": {
+      "get": {
+        "tags": [
+          "reportes"
+        ],
+        "summary": "Los costos de un mes de cada tienda (CAJ-01), con el valor de sus pedidos creados en ese mes. En la tienda de trabajo\no en todas. Solo administradores.",
+        "operationId": "costos_del_mes",
+        "parameters": [
+          {
+            "name": "mes",
+            "in": "query",
+            "description": "El mes (AAAA-MM). Sin él, el de hoy.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Correcto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostosDelMesRespuesta"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No es administrador (sin_permiso)",
+            "content": {
+              "application/problem+json": {}
+            }
+          },
+          "422": {
+            "description": "Un mes mal escrito (datos_invalidos)",
+            "content": {
+              "application/problem+json": {}
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "reportes"
+        ],
+        "summary": "Escribir los costos de una tienda en un mes (CAJ-01): los de todo el mes; a un periodo que no lo cubre entero le toca\nsu parte por días. Queda en la auditoría. Si otra persona los cambió antes, 409. Solo administradores.",
+        "operationId": "guardar_costos_del_mes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CostosDelMesPeticion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Correcto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostosDeTiendaRespuesta"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No es administrador (sin_permiso)",
+            "content": {
+              "application/problem+json": {}
+            }
+          },
+          "404": {
+            "description": "Esa tienda no es de la empresa (tienda_no_encontrada)",
+            "content": {
+              "application/problem+json": {}
+            }
+          },
+          "409": {
+            "description": "Otra persona los cambió (registro_cambiado)",
+            "content": {
+              "application/problem+json": {}
+            }
+          },
+          "422": {
+            "description": "Un valor o un mes inválidos (datos_invalidos)",
+            "content": {
+              "application/problem+json": {}
+            }
+          }
+        }
+      }
+    },
     "/api/v1/desempeno": {
       "get": {
         "tags": [
@@ -2674,6 +2771,236 @@
           },
           "404": {
             "description": "No existe",
+            "content": {
+              "application/problem+json": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/logistica": {
+      "post": {
+        "tags": [
+          "reportes"
+        ],
+        "summary": "Un nivel de la logística (LOG-01 a LOG-05, LOG-07, LOG-10): de los pedidos confirmados creados en el periodo (también\nlos borrados), en la tienda y la moneda de trabajo, las filas de la dimensión que sigue a la ruta en la vista, con\ncómo terminaron, sus tiempos, sus efectividades y su dinero, y su total (la suma de las filas). Con `comparar`, lo\ndel mismo rango de días en ese mes. Con un rango, solo las filas del primer nivel que caen en él. Pide\n`ver_pedidos`; el dinero, `ver_valores`.",
+        "operationId": "nivel_de_logistica",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NivelDeLogisticaPeticion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Correcto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NivelDeLogisticaRespuesta"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin `ver_pedidos` (sin_permiso)",
+            "content": {
+              "application/problem+json": {}
+            }
+          },
+          "422": {
+            "description": "Una fecha, un mes, una moneda, un rango o una ruta inválidos (datos_invalidos)",
+            "content": {
+              "application/problem+json": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/logistica/exportacion.xlsx": {
+      "post": {
+        "tags": [
+          "reportes"
+        ],
+        "summary": "Descargar en Excel la vista de logística (LOG-09): el árbol completo, cada fila con su nivel, con los filtros, el\nrango y las columnas que se ven (las de dinero, solo con `ver_valores`) y, si se compara, las del mes comparado; al\nfinal, el total. Pide `exportar`.",
+        "operationId": "excel_de_logistica",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExcelDeLogisticaPeticion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "El libro de Excel",
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {}
+            }
+          },
+          "403": {
+            "description": "Sin `ver_pedidos` o sin `exportar` (sin_permiso)",
+            "content": {
+              "application/problem+json": {}
+            }
+          },
+          "422": {
+            "description": "Datos inválidos (datos_invalidos)",
+            "content": {
+              "application/problem+json": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/logistica/opciones": {
+      "get": {
+        "tags": [
+          "reportes"
+        ],
+        "summary": "Lo que se puede elegir en los filtros de la logística (LOG-06): los productos, transportadoras, departamentos y\nciudades de los pedidos confirmados del periodo, en la tienda y la moneda de trabajo, por nombre. Pide\n`ver_pedidos`.",
+        "operationId": "opciones_de_logistica",
+        "parameters": [
+          {
+            "name": "desde",
+            "in": "query",
+            "description": "El primer día (AAAA-MM-DD).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "hasta",
+            "in": "query",
+            "description": "El último día (AAAA-MM-DD).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "moneda",
+            "in": "query",
+            "description": "La moneda (ISO 4217).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "producto",
+            "in": "query",
+            "description": "Solo en el detalle: la clave del producto.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Correcto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpcionesDeLogisticaRespuesta"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin `ver_pedidos` (sin_permiso)",
+            "content": {
+              "application/problem+json": {}
+            }
+          },
+          "422": {
+            "description": "Una fecha o una moneda inválidas (datos_invalidos)",
+            "content": {
+              "application/problem+json": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/logistica/producto": {
+      "get": {
+        "tags": [
+          "reportes"
+        ],
+        "summary": "El detalle de un producto en la logística (LOG-08): su proveedor, cómo terminaron sus pedidos confirmados del\nperiodo, su dinero (con `ver_valores`) y lo mismo por transportadora. Pide `ver_pedidos`.",
+        "operationId": "producto_de_logistica",
+        "parameters": [
+          {
+            "name": "desde",
+            "in": "query",
+            "description": "El primer día (AAAA-MM-DD).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "hasta",
+            "in": "query",
+            "description": "El último día (AAAA-MM-DD).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "moneda",
+            "in": "query",
+            "description": "La moneda (ISO 4217).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "producto",
+            "in": "query",
+            "description": "Solo en el detalle: la clave del producto.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Correcto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetalleDeProductoRespuesta"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin `ver_pedidos` (sin_permiso)",
+            "content": {
+              "application/problem+json": {}
+            }
+          },
+          "404": {
+            "description": "Sin pedidos de ese producto en el periodo (producto_no_encontrado)",
+            "content": {
+              "application/problem+json": {}
+            }
+          },
+          "422": {
+            "description": "Sin producto, o una fecha o una moneda inválidas (datos_invalidos)",
             "content": {
               "application/problem+json": {}
             }
@@ -5848,6 +6175,148 @@
         }
       }
     },
+    "/api/v1/reporte": {
+      "get": {
+        "tags": [
+          "reportes"
+        ],
+        "summary": "El reporte del periodo (CAJ-05): los pedidos creados en él (también los borrados) y por día; con `ver_valores`, en\ncada moneda, su valor, sus promedios, la proyección de lo que no ha terminado (CAJ-02) y la caja con los costos del\nmes (CAJ-03); con `ver_desempeno`, los motivos de cancelación. Sin fechas, el de hoy; hasta dos años. Pide\n`ver_pedidos`.",
+        "operationId": "reporte",
+        "parameters": [
+          {
+            "name": "desde",
+            "in": "query",
+            "description": "El primer día (AAAA-MM-DD).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "hasta",
+            "in": "query",
+            "description": "El último día (AAAA-MM-DD).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "confirmacion",
+            "in": "query",
+            "description": "El % de los pendientes que se espera confirmar, de 0 a 100. Sin él, el real de cada moneda.",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "devolucion",
+            "in": "query",
+            "description": "El % de los confirmados que se espera que se devuelvan, de 0 a 100. Sin él, el real de cada moneda.",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Correcto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReporteRespuesta"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin `ver_pedidos` (sin_permiso)",
+            "content": {
+              "application/problem+json": {}
+            }
+          },
+          "422": {
+            "description": "Una fecha o un porcentaje inválidos, o un periodo de más de dos años (datos_invalidos)",
+            "content": {
+              "application/problem+json": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reporte/exportacion.xlsx": {
+      "get": {
+        "tags": [
+          "reportes"
+        ],
+        "summary": "Descargar en Excel el reporte del periodo (CAJ-06), con lo mismo que la pantalla: «Resumen», «Pedidos por día» y, con\n`ver_desempeno`, «Cancelaciones». Pide `ver_pedidos` y `exportar`.",
+        "operationId": "excel_del_reporte",
+        "parameters": [
+          {
+            "name": "desde",
+            "in": "query",
+            "description": "El primer día (AAAA-MM-DD).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "hasta",
+            "in": "query",
+            "description": "El último día (AAAA-MM-DD).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "confirmacion",
+            "in": "query",
+            "description": "El % de los pendientes que se espera confirmar, de 0 a 100. Sin él, el real de cada moneda.",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "devolucion",
+            "in": "query",
+            "description": "El % de los confirmados que se espera que se devuelvan, de 0 a 100. Sin él, el real de cada moneda.",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "El libro de Excel",
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {}
+            }
+          },
+          "403": {
+            "description": "Sin `ver_pedidos` o sin `exportar` (sin_permiso)",
+            "content": {
+              "application/problem+json": {}
+            }
+          },
+          "422": {
+            "description": "Datos inválidos (datos_invalidos)",
+            "content": {
+              "application/problem+json": {}
+            }
+          }
+        }
+      }
+    },
     "/api/v1/seguimiento": {
       "get": {
         "tags": [
@@ -6994,6 +7463,73 @@
           }
         }
       },
+      "CajaRespuesta": {
+        "type": "object",
+        "description": "CAJ-03 · El resumen de caja, en la unidad menor.",
+        "required": [
+          "ingreso",
+          "devoluciones_cobradas",
+          "administrativos",
+          "publicidad",
+          "utilidad_recibida",
+          "entregados_sin_ganancia"
+        ],
+        "properties": {
+          "administrativos": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Los costos que le tocan al periodo (CAJ-01)."
+          },
+          "devoluciones_cobradas": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Los fletes de los devueltos."
+          },
+          "entregados_sin_ganancia": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Los entregados sin ganancia (les falta el costo): el ingreso no los cuenta.",
+            "minimum": 0
+          },
+          "ingreso": {
+            "type": "integer",
+            "format": "int64",
+            "description": "La ganancia de los entregados."
+          },
+          "proyectada_sobre_la_inversion": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "publicidad": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "recibida_sobre_la_inversion": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Sobre los costos, en %. `null` sin costos."
+          },
+          "utilidad_proyectada": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "La recibida más la utilidad de la proyección. `null` sin proyección."
+          },
+          "utilidad_recibida": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Ingreso − devoluciones cobradas − costos."
+          }
+        }
+      },
       "CambioContrasenaPeticion": {
         "type": "object",
         "required": [
@@ -7126,6 +7662,28 @@
           }
         }
       },
+      "CancelacionesDelReporteRespuesta": {
+        "type": "object",
+        "description": "Los pedidos que el equipo canceló en el periodo (REP-07), por motivo.",
+        "required": [
+          "cancelados",
+          "motivos"
+        ],
+        "properties": {
+          "cancelados": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "motivos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MotivoContadoRespuesta"
+            },
+            "description": "Los de más pedidos primero; «sin motivo» (`null`), al final."
+          }
+        }
+      },
       "CarteraPeticion": {
         "type": "object",
         "description": "La cartera entera de una persona, con la `version` de la pantalla del reparto.",
@@ -7181,6 +7739,17 @@
             ]
           }
         }
+      },
+      "CifraDeLogistica": {
+        "type": "string",
+        "description": "La cifra por la que se filtran las filas del primer nivel (LOG-10).",
+        "enum": [
+          "efectividad",
+          "devolucion",
+          "confirmados",
+          "flete_promedio",
+          "ganancia_neta"
+        ]
       },
       "CifrasDeEfectividadRespuesta": {
         "type": "object",
@@ -7639,6 +8208,30 @@
           }
         }
       },
+      "ColumnaDeLogistica": {
+        "type": "string",
+        "description": "Una columna de la tabla (LOG-09, LOG-11).",
+        "enum": [
+          "confirmados",
+          "porcentaje_del_total",
+          "en_curso",
+          "entregados",
+          "devueltos",
+          "perdidos",
+          "efectividad",
+          "efectividad_sobre_confirmados",
+          "devolucion",
+          "dias_hasta_confirmar",
+          "dias_hasta_despachar",
+          "dias_hasta_entregar",
+          "dias_hasta_devolver",
+          "dias_en_curso",
+          "flete_promedio",
+          "con_recaudo",
+          "sin_recaudo",
+          "ganancia_neta"
+        ]
+      },
       "ComprobanteRespuesta": {
         "type": "object",
         "description": "El comprobante de un anticipo, con un enlace firmado que sirve por una hora.",
@@ -7775,6 +8368,55 @@
             "description": "«PENDIENTE CONFIRMACION» de los últimos 7 días, solo de día (1 a 60).",
             "example": 2,
             "minimum": 0
+          }
+        }
+      },
+      "ConsultaDeLogisticaPeticion": {
+        "type": "object",
+        "description": "Lo que se pide de la logística: el periodo, la moneda, los filtros, el rango y el mes con que se compara.",
+        "properties": {
+          "comparar": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "El mes con que se compara (AAAA-MM): el mismo rango de días en ese mes (LOG-05).",
+            "example": "2026-11"
+          },
+          "desde": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "El primer día (AAAA-MM-DD)."
+          },
+          "filtros": {
+            "$ref": "#/components/schemas/FiltrosDeLogistica"
+          },
+          "hasta": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "El último día (AAAA-MM-DD)."
+          },
+          "moneda": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "La moneda (ISO 4217). Sin ella: la primera de las del periodo."
+          },
+          "rango": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RangoDeLogistica",
+                "description": "Solo en el primer nivel."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -8185,6 +8827,121 @@
           "hoy": {
             "type": "string",
             "description": "El día de la empresa."
+          }
+        }
+      },
+      "CostosDeTiendaRespuesta": {
+        "type": "object",
+        "description": "Los costos de una tienda en un mes, en la unidad menor de su moneda.",
+        "required": [
+          "tienda_id",
+          "tienda",
+          "moneda",
+          "valor_creado"
+        ],
+        "properties": {
+          "administrativos": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`null`: nadie ha escrito los costos de ese mes."
+          },
+          "moneda": {
+            "type": "string",
+            "example": "COP"
+          },
+          "publicidad": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "tienda": {
+            "type": "string",
+            "example": "Tienda Colombia"
+          },
+          "tienda_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "valor_creado": {
+            "type": "integer",
+            "format": "int64",
+            "description": "El valor de los pedidos de la tienda creados en ese mes: la base de los porcentajes."
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "La que se envía al cambiarlos. `null`: no hay."
+          }
+        }
+      },
+      "CostosDelMesPeticion": {
+        "type": "object",
+        "description": "Los costos administrativos y de publicidad que escribe el administrador para una tienda y un mes completo.",
+        "required": [
+          "tienda_id",
+          "mes",
+          "administrativos",
+          "publicidad"
+        ],
+        "properties": {
+          "administrativos": {
+            "type": "integer",
+            "format": "int64",
+            "description": "En la unidad menor de la moneda de la tienda."
+          },
+          "mes": {
+            "type": "string",
+            "description": "Un mes que ya empezó (AAAA-MM).",
+            "example": "2026-12"
+          },
+          "publicidad": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "tienda_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "La que se leyó. Sin ella: ese mes no tenía costos."
+          }
+        }
+      },
+      "CostosDelMesRespuesta": {
+        "type": "object",
+        "required": [
+          "hoy",
+          "mes",
+          "tiendas"
+        ],
+        "properties": {
+          "hoy": {
+            "type": "string",
+            "description": "El día de la empresa."
+          },
+          "mes": {
+            "type": "string",
+            "example": "2026-12"
+          },
+          "tiendas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CostosDeTiendaRespuesta"
+            },
+            "description": "Las tiendas de trabajo, por país y nombre."
           }
         }
       },
@@ -8656,6 +9413,54 @@
           }
         }
       },
+      "DetalleDeProductoRespuesta": {
+        "type": "object",
+        "required": [
+          "desde",
+          "hasta",
+          "nombre",
+          "total",
+          "por_transportadora",
+          "valores"
+        ],
+        "properties": {
+          "desde": {
+            "type": "string"
+          },
+          "hasta": {
+            "type": "string"
+          },
+          "moneda": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nombre": {
+            "type": "string"
+          },
+          "por_transportadora": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilaDeLogisticaRespuesta"
+            },
+            "description": "De más a menos confirmados."
+          },
+          "proveedor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "El del catálogo, si el producto está en él y tiene."
+          },
+          "total": {
+            "$ref": "#/components/schemas/MedidasDeLogisticaRespuesta"
+          },
+          "valores": {
+            "type": "boolean"
+          }
+        }
+      },
       "DiaDeDesempenoRespuesta": {
         "type": "object",
         "required": [
@@ -8698,6 +9503,16 @@
             "$ref": "#/components/schemas/ConteoPorGrupo"
           }
         }
+      },
+      "DimensionDeLogistica": {
+        "type": "string",
+        "description": "Una dimensión del árbol: la vista empieza por ella.",
+        "enum": [
+          "producto",
+          "transportadora",
+          "departamento",
+          "ciudad"
+        ]
       },
       "DineroAhoraRespuesta": {
         "type": "object",
@@ -8838,6 +9653,66 @@
           },
           "valor": {
             "$ref": "#/components/schemas/ValorPorGrupoRespuesta"
+          }
+        }
+      },
+      "DineroDelReporteRespuesta": {
+        "type": "object",
+        "description": "El dinero del periodo en una moneda.",
+        "required": [
+          "moneda",
+          "pedidos",
+          "periodo",
+          "sin_terminar",
+          "real",
+          "esperado",
+          "caja",
+          "meses_sin_costos"
+        ],
+        "properties": {
+          "caja": {
+            "$ref": "#/components/schemas/CajaRespuesta"
+          },
+          "esperado": {
+            "$ref": "#/components/schemas/PorcentajesDelReporteRespuesta",
+            "description": "Los que se usaron en la proyección."
+          },
+          "meses_sin_costos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Los meses del periodo (AAAA-MM) sin los costos de alguna tienda."
+          },
+          "moneda": {
+            "type": "string",
+            "example": "COP"
+          },
+          "pedidos": {
+            "$ref": "#/components/schemas/ConteoPorGrupo"
+          },
+          "periodo": {
+            "$ref": "#/components/schemas/DineroDelPeriodoRespuesta",
+            "description": "DIN-04 · El valor de cada grupo y los promedios de los confirmados."
+          },
+          "proyeccion": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProyeccionRespuesta",
+                "description": "`null` si falta uno de los dos porcentajes."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "real": {
+            "$ref": "#/components/schemas/PorcentajesDelReporteRespuesta",
+            "description": "Los porcentajes que se cumplen hasta ahora: confirmados ÷ decididos y devueltos ÷ terminados."
+          },
+          "sin_terminar": {
+            "$ref": "#/components/schemas/DineroAhoraRespuesta",
+            "description": "DIN-05 · Lo pendiente y lo que sigue en curso, de los creados en el periodo."
           }
         }
       },
@@ -9424,6 +10299,24 @@
           }
         }
       },
+      "EsperadosRespuesta": {
+        "type": "object",
+        "description": "Unos pedidos que se esperan, con su valor en la unidad menor.",
+        "required": [
+          "pedidos",
+          "valor"
+        ],
+        "properties": {
+          "pedidos": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "valor": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "EstadoDeCuentaRespuesta": {
         "type": "object",
         "description": "Cómo va una cuenta.",
@@ -9845,6 +10738,33 @@
           }
         }
       },
+      "ExcelDeLogisticaPeticion": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ConsultaDeLogisticaPeticion"
+          },
+          {
+            "type": "object",
+            "required": [
+              "vista",
+              "columnas"
+            ],
+            "properties": {
+              "columnas": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ColumnaDeLogistica"
+                },
+                "description": "Las columnas que se ven, en su orden (las de dinero, solo con `ver_valores`)."
+              },
+              "vista": {
+                "$ref": "#/components/schemas/DimensionDeLogistica"
+              }
+            }
+          }
+        ],
+        "description": "El Excel de una vista."
+      },
       "FallidosRespuesta": {
         "type": "object",
         "required": [
@@ -10146,6 +11066,65 @@
               "null"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "FilaDeLogisticaRespuesta": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ValorDeLogisticaRespuesta"
+          },
+          {
+            "type": "object",
+            "required": [
+              "medidas"
+            ],
+            "properties": {
+              "antes": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/MedidasDeLogisticaRespuesta"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "medidas": {
+                "$ref": "#/components/schemas/MedidasDeLogisticaRespuesta"
+              }
+            }
+          }
+        ],
+        "description": "Una fila: su valor, sus medidas y, si se compara, las del mes comparado."
+      },
+      "FiltrosDeLogistica": {
+        "type": "object",
+        "description": "Los valores elegidos de cada dimensión, por su clave (vacía o sin ella: todos) (LOG-06).",
+        "properties": {
+          "ciudades": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "departamentos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "productos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "transportadoras": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -10780,6 +11759,185 @@
           }
         }
       },
+      "MedidasDeLogisticaRespuesta": {
+        "type": "object",
+        "description": "Lo que se cuenta de unos pedidos confirmados, con sus cifras ya calculadas. El dinero (`flete_promedio`,\n`con_recaudo`, `sin_recaudo`, `ganancia_neta`), `null` sin `ver_valores`.",
+        "required": [
+          "confirmados",
+          "en_curso",
+          "entregados",
+          "devueltos",
+          "perdidos"
+        ],
+        "properties": {
+          "con_recaudo": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "confirmados": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "devolucion": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Devueltos ÷ confirmados, en %."
+          },
+          "devoluciones_cobradas": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Los fletes de los devueltos (lo que cobra Dropi por devolverlos), en la unidad menor."
+          },
+          "devueltos": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "dias_en_curso": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "dias_hasta_confirmar": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Los promedios en días, de los que se midieron."
+          },
+          "dias_hasta_despachar": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "dias_hasta_devolver": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "dias_hasta_entregar": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "efectividad": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Entregados ÷ terminados, en %."
+          },
+          "efectividad_sobre_confirmados": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Entregados ÷ confirmados, en %."
+          },
+          "en_curso": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Por despachar, en camino, en oficina o en novedad.",
+            "minimum": 0
+          },
+          "entregados": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "entregados_con_ganancia": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Cuántos entregados tienen ganancia (la exacta o la estimada).",
+            "minimum": 0
+          },
+          "flete_promedio": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "En la unidad menor de la moneda."
+          },
+          "fletes_en_curso": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "CAJ-04 · Los fletes de lo que sigue en curso (si se devuelve) y su ganancia (si se entrega), en la unidad menor."
+          },
+          "ganancia_de_entregados": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "La ganancia de los entregados (la exacta o la estimada), en la unidad menor."
+          },
+          "ganancia_en_curso": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "ganancia_neta": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "La ganancia de los entregados menos los fletes de los devueltos, en la unidad menor."
+          },
+          "perdidos": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "sin_recaudo": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "valor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "CAJ-04 · La suma de los totales de los confirmados, en la unidad menor."
+          }
+        }
+      },
       "MensajeRespuesta": {
         "type": "object",
         "description": "Una plantilla rellena con los datos del pedido.",
@@ -11328,6 +12486,118 @@
           }
         }
       },
+      "NivelDeLogisticaPeticion": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ConsultaDeLogisticaPeticion"
+          },
+          {
+            "type": "object",
+            "required": [
+              "vista"
+            ],
+            "properties": {
+              "ruta": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Las claves de los niveles de arriba, en orden (vacía o sin ella: el primer nivel)."
+              },
+              "vista": {
+                "$ref": "#/components/schemas/DimensionDeLogistica"
+              }
+            }
+          }
+        ],
+        "description": "Un nivel de una vista."
+      },
+      "NivelDeLogisticaRespuesta": {
+        "type": "object",
+        "required": [
+          "hoy",
+          "desde",
+          "hasta",
+          "monedas",
+          "dimension",
+          "debajo",
+          "filas",
+          "total",
+          "valores"
+        ],
+        "properties": {
+          "comparado_desde": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "El periodo comparado, si se compara."
+          },
+          "comparado_hasta": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "debajo": {
+            "type": "integer",
+            "description": "Cuántos niveles hay debajo (0 en el último).",
+            "minimum": 0
+          },
+          "desde": {
+            "type": "string"
+          },
+          "dimension": {
+            "$ref": "#/components/schemas/DimensionDeLogistica",
+            "description": "La dimensión de las filas."
+          },
+          "filas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilaDeLogisticaRespuesta"
+            },
+            "description": "De más a menos confirmados."
+          },
+          "hasta": {
+            "type": "string"
+          },
+          "hoy": {
+            "type": "string",
+            "description": "El día de la empresa."
+          },
+          "moneda": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "monedas": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Las monedas del periodo y la de trabajo (`null` si no hay pedidos)."
+          },
+          "total": {
+            "$ref": "#/components/schemas/MedidasDeLogisticaRespuesta",
+            "description": "La suma de las filas: la fila de arriba o, en el primer nivel, el total general."
+          },
+          "total_antes": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MedidasDeLogisticaRespuesta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "valores": {
+            "type": "boolean",
+            "description": "Quien pregunta ve el dinero (`ver_valores`)."
+          }
+        }
+      },
       "NotaPeticion": {
         "type": "object",
         "properties": {
@@ -11660,6 +12930,67 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "OpcionesDeLogisticaRespuesta": {
+        "type": "object",
+        "required": [
+          "hoy",
+          "desde",
+          "hasta",
+          "monedas",
+          "productos",
+          "transportadoras",
+          "departamentos",
+          "ciudades"
+        ],
+        "properties": {
+          "ciudades": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValorDeLogisticaRespuesta"
+            }
+          },
+          "departamentos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValorDeLogisticaRespuesta"
+            }
+          },
+          "desde": {
+            "type": "string"
+          },
+          "hasta": {
+            "type": "string"
+          },
+          "hoy": {
+            "type": "string"
+          },
+          "moneda": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "monedas": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "productos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValorDeLogisticaRespuesta"
+            },
+            "description": "Por nombre."
+          },
+          "transportadoras": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValorDeLogisticaRespuesta"
+            }
           }
         }
       },
@@ -12654,6 +13985,26 @@
           }
         }
       },
+      "PorcentajesDelReporteRespuesta": {
+        "type": "object",
+        "description": "El % de confirmación (de los pendientes) y el de devolución (de los confirmados), de 0 a 100. `null`: no hay de dónde\nsacarlo.",
+        "properties": {
+          "confirmacion": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "devolucion": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          }
+        }
+      },
       "PrecioConVigenciaRespuesta": {
         "type": "object",
         "description": "Un precio que tuvo o tiene el producto, con su vigencia (fechas de Bogotá, incluidas).",
@@ -13512,6 +14863,51 @@
           }
         }
       },
+      "ProyeccionRespuesta": {
+        "type": "object",
+        "description": "CAJ-02 · Lo que se espera de lo que todavía no termina: en curso + confirmaciones = entregas + devoluciones.",
+        "required": [
+          "confirmaciones",
+          "entregas",
+          "devoluciones",
+          "ganancia",
+          "fletes",
+          "utilidad",
+          "sin_ganancia"
+        ],
+        "properties": {
+          "confirmaciones": {
+            "$ref": "#/components/schemas/EsperadosRespuesta"
+          },
+          "devoluciones": {
+            "$ref": "#/components/schemas/EsperadosRespuesta"
+          },
+          "entregas": {
+            "$ref": "#/components/schemas/EsperadosRespuesta"
+          },
+          "fletes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Los fletes de las devoluciones."
+          },
+          "ganancia": {
+            "type": "integer",
+            "format": "int64",
+            "description": "La ganancia de las entregas."
+          },
+          "sin_ganancia": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Los pedidos sin ganancia (les falta el costo): la utilidad no los cuenta.",
+            "minimum": 0
+          },
+          "utilidad": {
+            "type": "integer",
+            "format": "int64",
+            "description": "La ganancia menos los fletes."
+          }
+        }
+      },
       "PruebaDeCuentaRespuesta": {
         "type": "object",
         "description": "La última prueba del token.",
@@ -13533,6 +14929,32 @@
           },
           "ok": {
             "type": "boolean"
+          }
+        }
+      },
+      "RangoDeLogistica": {
+        "type": "object",
+        "description": "El rango de una cifra, con sus extremos incluidos (sin uno: abierto) (LOG-10).",
+        "required": [
+          "cifra"
+        ],
+        "properties": {
+          "cifra": {
+            "$ref": "#/components/schemas/CifraDeLogistica"
+          },
+          "maximo": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "minimo": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
           }
         }
       },
@@ -14011,6 +15433,66 @@
           "version": {
             "type": "string",
             "description": "La de las carteras: se manda al cambiar una."
+          }
+        }
+      },
+      "ReporteRespuesta": {
+        "type": "object",
+        "required": [
+          "hoy",
+          "desde",
+          "hasta",
+          "total",
+          "dias"
+        ],
+        "properties": {
+          "cancelaciones": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CancelacionesDelReporteRespuesta",
+                "description": "`null` sin `ver_desempeno`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "desde": {
+            "type": "string"
+          },
+          "dias": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiaDelTableroRespuesta"
+            },
+            "description": "Los días con pedidos, del más viejo al más nuevo."
+          },
+          "dinero": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/DineroDelReporteRespuesta"
+            },
+            "description": "Por moneda. `null` sin `ver_valores`."
+          },
+          "hasta": {
+            "type": "string"
+          },
+          "hoy": {
+            "type": "string",
+            "description": "El día de la empresa."
+          },
+          "tienda": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "La tienda de trabajo. `null`: todas."
+          },
+          "total": {
+            "$ref": "#/components/schemas/ConteoPorGrupo"
           }
         }
       },
@@ -14985,6 +16467,30 @@
           }
         }
       },
+      "ValorDeLogisticaRespuesta": {
+        "type": "object",
+        "description": "El valor de una fila en su dimensión.",
+        "required": [
+          "clave",
+          "nombre"
+        ],
+        "properties": {
+          "clave": {
+            "type": "string",
+            "description": "La que se usa en la ruta y en los filtros."
+          },
+          "detalle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "De una ciudad, su departamento."
+          },
+          "nombre": {
+            "type": "string"
+          }
+        }
+      },
       "ValorPorGrupoRespuesta": {
         "type": "object",
         "description": "DIN-04 · El valor de cada grupo: la suma de los totales de sus pedidos, en la unidad menor.",
@@ -15343,7 +16849,7 @@
     },
     {
       "name": "reportes",
-      "description": "El tablero de pedidos (por grupo, día, transportadora, ciudad y estado, con los duplicados, y cómo le fue a cada transportadora en cada ciudad), el desempeño del equipo con los motivos de cancelación, las cifras reales para la calculadora y el análisis de novedades"
+      "description": "El tablero de pedidos (por grupo, día, transportadora, ciudad y estado, con los duplicados, y cómo le fue a cada transportadora en cada ciudad), el desempeño del equipo con los motivos de cancelación, las cifras reales para la calculadora, el análisis de novedades, la logística, los costos del mes y el reporte del periodo con su proyección y su caja"
     },
     {
       "name": "cortes",

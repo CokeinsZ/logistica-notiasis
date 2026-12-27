@@ -1084,6 +1084,10 @@ async fn el_detalle_trae_la_ganancia_exacta_con_lo_que_sobra_del_limite_y_otra_v
 
     // Cada 2 minutos, una vuelta de detalle hasta que no quede ninguno. Entre vuelta y vuelta pasa la ventana del
     // límite (como pasan los 2 minutos en producción): el detalle solo usa lo que sobra en ella.
+    let mut oyente = sqlx::postgres::PgListener::connect_with(&p.e.base.app)
+        .await
+        .unwrap();
+    oyente.listen("notiasis_eventos").await.unwrap();
     let mut vueltas = 0;
     while p.cuenta(&dueno, cuenta).await["detalles_pendientes"] != 0 {
         vueltas += 1;
@@ -1099,9 +1103,22 @@ async fn el_detalle_trae_la_ganancia_exacta_con_lo_que_sobra_del_limite_y_otra_v
             "detalle",
             "el detalle va al final"
         );
+        // NOT-04 · Las pantallas se enteran de las ganancias exactas aunque ningún pedido haya cambiado: con un aviso
+        // por vuelta y no con uno por cada pedido completo.
+        let mut avisos = 0;
+        while let Ok(aviso) = tokio::time::timeout(Duration::from_millis(100), oyente.recv()).await {
+            let evento: Value = serde_json::from_str(aviso.unwrap().payload()).unwrap();
+            avisos += u32::from(evento["tema"] == "pedidos" && evento["empresa"] == empresa);
+        }
+        assert!(
+            (1..=5).contains(&avisos),
+            "{avisos} avisos en la vuelta {vueltas}"
+        );
         // Nunca más de 20 por vuelta, además de lo demás que toque.
         assert!(p.simulador.peticiones(token).len() - antes <= 20 + 5, "{vuelta}");
     }
+    // Suelta su conexión: `terminar` espera a que no quede ninguna.
+    drop(oyente);
     assert!(vueltas >= 2, "{vueltas}");
     // El límite nunca se pasó: 30 por ventana.
     assert!(maximo_en_ventana(&p.simulador.peticiones(token)) <= 30);

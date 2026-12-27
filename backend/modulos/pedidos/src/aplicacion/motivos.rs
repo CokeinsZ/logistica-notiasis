@@ -77,23 +77,7 @@ impl<C: Send> CasosDeUso<C> {
         }
         let id = self.motivos.crear(&mut c, actor.empresa, &motivo).await?;
         let creado = self
-            .motivos
-            .motivo(&mut c, actor.empresa, id)
-            .await?
-            .ok_or(ErrorPedidos::MotivoNoEncontrado)?;
-        self.terminar_cambio(
-            &mut c,
-            actor,
-            "motivo_novedad.creado",
-            id,
-            None,
-            Some(&creado),
-            ip,
-        )
-        .await?;
-        let creado = self
-            .motivos
-            .motivo(&mut c, actor.empresa, id)
+            .tras_cambiar(&mut c, actor, "motivo_novedad.creado", id, None, ip)
             .await?
             .ok_or(ErrorPedidos::MotivoNoEncontrado)?;
         self.transacciones.confirmar(c).await?;
@@ -113,11 +97,7 @@ impl<C: Send> CasosDeUso<C> {
         Self::exigir_administrador(actor)?;
         let motivo = validar(nombre, palabras)?;
         let mut c = self.transacciones.iniciar(actor.alcance()).await?;
-        let antes = self
-            .motivos
-            .motivo(&mut c, actor.empresa, id)
-            .await?
-            .ok_or(ErrorPedidos::MotivoNoEncontrado)?;
+        let antes = self.motivo_que_existe(&mut c, actor, id).await?;
         if !self
             .motivos
             .actualizar(&mut c, actor.empresa, id, version, &motivo)
@@ -125,28 +105,12 @@ impl<C: Send> CasosDeUso<C> {
         {
             return Err(ErrorPedidos::Cambiado);
         }
-        let despues = self
-            .motivos
-            .motivo(&mut c, actor.empresa, id)
-            .await?
-            .ok_or(ErrorPedidos::MotivoNoEncontrado)?;
-        self.terminar_cambio(
-            &mut c,
-            actor,
-            "motivo_novedad.editado",
-            id,
-            Some(&antes),
-            Some(&despues),
-            ip,
-        )
-        .await?;
-        let despues = self
-            .motivos
-            .motivo(&mut c, actor.empresa, id)
+        let editado = self
+            .tras_cambiar(&mut c, actor, "motivo_novedad.editado", id, Some(&antes), ip)
             .await?
             .ok_or(ErrorPedidos::MotivoNoEncontrado)?;
         self.transacciones.confirmar(c).await?;
-        Ok(despues)
+        Ok(editado)
     }
 
     /// NOV-01 · Borra un motivo: sus novedades pasan al siguiente que las reconozca, o quedan sin motivo.
@@ -158,24 +122,12 @@ impl<C: Send> CasosDeUso<C> {
     ) -> Result<(), ErrorPedidos> {
         Self::exigir_administrador(actor)?;
         let mut c = self.transacciones.iniciar(actor.alcance()).await?;
-        let antes = self
-            .motivos
-            .motivo(&mut c, actor.empresa, id)
-            .await?
-            .ok_or(ErrorPedidos::MotivoNoEncontrado)?;
+        let antes = self.motivo_que_existe(&mut c, actor, id).await?;
         if !self.motivos.borrar(&mut c, actor.empresa, id).await? {
             return Err(ErrorPedidos::MotivoNoEncontrado);
         }
-        self.terminar_cambio(
-            &mut c,
-            actor,
-            "motivo_novedad.borrado",
-            id,
-            Some(&antes),
-            None,
-            ip,
-        )
-        .await?;
+        self.tras_cambiar(&mut c, actor, "motivo_novedad.borrado", id, Some(&antes), ip)
+            .await?;
         self.transacciones.confirmar(c).await?;
         Ok(())
     }
@@ -209,19 +161,31 @@ impl<C: Send> CasosDeUso<C> {
         Ok(despues)
     }
 
-    /// Después de cambiar un motivo: vuelve a clasificar las novedades, lo deja en la auditoría y avisa a las pantallas.
-    #[allow(clippy::too_many_arguments)]
-    async fn terminar_cambio(
+    async fn motivo_que_existe(
+        &self,
+        c: &mut C,
+        actor: &ActorDeEmpresa,
+        id: i64,
+    ) -> Result<MotivoDeNovedad, ErrorPedidos> {
+        self.motivos
+            .motivo(c, actor.empresa, id)
+            .await?
+            .ok_or(ErrorPedidos::MotivoNoEncontrado)
+    }
+
+    /// Después de cambiar un motivo: vuelve a clasificar las novedades, lee cómo quedó (`None` si se borró), lo deja en
+    /// la auditoría y avisa a las pantallas.
+    async fn tras_cambiar(
         &self,
         c: &mut C,
         actor: &ActorDeEmpresa,
         accion: &'static str,
         id: i64,
         antes: Option<&MotivoDeNovedad>,
-        despues: Option<&MotivoDeNovedad>,
         ip: IpAddr,
-    ) -> Result<(), ErrorPedidos> {
+    ) -> Result<Option<MotivoDeNovedad>, ErrorPedidos> {
         self.motivos.reclasificar(c, actor.empresa).await?;
+        let despues = self.motivos.motivo(c, actor.empresa, id).await?;
         let mut entrada = EntradaAuditoria::nueva(MODULO, accion, "motivo_novedad", id)
             .en_empresa(actor.empresa)
             .por(actor.usuario)
@@ -229,11 +193,12 @@ impl<C: Send> CasosDeUso<C> {
         if let Some(m) = antes {
             entrada = entrada.antes(para_auditoria(m));
         }
-        if let Some(m) = despues {
+        if let Some(m) = &despues {
             entrada = entrada.despues(para_auditoria(m));
         }
         self.auditoria.registrar(c, entrada).await?;
-        self.avisar(c, actor).await
+        self.avisar(c, actor).await?;
+        Ok(despues)
     }
 
     async fn avisar(&self, c: &mut C, actor: &ActorDeEmpresa) -> Result<(), ErrorPedidos> {

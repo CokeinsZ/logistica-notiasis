@@ -86,7 +86,7 @@ struct FilaLinea {
     costo_del_pedido: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 struct FilaHistorial {
     pedido_id: i64,
     estado_id: i64,
@@ -112,26 +112,78 @@ pub(crate) async fn registrar(
     ahora: Timestamp,
     al_cambiar: &dyn AlCambiarEstado,
 ) -> Result<Registro, ErrorPersistencia> {
-    // Un pedido repetido en la página (las páginas se solapan): vale el último.
-    let mut vistos = HashSet::new();
-    let mut pedidos: Vec<&PedidoRecibido> = pedidos
-        .iter()
-        .rev()
-        .filter(|p| vistos.insert(p.id_externo))
-        .collect();
-    pedidos.reverse();
     let empresa = fuente.empresa;
-    // Los días que ya se borraron (retención de 3 meses) no vuelven: un pedido viejo que cambia de estado en el
-    // origen se ignora.
-    if let Some(hasta) = retencion::borrados_hasta_para_registrar(c, empresa).await? {
-        pedidos.retain(|p| fuente.zona.to_datetime(p.creado_en).date() > hasta);
-    }
+    let pedidos = a_registrar(c, fuente, pedidos).await?;
     if pedidos.is_empty() {
         return Ok(Registro::default());
     }
     let pais = pais_de_la_fuente(c, fuente).await?;
     let (estados, estados_nuevos) = registrar_estados(c, empresa, &pais, &pedidos).await?;
+    let filas = filas_de_pedidos(c, fuente, &pais, &pedidos, &estados).await?;
+    let previos = bloquear_los_que_estaban(c, fuente, &pedidos).await?;
 
+    let guardados = guardar_pedidos(c, fuente, &filas).await?;
+    let por_numero: HashMap<i64, &PedidoRecibido> = pedidos.iter().map(|p| (p.id_externo, *p)).collect();
+    if !guardados.is_empty() {
+        guardar_lineas(c, empresa, &pais, &guardados, &por_numero).await?;
+    }
+    // DIN-01 y DIN-03 · El costo que les falta a las líneas y lo que llegó con los pedidos completos se guardan aunque
+    // el pedido no haya cambiado.
+    let reescritos: HashSet<i64> = guardados.iter().map(|g| g.id_externo).collect();
+    let con_dinero = dinero::guardar_dinero(c, empresa, fuente.id, &pedidos, &reescritos, ahora).await?;
+    // NOV-01 · Las novedades exactas de los pedidos completos, aunque el pedido no haya cambiado.
+    guardar_novedades_del_historial(c, fuente, &pedidos, &estados).await?;
+    if guardados.is_empty() {
+        return Ok(Registro {
+            estados_nuevos,
+            dinero_sin_avisar: con_dinero,
+            ..Registro::default()
+        });
+    }
+
+    let cambios = Cambios::de(&guardados, &por_numero, &previos, &fuente.zona, ahora)?;
+    let salidas = guardar_historial(c, empresa, &cambios.historial).await?;
+    novedades::guardar_observadas(c, empresa, &cambios.observaciones).await?;
+    if !salidas.is_empty() {
+        al_cambiar.salieron_de_pendiente(c, empresa, &salidas).await?;
+    }
+    avisar(c, empresa).await?;
+    Ok(Registro {
+        estados_nuevos,
+        ..cambios.registro
+    })
+}
+
+/// Los pedidos de la página que se registran: un pedido repetido (las páginas se solapan) una vez, el último; y sin
+/// los de días que ya se borraron (retención de 3 meses): un pedido viejo que cambia de estado en el origen se ignora.
+async fn a_registrar<'a>(
+    c: &mut UnidadDeTrabajo,
+    fuente: &Fuente,
+    pedidos: &'a [PedidoRecibido],
+) -> Result<Vec<&'a PedidoRecibido>, ErrorPersistencia> {
+    let mut vistos = HashSet::new();
+    let mut unicos: Vec<&PedidoRecibido> = pedidos
+        .iter()
+        .rev()
+        .filter(|p| vistos.insert(p.id_externo))
+        .collect();
+    unicos.reverse();
+    if let Some(hasta) = retencion::borrados_hasta_para_registrar(c, fuente.empresa).await? {
+        unicos.retain(|p| fuente.zona.to_datetime(p.creado_en).date() > hasta);
+    }
+    Ok(unicos)
+}
+
+/// Cada pedido como se guarda: con su estado, su cliente (por su celular, CLI-01), su municipio y su transportadora
+/// (los de `envios`), el resumen de sus productos y los textos cortados a su largo.
+async fn filas_de_pedidos(
+    c: &mut UnidadDeTrabajo,
+    fuente: &Fuente,
+    pais: &str,
+    pedidos: &[&PedidoRecibido],
+    estados: &HashMap<String, (i64, Grupo)>,
+) -> Result<Vec<FilaPedido>, ErrorPersistencia> {
+    let empresa = fuente.empresa;
     let celulares: Vec<(Telefono, String)> = pedidos
         .iter()
         .filter_map(|p| p.celular.clone().map(|t| (t, p.nombre_cliente.clone())))
@@ -141,9 +193,9 @@ pub(crate) async fn registrar(
         .iter()
         .map(|p| (p.departamento.trim(), p.ciudad.trim()))
         .collect();
-    let municipios = envios::api::resolver_municipios(c, &pais, &lugares).await?;
+    let municipios = envios::api::resolver_municipios(c, pais, &lugares).await?;
     let nombres: Vec<&str> = pedidos.iter().map(|p| p.transportadora.trim()).collect();
-    let transportadoras = envios::api::resolver_transportadoras(c, &pais, &nombres).await?;
+    let transportadoras = envios::api::resolver_transportadoras(c, pais, &nombres).await?;
 
     let mut filas = Vec::with_capacity(pedidos.len());
     for (i, p) in pedidos.iter().enumerate() {
@@ -186,103 +238,128 @@ pub(crate) async fn registrar(
             unidades,
         });
     }
+    Ok(filas)
+}
 
-    // Los que ya estaban, con su grupo, bloqueados hasta el final: si otra sincronización (un pedido que
-    // alguien pidió actualizar) registra el mismo pedido, espera y ve el grupo nuevo.
+/// Los que ya estaban, con su grupo, bloqueados hasta el final: si otra sincronización (un pedido que alguien pidió
+/// actualizar) registra el mismo pedido, espera y ve el grupo nuevo.
+async fn bloquear_los_que_estaban(
+    c: &mut UnidadDeTrabajo,
+    fuente: &Fuente,
+    pedidos: &[&PedidoRecibido],
+) -> Result<HashMap<i64, Grupo>, ErrorPersistencia> {
     let ids: Vec<i64> = pedidos.iter().map(|p| p.id_externo).collect();
-    let previos: HashMap<i64, String> = sqlx::query_as::<_, (i64, String)>(
+    let filas: Vec<(i64, String)> = sqlx::query_as(
         "SELECT id_externo, grupo::text FROM pedidos.pedido \
          WHERE empresa_id = $1 AND fuente_id = $2 AND id_externo = ANY($3) FOR UPDATE",
     )
-    .bind(empresa.valor())
+    .bind(fuente.empresa.valor())
     .bind(fuente.id)
     .bind(&ids)
     .fetch_all(c.conexion())
     .await
-    .map_err(a_error_persistencia)?
-    .into_iter()
-    .collect();
+    .map_err(a_error_persistencia)?;
+    filas
+        .into_iter()
+        .map(|(id, grupo)| Ok((id, Grupo::desde_clave(&grupo).ok_or_else(|| corrupto("grupo"))?)))
+        .collect()
+}
 
-    let guardados = guardar_pedidos(c, fuente, &filas).await?;
-    let por_numero: HashMap<i64, &PedidoRecibido> = pedidos.iter().map(|p| (p.id_externo, *p)).collect();
-    if !guardados.is_empty() {
-        guardar_lineas(c, empresa, &pais, &guardados, &por_numero).await?;
-    }
-    // DIN-01 y DIN-03 · El costo que les falta a las líneas y lo que llegó con los pedidos completos se guardan aunque
-    // el pedido no haya cambiado.
-    let reescritos: HashSet<i64> = guardados.iter().map(|g| g.id_externo).collect();
-    dinero::guardar_dinero(c, empresa, fuente.id, &pedidos, &reescritos, ahora).await?;
-    // NOV-01 · Las novedades exactas de los pedidos completos, aunque el pedido no haya cambiado.
-    guardar_novedades_del_historial(c, fuente, &pedidos, &estados).await?;
-    if guardados.is_empty() {
-        return Ok(Registro {
-            estados_nuevos,
-            ..Registro::default()
-        });
-    }
+/// Lo que dejan los pedidos que cambiaron en la página: cuántos nuevos, actualizados y cambios de grupo, las filas del
+/// historial (PED-05) y lo que se ve de sus novedades (NOV-01). Sin base de datos.
+#[derive(Debug, Default)]
+struct Cambios {
+    registro: Registro,
+    historial: Vec<FilaHistorial>,
+    observaciones: Vec<Observacion>,
+}
 
-    let mut registro = Registro {
-        estados_nuevos,
-        ..Registro::default()
-    };
-    let mut historial = Vec::new();
-    let mut observaciones = Vec::new();
-    for g in &guardados {
-        let p = por_numero
-            .get(&g.id_externo)
-            .ok_or_else(|| corrupto("pedido guardado que no llegó"))?;
-        let grupo = Grupo::desde_clave(&g.grupo).ok_or_else(|| corrupto("grupo"))?;
-        let anterior = previos.get(&g.id_externo).and_then(|x| Grupo::desde_clave(x));
-        // NOV-01 · Lo que se ve en la lista (el pedido completo ya dejó sus novedades exactas).
-        if p.historial.is_none() {
-            let entro = grupo == Grupo::Novedad && (g.nuevo || anterior.is_some_and(|a| a != grupo));
-            observaciones.push(Observacion {
-                pedido_id: g.id,
-                entro,
-                en_novedad: grupo == Grupo::Novedad,
-                en: p
-                    .estado_desde
-                    .or(p.actualizado_en)
-                    .unwrap_or(if g.nuevo { p.creado_en } else { ahora }),
-                texto: texto_de_novedad(p.novedad.as_deref()),
-                soluciona: p.soluciona_novedad && !g.nuevo,
-            });
-        }
-        let ocurrido_en = if g.nuevo {
-            registro.nuevos += 1;
-            // Un pedido nuevo está en su grupo desde que llegó a él; si es pendiente, desde que se creó.
-            p.estado_desde.unwrap_or(match grupo {
-                Grupo::PendienteConfirmacion => p.creado_en,
-                _ => p.actualizado_en.unwrap_or(p.creado_en),
-            })
-        } else {
-            registro.actualizados += 1;
-            match anterior {
-                // Otra sincronización lo creó mientras tanto: ya dejó su fila del historial.
-                None => continue,
-                Some(antes) if antes == grupo => continue,
-                Some(_) => {
-                    registro.cambios_de_grupo += 1;
-                    p.estado_desde.or(p.actualizado_en).unwrap_or(ahora)
-                }
+impl Cambios {
+    fn de(
+        guardados: &[Guardado],
+        por_numero: &HashMap<i64, &PedidoRecibido>,
+        previos: &HashMap<i64, Grupo>,
+        zona: &jiff::tz::TimeZone,
+        ahora: Timestamp,
+    ) -> Result<Self, ErrorPersistencia> {
+        let mut cambios = Self::default();
+        for g in guardados {
+            let p = por_numero
+                .get(&g.id_externo)
+                .ok_or_else(|| corrupto("pedido guardado que no llegó"))?;
+            let grupo = Grupo::desde_clave(&g.grupo).ok_or_else(|| corrupto("grupo"))?;
+            let anterior = previos.get(&g.id_externo).copied();
+            // El pedido completo ya dejó sus novedades exactas.
+            if p.historial.is_none() {
+                cambios
+                    .observaciones
+                    .push(observacion(g, p, grupo, anterior, ahora));
             }
-        };
-        historial.push(FilaHistorial {
-            pedido_id: g.id,
-            estado_id: g.estado_externo_id,
-            grupo: grupo.clave(),
-            grupo_anterior: if g.nuevo { None } else { anterior.map(Grupo::clave) },
-            ocurrido_en,
-            fecha: fuente.zona.to_datetime(ocurrido_en).date(),
-        });
+            if g.nuevo {
+                cambios.registro.nuevos += 1;
+            } else {
+                cambios.registro.actualizados += 1;
+            }
+            if let Some(ocurrido_en) = cambio_de_grupo(g, p, grupo, anterior, ahora) {
+                if !g.nuevo {
+                    cambios.registro.cambios_de_grupo += 1;
+                }
+                cambios.historial.push(FilaHistorial {
+                    pedido_id: g.id,
+                    estado_id: g.estado_externo_id,
+                    grupo: grupo.clave(),
+                    grupo_anterior: if g.nuevo { None } else { anterior.map(Grupo::clave) },
+                    ocurrido_en,
+                    fecha: zona.to_datetime(ocurrido_en).date(),
+                });
+            }
+        }
+        Ok(cambios)
     }
-    let salidas = guardar_historial(c, empresa, &historial).await?;
-    novedades::guardar_observadas(c, empresa, &observaciones).await?;
-    if !salidas.is_empty() {
-        al_cambiar.salieron_de_pendiente(c, empresa, &salidas).await?;
+}
+
+/// PED-05 · Cuándo llegó el pedido a su grupo, si deja una fila en el historial: un pedido nuevo está en su grupo desde
+/// que llegó a él (si es pendiente, desde que se creó); uno que ya estaba, solo si cambió de grupo. `None` si no cambió
+/// o si otra sincronización lo creó mientras tanto (ya dejó su fila).
+fn cambio_de_grupo(
+    g: &Guardado,
+    p: &PedidoRecibido,
+    grupo: Grupo,
+    anterior: Option<Grupo>,
+    ahora: Timestamp,
+) -> Option<Timestamp> {
+    if g.nuevo {
+        return Some(p.estado_desde.unwrap_or(match grupo {
+            Grupo::PendienteConfirmacion => p.creado_en,
+            _ => p.actualizado_en.unwrap_or(p.creado_en),
+        }));
     }
-    avisar(c, empresa).await?;
-    Ok(registro)
+    match anterior {
+        Some(antes) if antes != grupo => Some(p.estado_desde.or(p.actualizado_en).unwrap_or(ahora)),
+        _ => None,
+    }
+}
+
+/// NOV-01 · Lo que se ve de la novedad de un pedido que cambió en una lista.
+fn observacion(
+    g: &Guardado,
+    p: &PedidoRecibido,
+    grupo: Grupo,
+    anterior: Option<Grupo>,
+    ahora: Timestamp,
+) -> Observacion {
+    let en_novedad = grupo == Grupo::Novedad;
+    Observacion {
+        pedido_id: g.id,
+        entro: en_novedad && (g.nuevo || anterior.is_some_and(|a| a != grupo)),
+        en_novedad,
+        en: p
+            .estado_desde
+            .or(p.actualizado_en)
+            .unwrap_or(if g.nuevo { p.creado_en } else { ahora }),
+        texto: texto_de_novedad(p.novedad.as_deref()),
+        soluciona: p.soluciona_novedad && !g.nuevo,
+    }
 }
 
 async fn pais_de_la_fuente(c: &mut UnidadDeTrabajo, fuente: &Fuente) -> Result<String, ErrorPersistencia> {
@@ -562,7 +639,8 @@ async fn guardar_historial(
         .collect())
 }
 
-async fn avisar(c: &mut UnidadDeTrabajo, empresa: IdEmpresa) -> Result<(), ErrorPersistencia> {
+/// Avisa a las pantallas abiertas de la empresa que sus pedidos cambiaron (NOT-04).
+pub(crate) async fn avisar(c: &mut UnidadDeTrabajo, empresa: IdEmpresa) -> Result<(), ErrorPersistencia> {
     let evento = Evento {
         empresa: Some(empresa.valor()),
         tema: TEMA,

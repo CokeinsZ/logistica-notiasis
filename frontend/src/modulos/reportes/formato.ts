@@ -16,3 +16,13 @@ export function porcentaje(parte: number, total: number): string {
 export function dias(valor: number): string {
   return unDecimal.format(valor);
 }
+
+/** Un número con un decimal: «12,5». */
+export function decimal(valor: number): string {
+  return unDecimal.format(valor);
+}
+
+/** Un valor que ya es un porcentaje, con un decimal: «72,5%»; «—» sin dato. `+ 0` vuelve positivo el cero negativo. */
+export function porcentajeDe(valor: number | null): string {
+  return valor === null ? '—' : `${unDecimal.format(Math.round(valor * 10) / 10 + 0)}%`;
+}

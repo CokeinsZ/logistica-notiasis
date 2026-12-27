@@ -4,9 +4,11 @@
  * por cero, el equilibrio que no se alcanza) sale como `null` en vez de 0, y lo que se deja vacío cuenta como 0 pero
  * se avisa si es un dato que hace falta.
  *
- * Sin dependencias: la usan la pantalla y las pruebas (e2e/pruebas/calculadora.spec.ts). Los montos van en la moneda
+ * Solo depende de `numeros.ts`: la usan la pantalla y las pruebas (e2e/pruebas/calculadora.spec.ts). Los montos van en la moneda
  * como se escribe (pesos, quetzales con centavos), no en la unidad menor.
  */
+
+import { errorDeMonto, errorDePorcentaje, leerNumero } from './numeros';
 
 export type ModoPauta = 'porcentaje' | 'cpa';
 
@@ -87,29 +89,9 @@ export function camposVisibles(modo: ModoPauta): DefinicionDeCampo[] {
   return CAMPOS.filter((c) => (c.campo === 'pauta' ? modo === 'porcentaje' : c.campo === 'cpa' ? modo === 'cpa' : true));
 }
 
-/**
- * Lo escrito como número, al estilo de Colombia: «109.900» y «109900» son lo mismo; «21,5» y «21.5», veintiuno y medio.
- * Un punto seguido de grupos de tres cifras se toma como separador de miles; si no, como decimales («229.50»). Vacío:
- * `null`. Lo que no es un número (o es negativo): `NaN`.
- */
-export function leerNumero(texto: string): number | null {
-  const limpio = texto.replace(/[\s$%]/g, '');
-  if (limpio === '') return null;
-  let normal: string;
-  if (limpio.includes(',')) normal = limpio.replace(/\./g, '').replace(',', '.');
-  else if (/^\d{1,3}(\.\d{3})+$/.test(limpio)) normal = limpio.replace(/\./g, '');
-  else normal = limpio;
-  if (!/^\d+(\.\d+)?$/.test(normal)) return Number.NaN;
-  return Number(normal);
-}
-
 /** El error de un campo, o `null` si está bien (vacío también está bien: lo dice la lista de lo que falta). */
 export function errorDeCampo(definicion: DefinicionDeCampo, texto: string): string | null {
-  const valor = leerNumero(texto);
-  if (valor === null) return null;
-  if (Number.isNaN(valor)) return 'Escribe solo el número, sin letras ni signos.';
-  if (definicion.tipo === 'porcentaje' && valor > 100) return 'Va de 0 a 100.';
-  return null;
+  return (definicion.tipo === 'porcentaje' ? errorDePorcentaje(texto) : errorDeMonto(texto)) ?? null;
 }
 
 /** Los campos necesarios que están vacíos (con el modo de pauta elegido), por su etiqueta. */
@@ -308,10 +290,4 @@ export function calcular(entradas: Entradas): Resultados {
 
 function mapear(valor: number | null, f: (x: number) => number): number | null {
   return valor === null ? null : f(valor);
-}
-
-/** Un número para un campo, como se escribe en Colombia: 72.5 → «72,5»; 109900 → «109900». */
-export function paraElCampo(valor: number, decimales: number): string {
-  const redondeado = Math.round(valor * 10 ** decimales) / 10 ** decimales;
-  return String(redondeado).replace('.', ',');
 }

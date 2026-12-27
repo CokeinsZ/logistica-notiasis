@@ -7,8 +7,7 @@ use contratos::acceso::{ActorDeEmpresa, Permiso};
 use jiff::civil::Date;
 use nucleo::ErrorPersistencia;
 
-use super::tablero::MAXIMO_DIAS_TABLERO;
-use super::{CasosDeUso, ErrorReportes};
+use super::{CasosDeUso, ErrorReportes, periodo_del_tablero};
 use crate::dominio::Periodo;
 use crate::dominio::calculadora::{CifrasReales, cifras};
 
@@ -38,13 +37,7 @@ impl<C: Send> CasosDeUso<C> {
         let empresa = actor.empresa;
         let mut c = self.transacciones.iniciar(actor.alcance()).await?;
         let hoy = self.momento(&mut c, empresa).await?.1.date();
-        let periodo = Periodo::nuevo(
-            desde,
-            hasta,
-            hoy,
-            MAXIMO_DIAS_TABLERO,
-            "El periodo puede ser de hasta dos años.",
-        )?;
+        let periodo = periodo_del_tablero(desde, hasta, hoy)?;
         let pedidos = self
             .repositorio
             .por_moneda(

@@ -17,7 +17,6 @@ notificaciones.workspace = true
 nucleo.workspace = true
 plataforma.workspace = true
 productos.workspace = true
-rust_xlsxwriter.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
@@ -26,7 +25,7 @@ utoipa.workspace = true
 utoipa-axum.workspace = true
 
 [dev-dependencies]
-calamine.workspace = true
+plataforma = { workspace = true, features = ["pruebas"] }
 tokio.workspace = true
 
 [lints]

@@ -68,22 +68,15 @@ const BORRADOS_DEL_PERIODO: &str =
     "empresa_id = $1 AND fecha BETWEEN $2 AND $3 AND ($4::bigint IS NULL OR fuente_id = $4)";
 const TRANSPORTADORA: &str = "coalesce(nullif(transportadora, ''), 'Sin transportadora')";
 
+/// Una fila de los conteos: `enviado` (por transportadora), `pedido` (por transportadora, grupo, solución y gestión) o
+/// `motivo` (lo mismo por motivo).
 #[derive(sqlx::FromRow)]
-struct FilaPedidos {
-    transportadora: String,
-    grupo: String,
-    solucion: bool,
-    gestionado: bool,
-    pedidos: i64,
-    novedades: i64,
-}
-
-#[derive(sqlx::FromRow)]
-struct FilaMotivo {
+struct FilaDeConteo {
+    tipo: String,
     transportadora: String,
     motivo: Option<String>,
     con_texto: bool,
-    grupo: String,
+    grupo: Option<String>,
     solucion: bool,
     gestionado: bool,
     pedidos: i64,
@@ -94,61 +87,40 @@ fn contar(n: i64) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
-/// NOV-02 a NOV-05 · Los conteos del periodo (también lo borrado), por transportadora, grupo, solución y gestión, y lo
-/// mismo por motivo, ordenados.
+/// NOV-02 a NOV-05 · Los conteos del periodo (también lo borrado), en una sola consulta: los enviados de cada
+/// transportadora, los pedidos con novedad por transportadora, grupo, solución y gestión, y lo mismo por motivo.
+/// Ordenados.
 pub(crate) async fn conteos(
     c: &mut UnidadDeTrabajo,
     empresa: IdEmpresa,
     periodo: Periodo,
     tienda: Option<i64>,
 ) -> Result<ConteosDeNovedades, ErrorPersistencia> {
-    let enviados: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {TRANSPORTADORA} AS transportadora, sum(pedidos)::bigint \
-         FROM ( \
-           SELECT p.transportadora, 1 AS pedidos FROM pedidos.v_pedido p \
-           WHERE {DEL_PERIODO} AND p.grupo IN {DESPACHADOS} \
-           UNION ALL \
-           SELECT transportadora, pedidos FROM reportes.pedidos_borrados \
-           WHERE {BORRADOS_DEL_PERIODO} AND grupo IN {DESPACHADOS} \
-         ) x GROUP BY 1 ORDER BY 1"
-    )))
-    .bind(empresa.valor())
-    .bind(jiff_sqlx::ToSqlx::to_sqlx(periodo.desde))
-    .bind(jiff_sqlx::ToSqlx::to_sqlx(periodo.hasta))
-    .bind(tienda)
-    .fetch_all(c.conexion())
-    .await
-    .map_err(a_error_persistencia)?;
     let cte = novedades_de(DEL_PERIODO);
-    let pedidos: Vec<FilaPedidos> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+    let filas: Vec<FilaDeConteo> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "WITH {cte} \
-         SELECT {TRANSPORTADORA} AS transportadora, grupo::text AS grupo, solucion, gestionado, \
-                sum(pedidos)::bigint AS pedidos, sum(novedades)::bigint AS novedades \
+         SELECT tipo, {TRANSPORTADORA} AS transportadora, motivo, con_texto, grupo::text AS grupo, solucion, \
+                gestionado, sum(pedidos)::bigint AS pedidos, sum(novedades)::bigint AS novedades \
          FROM ( \
-           SELECT transportadora, grupo, solucion, gestionado, 1 AS pedidos, novedades FROM por_pedido \
+           SELECT 'enviado' AS tipo, transportadora, NULL::text AS motivo, false AS con_texto, \
+                  NULL::pedidos.grupo_estado AS grupo, false AS solucion, false AS gestionado, 1 AS pedidos, \
+                  0::bigint AS novedades \
+           FROM base \
            UNION ALL \
-           SELECT transportadora, grupo, solucion, gestionado, pedidos, novedades \
+           SELECT 'enviado', transportadora, NULL, false, NULL, false, false, pedidos, 0 \
+           FROM reportes.pedidos_borrados WHERE {BORRADOS_DEL_PERIODO} AND grupo IN {DESPACHADOS} \
+           UNION ALL \
+           SELECT 'pedido', transportadora, NULL, false, grupo, solucion, gestionado, 1, novedades FROM por_pedido \
+           UNION ALL \
+           SELECT 'pedido', transportadora, NULL, false, grupo, solucion, gestionado, pedidos, novedades \
            FROM reportes.pedidos_con_novedad_borrados WHERE {BORRADOS_DEL_PERIODO} \
-         ) x GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4"
-    )))
-    .bind(empresa.valor())
-    .bind(jiff_sqlx::ToSqlx::to_sqlx(periodo.desde))
-    .bind(jiff_sqlx::ToSqlx::to_sqlx(periodo.hasta))
-    .bind(tienda)
-    .fetch_all(c.conexion())
-    .await
-    .map_err(a_error_persistencia)?;
-    let motivos: Vec<FilaMotivo> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "WITH {cte} \
-         SELECT {TRANSPORTADORA} AS transportadora, motivo, con_texto, grupo::text AS grupo, solucion, gestionado, \
-                sum(pedidos)::bigint AS pedidos, sum(novedades)::bigint AS novedades \
-         FROM ( \
-           SELECT transportadora, motivo, con_texto, grupo, solucion, gestionado, 1 AS pedidos, novedades \
+           UNION ALL \
+           SELECT 'motivo', transportadora, motivo, con_texto, grupo, solucion, gestionado, 1, novedades \
            FROM por_motivo \
            UNION ALL \
-           SELECT transportadora, motivo, con_texto, grupo, solucion, gestionado, pedidos, novedades \
+           SELECT 'motivo', transportadora, motivo, con_texto, grupo, solucion, gestionado, pedidos, novedades \
            FROM reportes.motivos_de_novedad_borrados WHERE {BORRADOS_DEL_PERIODO} \
-         ) x GROUP BY 1, 2, 3, 4, 5, 6 ORDER BY 1, 2, 3, 4, 5, 6"
+         ) x GROUP BY 1, 2, 3, 4, 5, 6, 7 ORDER BY 1, 2, 3, 4, 5, 6, 7"
     )))
     .bind(empresa.valor())
     .bind(jiff_sqlx::ToSqlx::to_sqlx(periodo.desde))
@@ -157,42 +129,42 @@ pub(crate) async fn conteos(
     .fetch_all(c.conexion())
     .await
     .map_err(a_error_persistencia)?;
-    Ok(ConteosDeNovedades {
-        enviados: enviados
-            .into_iter()
-            .map(|(transportadora, pedidos)| Enviados {
-                transportadora,
-                pedidos: contar(pedidos),
-            })
-            .collect(),
-        pedidos: pedidos
-            .into_iter()
-            .map(|f| FilaDePedidos {
+    let mut conteos = ConteosDeNovedades::default();
+    for f in filas {
+        let grupo = || {
+            f.grupo
+                .clone()
+                .ok_or_else(|| ErrorPersistencia::Otro("conteo de novedades sin grupo".into()))
+        };
+        match f.tipo.as_str() {
+            "enviado" => conteos.enviados.push(Enviados {
                 transportadora: f.transportadora,
-                grupo: f.grupo,
+                pedidos: contar(f.pedidos),
+            }),
+            "pedido" => conteos.pedidos.push(FilaDePedidos {
+                grupo: grupo()?,
+                transportadora: f.transportadora,
                 solucion: f.solucion,
                 gestionado: f.gestionado,
                 pedidos: contar(f.pedidos),
                 novedades: contar(f.novedades),
-            })
-            .collect(),
-        motivos: motivos
-            .into_iter()
-            .map(|f| FilaDeMotivo {
-                transportadora: f.transportadora,
+            }),
+            _ => conteos.motivos.push(FilaDeMotivo {
+                grupo: grupo()?,
                 motivo: match (f.motivo, f.con_texto) {
                     (Some(nombre), _) => Motivo::Regla(nombre),
                     (None, true) => Motivo::Otros,
                     (None, false) => Motivo::SinTexto,
                 },
-                grupo: f.grupo,
+                transportadora: f.transportadora,
                 solucion: f.solucion,
                 gestionado: f.gestionado,
                 pedidos: contar(f.pedidos),
                 novedades: contar(f.novedades),
-            })
-            .collect(),
-    })
+            }),
+        }
+    }
+    Ok(conteos)
 }
 
 /// Retención · Guarda los totales del análisis de los pedidos que se van a borrar ($1 empresa, $2 sus ID), sumados a

@@ -3,11 +3,15 @@
 //! Las fórmulas son las del sistema anterior (`legado/google-sheets.txt`: `dropiMetricas_`, `ganadores_`,
 //! `cuentaDia_`, `desempeno_`), para que den los mismos números con los mismos pedidos y gestiones.
 
+pub(crate) mod caja;
 pub(crate) mod calculadora;
 pub(crate) mod cancelaciones;
+pub(crate) mod costos;
 pub(crate) mod dinero;
 pub(crate) mod efectividad;
+pub(crate) mod logistica;
 pub(crate) mod novedades;
+pub(crate) mod proyeccion;
 pub(crate) mod rendimiento;
 pub(crate) mod rentabilidad;
 

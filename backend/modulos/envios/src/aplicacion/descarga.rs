@@ -9,7 +9,7 @@ use nucleo::ErrorPersistencia;
 
 use super::puertos::{Oficina, ProductoResumen, Recomendacion, TransportadoraResumen};
 use super::{CasosDeUso, ErrorEnvios, MODULO};
-use crate::dominio::libro::{self, Celda, Hoja};
+use plataforma::libro::{self, Celda, Hoja};
 
 /// El nombre del archivo que se descarga.
 pub(crate) const NOMBRE_DEL_LIBRO: &str = "transportadoras-y-oficinas.xlsx";
@@ -36,7 +36,7 @@ fn producto(p: &ProductoResumen) -> String {
 /// Una fila por ciudad, con la transportadora de todos sus productos («Todos») o de los que no van con otra («Los
 /// demás»; «Ninguna» si la ciudad solo tiene la de algunos productos); debajo, una por cada producto que va con otra
 /// allí, por nombre.
-pub(crate) fn hoja_de_transportadoras(recomendaciones: &[Recomendacion]) -> Hoja {
+pub(crate) fn hoja_de_transportadoras(recomendaciones: &[Recomendacion]) -> Hoja<'static> {
     let mut filas = Vec::new();
     for r in recomendaciones {
         let departamento = r
@@ -100,7 +100,7 @@ pub(crate) fn hoja_de_transportadoras(recomendaciones: &[Recomendacion]) -> Hoja
 
 /// Una fila por oficina, en el orden de la lista (por lugar y, en cada ciudad, primero las más usadas). Con
 /// `con_apagadas`, también las apagadas, con la columna «Activa».
-pub(crate) fn hoja_de_oficinas(oficinas: &[Oficina], con_apagadas: bool) -> Hoja {
+pub(crate) fn hoja_de_oficinas(oficinas: &[Oficina], con_apagadas: bool) -> Hoja<'static> {
     let mut encabezados = vec![
         "Departamento",
         "Ciudad",
@@ -121,7 +121,7 @@ pub(crate) fn hoja_de_oficinas(oficinas: &[Oficina], con_apagadas: bool) -> Hoja
                 Celda::texto(o.direccion.clone()),
                 nombre(o.transportadora.as_ref()),
                 Celda::texto(o.nota.clone().unwrap_or_default()),
-                Celda::Numero(o.usos),
+                Celda::Entero(i64::from(o.usos)),
             ];
             if con_apagadas {
                 fila.push(Celda::texto(if o.activa { "Sí" } else { "No" }));

@@ -6,3 +6,7 @@ export { PaginaDesempeno } from './PaginaDesempeno';
 export { PaginaCalculadora } from './PaginaCalculadora';
 // Fase 12: el análisis de novedades (NOV-02 a NOV-05).
 export { PaginaNovedades } from './PaginaNovedades';
+// Fase 13: la logística (LOG-01 a LOG-11).
+export { PaginaLogistica } from './logistica/PaginaLogistica';
+// Fase 14: el reporte del periodo con la proyección, la caja y los costos del mes (CAJ-01 a CAJ-06).
+export { PaginaReporte } from './reporte/PaginaReporte';

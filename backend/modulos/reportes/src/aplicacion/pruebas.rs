@@ -4,24 +4,32 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod reporte;
+
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use auditoria::api::AuditoriaEnMemoria;
 use contratos::acceso::{ActorDeEmpresa, Permiso, Rol};
 use jiff::Timestamp;
 use jiff::civil::{Date, Time, date, time};
 use jiff::tz::TimeZone;
+use notificaciones::api::NotificacionesEnMemoria;
 use nucleo::{ErrorPersistencia, IdEmpresa, IdUsuario, RelojFijo, SinTransaccion};
 
+use super::logistica::ConsultaDeLogistica;
 use super::puertos::{
-    Agregados, AjustesDeLaEmpresa, Ciudad, ConfirmadosDe, Duplicados, FilaDeResultados, RepositorioReportes,
-    SinMarcar, ValorPorMoneda,
+    Agregados, AjustesDeLaEmpresa, Ciudad, ConfirmadosDe, CostoNuevo, Duplicados, FilaDeResultados,
+    RepositorioCostos, RepositorioReportes, SinMarcar, ValorPorMoneda,
 };
+use super::reporte::ConsultaDeReporte;
 use super::{CasosDeUso, ErrorReportes};
-use crate::api::Equipo;
+use crate::api::{Equipo, Tienda, Tiendas};
 use crate::dominio::cancelaciones::{FilaDeCancelados, MotivoContado, ProductoDelOrigen, ValorDeMotivo};
+use crate::dominio::costos::{CostoGuardado, Mes};
 use crate::dominio::dinero::{PedidosDeMoneda, Sumas};
+use crate::dominio::logistica::{Columna, Dimension, Hoja};
 use crate::dominio::novedades::ConteosDeNovedades;
 use crate::dominio::rendimiento::{Cruce, TiempoDeEntrega};
 use crate::dominio::rentabilidad::FilaDeRentabilidad;
@@ -95,6 +103,12 @@ struct Datos {
     rentabilidad: Vec<FilaDeRentabilidad>,
     /// NOV-02 a NOV-05.
     novedades: ConteosDeNovedades,
+    /// LOG-01 a LOG-08: las hojas del periodo y las del periodo comparado (por su primer día).
+    logistica: Vec<(Date, Vec<Hoja>)>,
+    proveedor: Option<String>,
+    /// CAJ-01 y CAJ-05.
+    las_tiendas: Vec<Tienda>,
+    costos: Vec<CostoGuardado>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -367,6 +381,93 @@ impl RepositorioReportes<()> for Doble {
         datos.consultas.push(periodo);
         Ok(datos.novedades.clone())
     }
+
+    async fn logistica(
+        &self,
+        _c: &mut (),
+        _empresa: IdEmpresa,
+        periodo: Periodo,
+        tienda: Option<i64>,
+        _ahora: Timestamp,
+    ) -> Result<Vec<Hoja>, ErrorPersistencia> {
+        let mut datos = self.0.lock().unwrap();
+        datos.tiendas.push(tienda);
+        datos.consultas.push(periodo);
+        Ok(datos
+            .logistica
+            .iter()
+            .find(|(desde, _)| *desde == periodo.desde)
+            .map(|(_, h)| h.clone())
+            .unwrap_or_default())
+    }
+
+    async fn proveedor(
+        &self,
+        _c: &mut (),
+        _empresa: IdEmpresa,
+        _producto: i64,
+        _hoy: Date,
+    ) -> Result<Option<String>, ErrorPersistencia> {
+        Ok(self.0.lock().unwrap().proveedor.clone())
+    }
+}
+
+/// Como la tabla: una fila por tienda y mes, y cada cambio sube la versión.
+#[async_trait]
+impl RepositorioCostos<()> for Doble {
+    async fn entre(
+        &self,
+        _c: &mut (),
+        _empresa: IdEmpresa,
+        desde: Mes,
+        hasta: Mes,
+        tienda: Option<i64>,
+    ) -> Result<Vec<CostoGuardado>, ErrorPersistencia> {
+        Ok(self
+            .0
+            .lock()
+            .unwrap()
+            .costos
+            .iter()
+            .filter(|g| (desde..=hasta).contains(&g.mes) && tienda.is_none_or(|t| t == g.tienda))
+            .cloned()
+            .collect())
+    }
+
+    async fn guardar(
+        &self,
+        _c: &mut (),
+        _empresa: IdEmpresa,
+        costo: CostoNuevo,
+    ) -> Result<Option<CostoGuardado>, ErrorPersistencia> {
+        let mut datos = self.0.lock().unwrap();
+        let actual = datos
+            .costos
+            .iter()
+            .position(|g| g.tienda == costo.tienda && g.mes == costo.mes);
+        if actual.map(|i| datos.costos[i].version) != costo.version {
+            return Ok(None);
+        }
+        let guardado = CostoGuardado {
+            tienda: costo.tienda,
+            mes: costo.mes,
+            moneda: costo.moneda,
+            costos: costo.costos,
+            version: costo.version.map_or(1, |v| v + 1),
+        };
+        match actual {
+            Some(i) => datos.costos[i] = guardado.clone(),
+            None => datos.costos.push(guardado.clone()),
+        }
+        Ok(Some(guardado))
+    }
+}
+
+#[async_trait]
+impl Tiendas<()> for Doble {
+    async fn tiendas(&self, _c: &mut (), _empresa: IdEmpresa) -> Result<Vec<Tienda>, ErrorPersistencia> {
+        Ok(self.0.lock().unwrap().las_tiendas.clone())
+    }
 }
 
 #[async_trait]
@@ -407,11 +508,23 @@ impl Equipo<()> for Doble {
 }
 
 fn casos(doble: &Doble) -> CasosDeUso<()> {
+    casos_con(doble, Arc::default(), Arc::default())
+}
+
+fn casos_con(
+    doble: &Doble,
+    auditoria: Arc<AuditoriaEnMemoria>,
+    eventos: Arc<NotificacionesEnMemoria>,
+) -> CasosDeUso<()> {
     CasosDeUso {
         transacciones: Arc::new(SinTransaccion),
         repositorio: Arc::new(doble.clone()),
         ajustes: Arc::new(doble.clone()),
         equipo: Arc::new(doble.clone()),
+        tiendas: Arc::new(doble.clone()),
+        costos: Arc::new(doble.clone()),
+        auditoria,
+        eventos,
         reloj: Arc::new(RelojFijo(ahora())),
     }
 }
@@ -481,9 +594,13 @@ async fn cada_consulta_lleva_la_tienda_de_trabajo() {
     casos.efectividad_real(&en_una, None, None).await.unwrap();
     casos.cifras_de_la_calculadora(&en_una, None, None).await.unwrap();
     casos.rentabilidad(&en_una, None, None).await.unwrap();
+    casos
+        .reporte(&en_una, ConsultaDeReporte::default())
+        .await
+        .unwrap();
     let tiendas = std::mem::take(&mut doble.0.lock().unwrap().tiendas);
     // Con `ver_valores`, «Ahora mismo», el periodo y los motivos piden también su dinero.
-    assert_eq!(tiendas.len(), 15, "{tiendas:?}");
+    assert_eq!(tiendas.len(), 19, "{tiendas:?}");
     assert!(tiendas.iter().all(|t| *t == Some(7)), "{tiendas:?}");
 
     casos.tablero_ahora(&administrador(), None, None).await.unwrap();
@@ -1081,4 +1198,217 @@ async fn la_rentabilidad_pide_ver_pedidos_y_ver_valores_y_usa_el_periodo_del_tab
             .await,
         Err(ErrorReportes::Datos(_))
     ));
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Logística (LOG-01 a LOG-10)
+// ---------------------------------------------------------------------------------------------------
+
+fn hoja_de_logistica(moneda: &str, producto: i64, transportadora: &str, grupo: &str, pedidos: u32) -> Hoja {
+    use crate::dominio::logistica::{ConteoDeGrupo, Medidas};
+    Hoja {
+        moneda: moneda.into(),
+        producto_id_externo: Some(producto),
+        nombre_producto: format!("Producto {producto}"),
+        transportadora: transportadora.into(),
+        departamento: "ANTIOQUIA".into(),
+        ciudad: "MEDELLIN".into(),
+        medidas: Medidas::de(&ConteoDeGrupo {
+            grupo: grupo.into(),
+            pedidos,
+            con_recaudo: pedidos,
+            flete: i64::from(pedidos) * 10_000,
+            ganancia: i64::from(pedidos) * 30_000,
+            con_ganancia: pedidos,
+            ..ConteoDeGrupo::default()
+        }),
+    }
+}
+
+/// Noviembre (1 a 5) y diciembre (1 a 5): en pesos, el producto 1 con Envía; en quetzales, otro.
+fn doble_de_logistica() -> Doble {
+    let doble = Doble::default();
+    {
+        let mut d = doble.0.lock().unwrap();
+        d.logistica = vec![
+            (
+                date(2026, 12, 1),
+                vec![
+                    hoja_de_logistica("COP", 1, "ENVIA", "entregado", 3),
+                    hoja_de_logistica("COP", 1, "ENVIA", "devolucion", 1),
+                    hoja_de_logistica("GTQ", 9, "FORZA", "entregado", 2),
+                ],
+            ),
+            (
+                date(2026, 11, 1),
+                vec![hoja_de_logistica("COP", 1, "ENVIA", "entregado", 1)],
+            ),
+        ];
+        d.proveedor = Some("Proveedor S. A.".into());
+    }
+    doble
+}
+
+fn de_diciembre() -> ConsultaDeLogistica {
+    ConsultaDeLogistica {
+        desde: Some(date(2026, 12, 1)),
+        hasta: Some(date(2026, 12, 5)),
+        ..ConsultaDeLogistica::default()
+    }
+}
+
+#[tokio::test]
+async fn la_logistica_pide_ver_pedidos_y_el_excel_exportar() {
+    let doble = doble_de_logistica();
+    let c = casos(&doble);
+    let sin = con(&[Permiso::VerValores, Permiso::Exportar]);
+    assert!(matches!(
+        c.logistica(&sin, &de_diciembre(), Dimension::Producto, &[]).await,
+        Err(ErrorReportes::SinPermiso)
+    ));
+    let sin_exportar = con(&[Permiso::VerPedidos]);
+    assert!(matches!(
+        c.exportar_logistica(
+            &sin_exportar,
+            &de_diciembre(),
+            Dimension::Producto,
+            &Columna::TODAS
+        )
+        .await,
+        Err(ErrorReportes::SinPermiso)
+    ));
+}
+
+#[tokio::test]
+async fn un_nivel_va_en_la_moneda_de_trabajo_y_compara_con_el_mismo_rango_del_mes_elegido() {
+    let doble = doble_de_logistica();
+    let c = casos(&doble);
+    let quien = con(&[Permiso::VerPedidos]);
+    let n = c
+        .logistica(&quien, &de_diciembre(), Dimension::Producto, &[])
+        .await
+        .unwrap();
+    assert_eq!(n.monedas, ["COP", "GTQ"]);
+    assert_eq!(n.moneda.as_deref(), Some("COP"), "sin elegir: la primera");
+    assert_eq!(n.nivel.total.pedidos, 4, "solo los pedidos en pesos");
+    assert!(!n.valores);
+
+    let consulta = ConsultaDeLogistica {
+        moneda: Some("GTQ".into()),
+        comparar: Some((2026, 11)),
+        ..de_diciembre()
+    };
+    let n = c
+        .logistica(&quien, &consulta, Dimension::Producto, &[])
+        .await
+        .unwrap();
+    assert_eq!(n.nivel.total.pedidos, 2);
+    assert_eq!(
+        n.comparado,
+        Some(Periodo {
+            desde: date(2026, 11, 1),
+            hasta: date(2026, 11, 5)
+        })
+    );
+    assert_eq!(
+        n.nivel.total_antes.unwrap().pedidos,
+        0,
+        "en noviembre no hubo quetzales"
+    );
+    assert_eq!(
+        doble.0.lock().unwrap().consultas.last().map(|p| p.desde),
+        Some(date(2026, 11, 1))
+    );
+
+    let otra = ConsultaDeLogistica {
+        moneda: Some("USD".into()),
+        ..de_diciembre()
+    };
+    assert!(matches!(
+        c.logistica(&quien, &otra, Dimension::Producto, &[]).await,
+        Err(ErrorReportes::Datos(_))
+    ));
+    let mes_que_no = ConsultaDeLogistica {
+        comparar: Some((2026, 12)),
+        ..de_diciembre()
+    };
+    assert!(matches!(
+        c.logistica(&quien, &mes_que_no, Dimension::Producto, &[]).await,
+        Err(ErrorReportes::Datos(_))
+    ));
+}
+
+#[tokio::test]
+async fn el_detalle_del_producto_trae_su_proveedor_y_sus_transportadoras() {
+    let doble = doble_de_logistica();
+    let c = casos(&doble);
+    let d = c
+        .producto_de_logistica(&administrador(), &de_diciembre(), "1")
+        .await
+        .unwrap();
+    assert_eq!(
+        (d.nombre.as_str(), d.proveedor.as_deref()),
+        ("Producto 1", Some("Proveedor S. A."))
+    );
+    assert_eq!((d.total.pedidos, d.total.entregados), (4, 3));
+    assert_eq!(d.por_transportadora[0].valor.nombre, "ENVIA");
+    assert!(d.valores);
+    assert!(matches!(
+        c.producto_de_logistica(&administrador(), &de_diciembre(), "77")
+            .await,
+        Err(ErrorReportes::ProductoNoEncontrado)
+    ));
+}
+
+#[tokio::test]
+async fn el_excel_trae_el_arbol_las_columnas_que_se_ven_y_el_dinero_solo_con_ver_valores() {
+    let doble = doble_de_logistica();
+    let c = casos(&doble);
+    let columnas = [Columna::Confirmados, Columna::Efectividad, Columna::FletePromedio];
+    let sin_valores = con(&[Permiso::VerPedidos, Permiso::Exportar]);
+    let archivo = c
+        .exportar_logistica(
+            &sin_valores,
+            &de_diciembre(),
+            Dimension::Transportadora,
+            &columnas,
+        )
+        .await
+        .unwrap();
+    assert_eq!(archivo.nombre, "logistica_2026-12-01_2026-12-05.xlsx");
+    let libro = plataforma::libro::leer(archivo.contenido);
+    let filas = &libro[0].1;
+    assert_eq!(
+        filas[0],
+        ["Nivel", "Tipo", "Nombre", "Confirmados", "Efectividad"],
+        "sin el flete"
+    );
+    assert_eq!(filas[1], ["#1", "Transportadora", "ENVIA", "#4", "#75"]);
+    assert_eq!(filas[4], ["#4", "Producto", "      Producto 1", "#4", "#75"]);
+    assert_eq!(filas.last().unwrap(), &["", "", "Total", "#4", "#75"]);
+
+    let comparando = ConsultaDeLogistica {
+        comparar: Some((2026, 11)),
+        ..de_diciembre()
+    };
+    let archivo = c
+        .exportar_logistica(&administrador(), &comparando, Dimension::Producto, &columnas)
+        .await
+        .unwrap();
+    let filas = &plataforma::libro::leer(archivo.contenido)[0].1;
+    assert_eq!(
+        filas[0],
+        [
+            "Nivel",
+            "Tipo",
+            "Nombre",
+            "Confirmados",
+            "Confirmados (mes comparado)",
+            "Efectividad",
+            "Efectividad (mes comparado)",
+            "Flete promedio",
+            "Flete promedio (mes comparado)"
+        ]
+    );
+    assert_eq!(filas[1][3..], ["#4", "#1", "#75", "#100", "#10000", "#10000"]);
 }

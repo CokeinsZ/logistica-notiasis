@@ -1,12 +1,12 @@
 import { useId, useState } from 'react';
 
 import { mensajeDeError } from '@compartido/api/cliente';
-import { Desplazable } from '@compartido/ui';
 
 import { useMotivosDeCancelacion, type ProductoCancelado } from './consultas';
-import { numero, porcentaje } from './formato';
+import { numero } from './formato';
 import { Montos } from './Montos';
 import type { Rango } from './rangos';
+import { TablaDeMotivos } from './TablaDeMotivos';
 
 /** Cómo se reconoce un producto en la lista: por su ID en Dropi o, sin él, por su nombre. */
 function clave(p: ProductoCancelado): string {
@@ -63,43 +63,12 @@ export function MotivosDeCancelacion({ rango, listo }: { rango: Rango; listo: bo
               </p>
             )}
           </div>
-          <Desplazable etiqueta="Motivos de cancelación" clase="tarjeta">
-            <table className="tabla">
-              <caption className="oculto">
-                Motivos de cancelación {producto ? `de ${producto.nombre}` : 'de todos los productos'}
-              </caption>
-              <thead>
-                <tr>
-                  <th scope="col">Motivo</th>
-                  <th scope="col" className="numero">
-                    Pedidos
-                  </th>
-                  <th scope="col" className="numero">
-                    % de los cancelados
-                  </th>
-                  {conValor && (
-                    <th scope="col" className="numero">
-                      Valor
-                    </th>
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {motivos.map((x) => (
-                  <tr key={x.motivo ?? ''}>
-                    <th scope="row">{x.motivo ?? 'Sin motivo'}</th>
-                    <td className="numero">{numero(x.pedidos)}</td>
-                    <td className="numero">{porcentaje(x.pedidos, total)}</td>
-                    {conValor && (
-                      <td className="numero sin-salto">
-                        <Montos valores={x.valores ?? []} />
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </Desplazable>
+          <TablaDeMotivos
+            titulo={`Motivos de cancelación ${producto ? `de ${producto.nombre}` : 'de todos los productos'}`}
+            motivos={motivos}
+            total={total}
+            conValor={conValor}
+          />
         </div>
       )}
     </>

@@ -677,6 +677,7 @@ async fn una_plantilla_sale_solo_en_los_pedidos_de_sus_productos_del_catalogo() 
         .await;
     assert_eq!(w["mensajes"].as_array().unwrap().len(), 1);
     assert_eq!(w["sugerida"], general.cuerpo["id"]);
+    a.e.terminar().await;
 }
 
 /// NOT-11 · `{precio_1}`, `{precio_2}`… ponen cada precio por cantidad (combo) de hoy del producto del pedido donde se
@@ -748,4 +749,5 @@ async fn el_whatsapp_ofrece_los_precios_por_cantidad_de_hoy_del_producto() {
             .iter()
             .all(|d| !d["clave"].as_str().unwrap().starts_with("precio"))
     );
+    a.e.terminar().await;
 }

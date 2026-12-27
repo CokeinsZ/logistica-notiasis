@@ -112,6 +112,9 @@ pub struct Registro {
     pub cambios_de_grupo: u32,
     /// Estados que llegaron por primera vez (para avisar a los administradores).
     pub estados_nuevos: Vec<String>,
+    /// DIN-03 · Ningún pedido cambió, pero sí se guardó dinero (una ganancia exacta, un costo): las pantallas todavía no
+    /// lo saben. Los pedidos completos llegan de a uno: quien los registra avisa una vez al terminar, con [`avisar`].
+    pub dinero_sin_avisar: bool,
 }
 
 /// Un pedido que salió de «pendiente de confirmar»: una fila nueva del historial.
@@ -150,6 +153,12 @@ pub async fn registrar(
     al_cambiar: &dyn AlCambiarEstado,
 ) -> Result<Registro, ErrorPersistencia> {
     registro::registrar(c, fuente, pedidos, ahora, al_cambiar).await
+}
+
+/// NOT-04 · Avisa a las pantallas abiertas de la empresa que sus pedidos cambiaron. [`registrar`] ya lo hace cuando
+/// cambia un pedido; hace falta después de registrar solo dinero ([`Registro::dinero_sin_avisar`]).
+pub async fn avisar(c: &mut UnidadDeTrabajo, empresa: IdEmpresa) -> Result<(), ErrorPersistencia> {
+    registro::avisar(c, empresa).await
 }
 
 /// NOV-01 · Los motivos de novedad con que empieza una empresa (lo llama `app` al crearla). Si ya tiene uno con el mismo

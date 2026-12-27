@@ -4,8 +4,7 @@
 
 use axum::Json;
 use axum::extract::State;
-use axum::http::{HeaderValue, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use jiff::Timestamp;
 use jiff::civil::Date;
 use nucleo::ErrorDeCampo;
@@ -416,17 +415,7 @@ pub(crate) struct FiltroDeExportacion {
 
 /// El archivo para el navegador: se descarga con su nombre y no se guarda en ninguna caché.
 fn descarga(exportacion: Exportacion, tipo: &'static str) -> Response {
-    let disposicion = HeaderValue::from_str(&format!("attachment; filename=\"{}\"", exportacion.nombre))
-        .unwrap_or(HeaderValue::from_static("attachment"));
-    (
-        [
-            (header::CONTENT_TYPE, HeaderValue::from_static(tipo)),
-            (header::CONTENT_DISPOSITION, disposicion),
-            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
-        ],
-        exportacion.contenido,
-    )
-        .into_response()
+    plataforma::http::descarga(&exportacion.nombre, tipo, exportacion.contenido)
 }
 
 async fn exportar(
@@ -475,10 +464,7 @@ pub(crate) async fn exportar_pedidos_xlsx(
     Consulta(filtro): Consulta<FiltroDeExportacion>,
 ) -> Result<Response, ErrorHttp> {
     let exportacion = exportar(&casos, &actor, &acceso, &filtro, Formato::Xlsx).await?;
-    Ok(descarga(
-        exportacion,
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    ))
+    Ok(descarga(exportacion, plataforma::http::TIPO_XLSX))
 }
 
 /// La ficha de un pedido: sus líneas, su historial de grupos, su última sincronización y, con

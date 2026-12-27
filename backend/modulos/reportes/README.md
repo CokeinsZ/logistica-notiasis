@@ -7,8 +7,9 @@ producto (REP-07), cómo le fue a cada transportadora en cada ciudad (ENV-10) y 
 (REP-06). En la fase 10, las cifras reales con las que se llena la calculadora (CAL-05; la calculadora corre en el
 navegador). En la fase 11, el dinero: el valor de cada grupo, los promedios del periodo y lo de «Ahora mismo»
 (DIN-04, DIN-05), el valor de los cancelados por motivo (DIN-06) y la rentabilidad por producto (DIN-07). En la fase 12, el
-análisis de novedades (NOV-02 a NOV-05). Lee las vistas que publican `pedidos` y `gestion`, y les suma los totales de los pedidos que ya se
-borraron (sus únicas tablas).
+análisis de novedades (NOV-02 a NOV-05). En la fase 13, la logística (LOG-01 a LOG-11). En la fase 14, los costos del mes,
+la proyección, la caja y el reporte del periodo (CAJ-01 a CAJ-06). Lee las vistas que publican `pedidos` y `gestion`, y
+les suma los totales de los pedidos que ya se borraron. Sus tablas son esos totales y los costos del mes.
 
 Sigue la plantilla de [`envios`](../envios/README.md): capas, reglas y cómo agregar un caso de uso.
 
@@ -16,19 +17,21 @@ Sigue la plantilla de [`envios`](../envios/README.md): capas, reglas y cómo agr
 
 | | |
 |---|---|
-| Esquema | `reportes`: `pedidos_borrados`, `productos_borrados`, `resultados_borrados`, `sin_marcar_borrados`, `cancelaciones_borradas`, `cancelaciones_por_producto_borradas`, `efectividad_borrada`, `pedidos_con_novedad_borrados` y `motivos_de_novedad_borrados` (fase 12), los totales de lo que borró el [borrado mensual](../../../docs/borrado-mensual.md), sin datos personales. Cada total lleva su tienda (`fuente_id`; nulo en lo borrado antes del 17/12/2026); `pedidos_borrados` lleva además la suma de los fletes (`flete`, para la calculadora; nula en lo borrado antes del 18/12/2026) y, desde la fase 11, la de los costos y las ganancias con cuántos los tenían; `productos_borrados`, la moneda y la parte del dinero de cada pedido que se lleva el producto; `cancelaciones_borradas`, la moneda y el valor. Lee también `pedidos.v_dinero` (el costo y la ganancia de cada pedido) y, desde la fase 12, `pedidos.v_novedad` y `v_motivo_novedad`. Lee `pedidos.v_pedido`, `v_linea`, `v_fuente_del_pedido` (la tienda de cada pedido), `gestion.v_gestion`, `v_atribucion` y `v_motivo` (sin datos personales, con la RLS de quien consulta) |
-| Fachada (`api.rs`) | El puerto `Equipo` (nombres de las personas y quiénes confirman), que implementa `crates/app/src/reacciones.rs` con `empresas`. Para el borrado mensual (`crates/app/src/borrado.rs`): `guardar_totales` de los pedidos que se van a borrar (con su tienda) y `huella`, todo lo que muestran los reportes de la empresa o de una tienda, para comparar antes y después. EMP-19: `exportar` (los totales de lo borrado en CSV). |
-| Casos de uso | `aplicacion/tablero.rs` (ahora mismo, el periodo y las transportadoras por ciudad; sus reglas, en `dominio/rendimiento.rs`), `aplicacion/desempeno.rs` (hoy, día por día, los motivos de cancelación y la efectividad real; sus reglas, en `dominio/cancelaciones.rs` y `dominio/efectividad.rs`), `aplicacion/calculadora.rs` (las cifras reales de la calculadora; sus reglas, en `dominio/calculadora.rs`). El dinero: `dominio/dinero.rs` (las sumas por moneda y grupo) y `dominio/rentabilidad.rs` (DIN-07). `aplicacion/novedades.rs`: el análisis de novedades; sus reglas, en `dominio/novedades.rs`, y su SQL (el mismo para la pantalla y el borrado), en `infraestructura/novedades.rs` |
+| Esquema | `reportes`: `pedidos_borrados`, `productos_borrados`, `resultados_borrados`, `sin_marcar_borrados`, `cancelaciones_borradas`, `cancelaciones_por_producto_borradas`, `efectividad_borrada`, `pedidos_con_novedad_borrados` y `motivos_de_novedad_borrados` (fase 12), `logistica_borrada` (fase 13; desde la fase 14, con el valor), los totales de lo que borró el [borrado mensual](../../../docs/borrado-mensual.md), sin datos personales. Cada total lleva su tienda (`fuente_id`; nulo en lo borrado antes del 17/12/2026); `pedidos_borrados` lleva además la suma de los fletes (`flete`, para la calculadora; nula en lo borrado antes del 18/12/2026) y, desde la fase 11, la de los costos y las ganancias con cuántos los tenían; `productos_borrados`, la moneda y la parte del dinero de cada pedido que se lleva el producto; `cancelaciones_borradas`, la moneda y el valor. Lee también `pedidos.v_dinero` (el costo y la ganancia de cada pedido) y, desde la fase 12, `pedidos.v_novedad` y `v_motivo_novedad`. Lee `pedidos.v_pedido`, `v_linea`, `v_fuente_del_pedido` (la tienda de cada pedido), `gestion.v_gestion`, `v_atribucion` y `v_motivo` (sin datos personales, con la RLS de quien consulta). `costo_del_mes` (fase 14): lo que escribe el administrador, por tienda y mes, con su versión |
+| Fachada (`api.rs`) | Los puertos `Equipo` (nombres de las personas y quiénes confirman) y `Tiendas` (las cuentas de Dropi con su moneda), que implementa `crates/app/src/reacciones.rs` con `empresas`, `pedidos` y `dropi`. Para el borrado mensual (`crates/app/src/borrado.rs`): `guardar_totales` de los pedidos que se van a borrar (con su tienda) y `huella`, todo lo que muestran los reportes de la empresa o de una tienda, para comparar antes y después. EMP-19: `exportar` (los totales de lo borrado y los costos del mes en CSV). |
+| Casos de uso | `aplicacion/tablero.rs` (ahora mismo, el periodo y las transportadoras por ciudad; sus reglas, en `dominio/rendimiento.rs`), `aplicacion/desempeno.rs` (hoy, día por día, los motivos de cancelación y la efectividad real; sus reglas, en `dominio/cancelaciones.rs` y `dominio/efectividad.rs`), `aplicacion/calculadora.rs` (las cifras reales de la calculadora; sus reglas, en `dominio/calculadora.rs`). El dinero: `dominio/dinero.rs` (las sumas por moneda y grupo) y `dominio/rentabilidad.rs` (DIN-07). `aplicacion/novedades.rs`: el análisis de novedades; sus reglas, en `dominio/novedades.rs`, y su SQL (el mismo para la pantalla y el borrado), en `infraestructura/novedades.rs`. `aplicacion/logistica.rs`: la logística (un nivel, las opciones, el detalle de un producto y el Excel); sus reglas, en `dominio/logistica.rs`, y su SQL, en `infraestructura/logistica.rs`. `aplicacion/costos.rs`: los costos del mes (leerlos y guardarlos); `aplicacion/reporte.rs`: el reporte del periodo, con su libro de Excel en `libro_del_reporte.rs`; sus reglas, en `dominio/costos.rs`, `dominio/proyeccion.rs` y `dominio/caja.rs`. La regla del resultado que gana en cada pedido y día (el desempeño, los motivos y su borrado), en `infraestructura/resultados.rs` |
 | Otros módulos | La zona horaria de la empresa, con `configuracion::api::zona_horaria` (`infraestructura/otros_modulos.rs`) |
-| Rutas | `GET /tablero/ahora?desde=&hasta=` · `GET /tablero/periodo?desde=&hasta=` · `GET /tablero/transportadoras-por-ciudad?desde=&hasta=` · `GET /desempeno/hoy` · `GET /desempeno?desde=&hasta=` · `GET /desempeno/motivos?desde=&hasta=` · `GET /desempeno/efectividad?desde=&hasta=` · `GET /calculadora/cifras?desde=&hasta=` · `GET /tablero/rentabilidad?desde=&hasta=` · `GET /novedades/analisis?desde=&hasta=&transportadora=&motivo=&sin_motivo=` |
-| Pantalla | `frontend/src/modulos/reportes/`: el tablero en `/app/tablero`, el desempeño (con los cortes de `cortes`) en `/app/desempeno` la calculadora en `/app/calculadora` y el análisis de novedades en `/app/novedades` (`PaginaNovedades.tsx`) (sus fórmulas, en `calculadora.ts`) |
+| Rutas | `GET /tablero/ahora?desde=&hasta=` · `GET /tablero/periodo?desde=&hasta=` · `GET /tablero/transportadoras-por-ciudad?desde=&hasta=` · `GET /desempeno/hoy` · `GET /desempeno?desde=&hasta=` · `GET /desempeno/motivos?desde=&hasta=` · `GET /desempeno/efectividad?desde=&hasta=` · `GET /calculadora/cifras?desde=&hasta=` · `GET /tablero/rentabilidad?desde=&hasta=` · `GET /novedades/analisis?desde=&hasta=&transportadora=&motivo=&sin_motivo=` · `POST /logistica` · `GET /logistica/opciones` · `GET /logistica/producto` · `POST /logistica/exportacion.xlsx` · `GET /costos-del-mes?mes=` · `PUT /costos-del-mes` · `GET /reporte?desde=&hasta=&confirmacion=&devolucion=` · `GET /reporte/exportacion.xlsx` |
+| Pantalla | `frontend/src/modulos/reportes/`: el tablero en `/app/tablero`, el desempeño (con los cortes de `cortes`) en `/app/desempeno`, la calculadora en `/app/calculadora` (sus fórmulas, en `calculadora.ts`), el análisis de novedades en `/app/novedades` (`PaginaNovedades.tsx`), la logística en `/app/logistica` (`logistica/`: la página, la tabla en árbol, los filtros, las columnas y el detalle de un producto con su simulador, cuya fórmula está en `simulador.ts`) y el reporte en `/app/reporte` (`reporte/`: la página, los pedidos del periodo, la proyección con la caja y el diálogo de los costos). Los números que se escriben se leen con `numeros.ts` |
 
 Quién puede qué:
 
-- **`ver_pedidos`**: el tablero, con las transportadoras por ciudad, la calculadora con sus cifras reales y el análisis
-  de novedades. El dinero
+- **`ver_pedidos`**: el tablero, con las transportadoras por ciudad, la calculadora con sus cifras reales, el análisis
+  de novedades, la logística y el reporte del periodo (su dinero, con `ver_valores`; su Excel, con `exportar`; los
+  motivos de cancelación del reporte, con `ver_desempeno`). El dinero
   (el valor entregado, el de cada grupo, los promedios, lo de «Ahora mismo», la rentabilidad por producto y el precio,
   el flete y el costo de la calculadora) sale solo con **`ver_valores`**.
+- **Administradores**: los costos del mes.
 - **`ver_desempeno`** y **`ver_valores`**: el valor de los cancelados por motivo.
 - **`ver_desempeno`**: el desempeño de todo el equipo, con los motivos de cancelación y la efectividad real (en el
   sistema anterior, solo el administrador). Lo propio de cada persona está en Mi día (`gestion`).
@@ -130,6 +133,42 @@ Son las del sistema anterior (`dropiMetricas_` y `desempeno_`), con las diferenc
       un motivo, los pedidos de cada transportadora son los de ese motivo; los enviados no cambian.
     - Suma lo borrado: el borrado guarda los mismos conteos, por día, tienda, transportadora, grupo, solución y
       gestión, y lo mismo por motivo (con el nombre que tenía), sin textos; entra en la huella.
+18. **La logística** (LOG-01 a LOG-11, fase 13), de los pedidos confirmados creados en el periodo (ni pendientes ni
+    cancelados: los «confirmados» del tablero), en la tienda y la moneda de trabajo:
+    - **El árbol**: cuatro niveles por producto, transportadora, departamento y ciudad, en el orden de la vista (producto
+      → transportadora → departamento → ciudad; transportadora → departamento → ciudad → producto; departamento →
+      ciudad → transportadora → producto; ciudad → transportadora → producto → departamento). Un pedido va con su
+      producto principal (el de más unidades; a igual, el primero), así cada nivel suma lo mismo que sus filas. Se pide
+      un nivel a la vez (la ruta: las claves de los de arriba); el total es la suma de las filas.
+    - **Las cifras**: confirmados, en curso, entregados, devueltos y perdidos; efectividad (entregados ÷ terminados) y
+      entregados ÷ confirmados; % de devolución (devueltos ÷ confirmados); los promedios hasta confirmar, despachar,
+      entregar y devolver y los días en curso, ponderados por los que se midieron; con `ver_valores`, el flete promedio,
+      con y sin recaudo y la ganancia neta (la de los entregados menos los fletes de los devueltos).
+    - **Comparar** con un mes anterior: el mismo rango de días corrido a ese mes. **Filtros**: valores de cada dimensión
+      y el rango de una cifra (solo en el primer nivel; el total es el de las filas que quedan).
+    - **El Excel**: el árbol completo con las columnas que se ven, en el orden de la tabla, y las del mes comparado.
+    - Suma lo borrado (`logistica_borrada`, con los tiempos como suma de segundos y cuántos se midieron) y entra en la
+      huella, sin los días en curso (dependen del momento en que se mira).
+19. **Los costos, la proyección, la caja y el reporte** (CAJ-01 a CAJ-06, fase 14), de los pedidos creados en el periodo,
+    por moneda y en la tienda de trabajo:
+    - **Costos del mes**: administrativos y de publicidad de cada tienda, en su moneda y para **todo el mes**. A un
+      periodo que no lo cubre entero le toca su parte por días (10 días de septiembre, un tercio). Se avisa de los meses
+      en los que a alguna tienda le faltan. Con versión (409 si otra persona los cambió), en la auditoría
+      (`costos_del_mes.guardados`) y en vivo (tema `costos`). No se escriben los de un mes que no ha empezado.
+    - **Porcentajes**: el de confirmación, de los pendientes; el de devolución, de los confirmados. Si no se escribe uno,
+      va el real de cada moneda: confirmados ÷ decididos y devueltos ÷ terminados.
+    - **Proyección**: de lo que sigue en curso se devuelve lo que falta para llegar al % esperado de todo lo confirmado
+      (entre 0 y todo); de los pendientes se confirma su % y, de esos, se devuelve el suyo. Siempre: en curso +
+      confirmaciones = entregas + devoluciones. Utilidad = ganancia de las entregas − fletes de las devoluciones, cada
+      flete una sola vez. Con fracciones exactas; se redondea al final.
+    - **Caja**: ingreso = ganancia de los entregados; utilidad recibida = ingreso − fletes de los devueltos − costos; la
+      proyectada le suma la de la proyección; sobre la inversión = utilidad ÷ costos. Los que no tienen costo del producto
+      no suman ganancia, y se dice cuántos son.
+    - **Los motivos de cancelación** son los del desempeño (lo que el equipo canceló en esos días, regla 6): no suman lo
+      mismo que los pedidos cancelados, que van por el día en que se crearon.
+    - **El simulador de un producto** (CAJ-04) corre en el navegador con las medidas de la logística y la misma regla de
+      la proyección. % de confirmación = valor confirmado ÷ facturación.
+    - **El Excel** sale del mismo `ReporteDelPeriodo` que la pantalla; el PDF es la pantalla impresa.
 
 ## Pruebas
 
@@ -143,11 +182,17 @@ cargo test -p app --test efectividad_real   # REP-06, con las salidas de pendien
 cargo test -p app --test calculadora        # CAL-05: las cifras por moneda, el dinero con ver_valores, la tienda y el borrado
 cargo test -p app --test dinero             # DIN-04 a DIN-07 con un caso hecho a mano, las monedas, la tienda y el borrado
 cargo test -p app --test novedades          # NOV-01 a NOV-05 con un caso hecho a mano: transportadora, motivo, solución
+cargo test -p app --test logistica          # LOG-01 a LOG-10 con un caso hecho a mano: el árbol, los tiempos, el Excel
+cargo test -p app --test reporte            # CAJ-01 a CAJ-06 con un caso hecho a mano: igual al tablero y a la logística,
+                                            # los costos con su versión, los permisos, el Excel y el borrado
 cargo test -p app --test borrado            # el borrado mensual: los reportes dan lo mismo antes y después
 cargo test -p app --test tiendas            # con una tienda, el tablero y el desempeño son solo suyos, también tras borrar
 cargo test -p app --test matriz_de_acceso   # cada ruta con y sin sesión y que no se vea nada de otra empresa
 make e2e                                    # e2e/pruebas/tablero.spec.ts, paridad.spec.ts, motivos.spec.ts, tiendas.spec.ts y
                                             # calculadora.spec.ts (sus fórmulas con un caso hecho a mano y la pantalla) y
                                             # dinero.spec.ts (el dinero del tablero y la rentabilidad, igual que la API) y
-                                            # novedades.spec.ts (el análisis, igual que la API, y los motivos de novedad)
+                                            # novedades.spec.ts (el análisis, igual que la API, y los motivos de novedad) y
+                                            # logistica.spec.ts (la tabla, igual que la API, sus columnas y el Excel) y
+                                            # reporte.spec.ts (el reporte, igual que la API, los costos, lo impreso, el
+                                            # Excel y la fórmula del simulador)
 ```

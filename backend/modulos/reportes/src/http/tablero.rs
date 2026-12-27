@@ -2,12 +2,14 @@
 
 use axum::Json;
 use axum::extract::State;
+use jiff::civil::Date;
 use plataforma::http::{ConEmpresa, Consulta, ErrorHttp};
 use serde::Serialize;
 use utoipa::ToSchema;
 
 use super::dinero::{DineroAhoraRespuesta, DineroDelPeriodoRespuesta};
 use super::{ConteoPorGrupo, Estado, PeriodoPeticion, ValorPorMonedaRespuesta};
+use crate::dominio::PorGrupo;
 
 #[derive(Serialize, ToSchema)]
 pub(crate) struct TableroAhoraRespuesta {
@@ -44,6 +46,15 @@ pub(crate) struct DiaDelTableroRespuesta {
     /// El día de creación (AAAA-MM-DD).
     fecha: String,
     grupos: ConteoPorGrupo,
+}
+
+impl From<(Date, PorGrupo)> for DiaDelTableroRespuesta {
+    fn from((fecha, grupos): (Date, PorGrupo)) -> Self {
+        Self {
+            fecha: fecha.to_string(),
+            grupos: grupos.into(),
+        }
+    }
 }
 
 #[derive(Serialize, ToSchema)]
@@ -167,14 +178,7 @@ pub(crate) async fn tablero_del_periodo(
                 .collect()
         }),
         dinero: t.dinero.map(|monedas| monedas.iter().map(Into::into).collect()),
-        dias: a
-            .dias
-            .into_iter()
-            .map(|(fecha, grupos)| DiaDelTableroRespuesta {
-                fecha: fecha.to_string(),
-                grupos: grupos.into(),
-            })
-            .collect(),
+        dias: a.dias.into_iter().map(Into::into).collect(),
         transportadoras: a
             .transportadoras
             .into_iter()

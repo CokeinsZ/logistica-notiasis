@@ -9,11 +9,13 @@
 //! - [`limitador`]: límite de intentos por clave (p. ej. por IP) en memoria.
 //! - [`telemetria`]: logs estructurados.
 //! - [`exportacion`]: los CSV y el ZIP de la exportación de una empresa (EMP-19).
+//! - [`libro`]: los libros de Excel que se descargan (PED-11, ENV-11, LOG-09).
 
 pub mod base_datos;
 pub mod configuracion;
 pub mod exportacion;
 pub mod http;
+pub mod libro;
 pub mod limitador;
 pub mod seguridad;
 pub mod telemetria;

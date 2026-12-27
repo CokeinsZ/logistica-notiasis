@@ -12,14 +12,12 @@ use jiff::tz::TimeZone;
 use nucleo::ErrorDeCampo;
 
 use super::puertos::{Agregados, Duplicados};
-use super::{CasosDeUso, ErrorReportes};
+use super::{CasosDeUso, ErrorReportes, periodo_del_tablero};
 use crate::dominio::dinero::PedidosDeMoneda;
 use crate::dominio::rendimiento::{CiudadConTransportadoras, LIMITE_CIUDADES_RENDIMIENTO, por_ciudad};
 use crate::dominio::rentabilidad::Rentabilidad;
 use crate::dominio::{Periodo, PorGrupo};
 
-/// Hasta cuántos días de pedidos se ven a la vez en el tablero (dos años).
-pub(crate) const MAXIMO_DIAS_TABLERO: i32 = 731;
 /// Cuántos clientes con más de un pedido se listan; los demás solo se cuentan (como el sistema anterior).
 pub(crate) const LIMITE_DUPLICADOS: u32 = 150;
 /// Cuántas ciudades se muestran: las de más pedidos (como el sistema anterior).
@@ -121,13 +119,7 @@ impl<C: Send> CasosDeUso<C> {
         let mut c = self.transacciones.iniciar(actor.alcance()).await?;
         let (zona, ahora) = self.momento(&mut c, empresa).await?;
         let hoy = ahora.date();
-        let periodo = Periodo::nuevo(
-            desde,
-            hasta,
-            hoy,
-            MAXIMO_DIAS_TABLERO,
-            "El periodo puede ser de hasta dos años.",
-        )?;
+        let periodo = periodo_del_tablero(desde, hasta, hoy)?;
         let mut agregados = self
             .repositorio
             .agregados(&mut c, empresa, periodo, actor.tienda())
@@ -181,13 +173,7 @@ impl<C: Send> CasosDeUso<C> {
         let empresa = actor.empresa;
         let mut c = self.transacciones.iniciar(actor.alcance()).await?;
         let hoy = self.momento(&mut c, empresa).await?.1.date();
-        let periodo = Periodo::nuevo(
-            desde,
-            hasta,
-            hoy,
-            MAXIMO_DIAS_TABLERO,
-            "El periodo puede ser de hasta dos años.",
-        )?;
+        let periodo = periodo_del_tablero(desde, hasta, hoy)?;
         let filas = self
             .repositorio
             .rentabilidad(&mut c, empresa, periodo, actor.tienda())
@@ -213,13 +199,7 @@ impl<C: Send> CasosDeUso<C> {
         let empresa = actor.empresa;
         let mut c = self.transacciones.iniciar(actor.alcance()).await?;
         let hoy = self.momento(&mut c, empresa).await?.1.date();
-        let periodo = Periodo::nuevo(
-            desde,
-            hasta,
-            hoy,
-            MAXIMO_DIAS_TABLERO,
-            "El periodo puede ser de hasta dos años.",
-        )?;
+        let periodo = periodo_del_tablero(desde, hasta, hoy)?;
         let cruces = self
             .repositorio
             .cruces(&mut c, empresa, periodo, actor.tienda())

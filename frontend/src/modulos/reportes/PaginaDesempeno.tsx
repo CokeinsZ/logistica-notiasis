@@ -11,6 +11,7 @@ import { Cortes, HorasDeLosCortes } from './Cortes';
 import { EfectividadReal } from './EfectividadReal';
 import { numero, porcentaje } from './formato';
 import { GraficoApilado, type Serie } from './GraficoApilado';
+import { Indicador } from './Indicador';
 import { MotivosDeCancelacion } from './MotivosDeCancelacion';
 import { ATAJOS_DESEMPENO, enOrden, resolver, textoDeRango, type Eleccion } from './rangos';
 import { SelectorDeRango } from './SelectorDeRango';
@@ -110,22 +111,10 @@ export function PaginaDesempeno() {
             ))}
           </div>
           <div className={hoyR.isPlaceholderData ? 'indicadores recargando' : 'indicadores'} role="group" aria-label="Hoy">
-            <div className="indicador">
-              <span className="indicador-titulo">Gestionados</span>
-              <strong>{numero(deHoy.gestionados)}</strong>
-            </div>
-            <div className="indicador">
-              <span className="indicador-titulo">Confirmados</span>
-              <strong className="texto-bien">{numero(deHoy.confirmados)}</strong>
-            </div>
-            <div className="indicador">
-              <span className="indicador-titulo">Cancelados</span>
-              <strong className="texto-mal">{numero(deHoy.cancelados)}</strong>
-            </div>
-            <div className="indicador">
-              <span className="indicador-titulo">Total trabajados</span>
-              <strong>{numero(deHoy.total)}</strong>
-            </div>
+            <Indicador titulo="Gestionados" valor={numero(deHoy.gestionados)} />
+            <Indicador titulo="Confirmados" valor={numero(deHoy.confirmados)} tono="bien" />
+            <Indicador titulo="Cancelados" valor={numero(deHoy.cancelados)} tono="mal" />
+            <Indicador titulo="Total trabajados" valor={numero(deHoy.total)} />
           </div>
           <p className="pequeno">
             Cada pedido cuenta una sola vez por día, en su mejor resultado. <strong>Gestionados</strong> = le mandó aviso 1,

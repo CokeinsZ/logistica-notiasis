@@ -1,6 +1,7 @@
 //! Fachada del módulo para la raíz de composición (`app`): armar la sincronización del worker, su
 //! mantenimiento, la rotación de la clave de los tokens y lo que `dropi` necesita de `empresas`.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 
@@ -107,6 +108,11 @@ pub async fn mantenimiento(pool: &PgPool) -> Result<u64, ErrorPersistencia> {
     let borrados = postgres::limpiar(&mut c).await?;
     c.confirmar().await.map_err(a_error_persistencia)?;
     Ok(borrados)
+}
+
+/// La moneda (ISO 4217) de cada país donde opera Dropi, por su código (ADR 0014).
+pub async fn monedas(c: &mut UnidadDeTrabajo) -> Result<HashMap<String, String>, ErrorPersistencia> {
+    postgres::monedas(c).await
 }
 
 /// Una cuenta de Dropi para el panel de operación (OPS-03).

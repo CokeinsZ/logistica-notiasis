@@ -2,6 +2,7 @@
 //! sueltas, que corren con el alcance `Sistema` de la empresa de la cuenta o, el planificador, `Plataforma`).
 //! La RLS limita cada consulta a la empresa del alcance; además, las de empresa filtran por ella.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -1001,6 +1002,15 @@ pub(crate) async fn cerrar_abandonadas(c: &mut UnidadDeTrabajo) -> Result<u64, E
     .await
     .map_err(a_error_persistencia)?;
     Ok(r.rows_affected())
+}
+
+/// La moneda de cada país, también de los que ya no están activos (sus pedidos siguen).
+pub(crate) async fn monedas(c: &mut UnidadDeTrabajo) -> Result<HashMap<String, String>, ErrorPersistencia> {
+    let filas: Vec<(String, String)> = sqlx::query_as("SELECT codigo, moneda FROM dropi.pais")
+        .fetch_all(c.conexion())
+        .await
+        .map_err(a_error_persistencia)?;
+    Ok(filas.into_iter().collect())
 }
 
 /// Mantenimiento: las ejecuciones de hace más de 30 días y los refrescos que nadie atendió en 7.

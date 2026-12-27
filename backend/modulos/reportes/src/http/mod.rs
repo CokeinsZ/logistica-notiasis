@@ -9,11 +9,19 @@
 //! - `dinero`: las respuestas del dinero (fase 11) y `GET /tablero/rentabilidad` (DIN-07) (`ver_pedidos` y
 //!   `ver_valores`).
 //! - `novedades`: `GET /novedades/analisis` (NOV-02 a NOV-05) (`ver_pedidos`).
+//! - `logistica`: `POST /logistica`, `GET /logistica/opciones`, `GET /logistica/producto` y
+//!   `POST /logistica/exportacion.xlsx` (LOG-01 a LOG-10) (`ver_pedidos`; el dinero, `ver_valores`; el Excel, `exportar`).
+//! - `costos`: `GET /costos-del-mes` y `PUT /costos-del-mes` (CAJ-01) (administradores).
+//! - `reporte`: `GET /reporte` (CAJ-02, CAJ-03, CAJ-05) y `GET /reporte/exportacion.xlsx` (CAJ-06) (`ver_pedidos`; el
+//!   dinero, `ver_valores`; los motivos de cancelación, `ver_desempeno`; el Excel, `exportar`).
 
 mod calculadora;
+mod costos;
 mod desempeno;
 mod dinero;
+mod logistica;
 mod novedades;
+mod reporte;
 mod tablero;
 
 use std::sync::Arc;
@@ -28,6 +36,7 @@ use utoipa_axum::routes;
 
 use crate::aplicacion::{CasosDeUso, ErrorReportes};
 use crate::dominio::PorGrupo;
+use crate::dominio::costos::Mes;
 
 pub(crate) type Estado = Arc<CasosDeUso<UnidadDeTrabajo>>;
 
@@ -45,10 +54,17 @@ pub(crate) fn enrutador() -> OpenApiRouter<Estado> {
         .routes(routes!(calculadora::cifras_de_la_calculadora))
         .routes(routes!(dinero::rentabilidad))
         .routes(routes!(novedades::analisis_de_novedades))
+        .routes(routes!(logistica::nivel_de_logistica))
+        .routes(routes!(logistica::opciones_de_logistica))
+        .routes(routes!(logistica::producto_de_logistica))
+        .routes(routes!(logistica::excel_de_logistica))
+        .routes(routes!(costos::costos_del_mes, costos::guardar_costos_del_mes))
+        .routes(routes!(reporte::reporte))
+        .routes(routes!(reporte::excel_del_reporte))
 }
 
 #[derive(OpenApi)]
-#[openapi(tags((name = "reportes", description = "El tablero de pedidos (por grupo, día, transportadora, ciudad y estado, con los duplicados, y cómo le fue a cada transportadora en cada ciudad), el desempeño del equipo con los motivos de cancelación, las cifras reales para la calculadora y el análisis de novedades")))]
+#[openapi(tags((name = "reportes", description = "El tablero de pedidos (por grupo, día, transportadora, ciudad y estado, con los duplicados, y cómo le fue a cada transportadora en cada ciudad), el desempeño del equipo con los motivos de cancelación, las cifras reales para la calculadora, el análisis de novedades, la logística, los costos del mes y el reporte del periodo con su proyección y su caja")))]
 struct Documentacion;
 
 /// Un periodo de días (los dos incluidos), en la zona de la empresa.
@@ -70,6 +86,18 @@ fn fecha(texto: Option<&str>, campo: &str) -> Result<Option<Date>, ErrorDeCampo>
             .map(Some)
             .map_err(|_| ErrorDeCampo::nuevo(campo, "Escribe la fecha como AAAA-MM-DD.")),
     }
+}
+
+fn campo_invalido(campo: &str, mensaje: &str) -> ErrorReportes {
+    ErrorDeCampo::nuevo(campo, mensaje).into()
+}
+
+/// Un mes AAAA-MM.
+fn mes(texto: &str, campo: &str) -> Result<Mes, ErrorReportes> {
+    format!("{}-01", texto.trim())
+        .parse::<Date>()
+        .map(Mes::de)
+        .map_err(|_| campo_invalido(campo, "Escribe el mes como AAAA-MM."))
 }
 
 impl PeriodoPeticion {

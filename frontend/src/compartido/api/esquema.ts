@@ -344,6 +344,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/costos-del-mes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Los costos de un mes de cada tienda (CAJ-01), con el valor de sus pedidos creados en ese mes. En la tienda de trabajo
+         *     o en todas. Solo administradores.
+         */
+        get: operations["costos_del_mes"];
+        /**
+         * Escribir los costos de una tienda en un mes (CAJ-01): los de todo el mes; a un periodo que no lo cubre entero le toca
+         *     su parte por días. Queda en la auditoría. Si otra persona los cambió antes, 409. Solo administradores.
+         */
+        put: operations["guardar_costos_del_mes"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/desempeno": {
         parameters: {
             query?: never;
@@ -1016,6 +1040,91 @@ export interface paths {
         post?: never;
         /** Revocar una invitación. */
         delete: operations["revocar_invitacion"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/logistica": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Un nivel de la logística (LOG-01 a LOG-05, LOG-07, LOG-10): de los pedidos confirmados creados en el periodo (también
+         *     los borrados), en la tienda y la moneda de trabajo, las filas de la dimensión que sigue a la ruta en la vista, con
+         *     cómo terminaron, sus tiempos, sus efectividades y su dinero, y su total (la suma de las filas). Con `comparar`, lo
+         *     del mismo rango de días en ese mes. Con un rango, solo las filas del primer nivel que caen en él. Pide
+         *     `ver_pedidos`; el dinero, `ver_valores`.
+         */
+        post: operations["nivel_de_logistica"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/logistica/exportacion.xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Descargar en Excel la vista de logística (LOG-09): el árbol completo, cada fila con su nivel, con los filtros, el
+         *     rango y las columnas que se ven (las de dinero, solo con `ver_valores`) y, si se compara, las del mes comparado; al
+         *     final, el total. Pide `exportar`.
+         */
+        post: operations["excel_de_logistica"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/logistica/opciones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lo que se puede elegir en los filtros de la logística (LOG-06): los productos, transportadoras, departamentos y
+         *     ciudades de los pedidos confirmados del periodo, en la tienda y la moneda de trabajo, por nombre. Pide
+         *     `ver_pedidos`.
+         */
+        get: operations["opciones_de_logistica"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/logistica/producto": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * El detalle de un producto en la logística (LOG-08): su proveedor, cómo terminaron sus pedidos confirmados del
+         *     periodo, su dinero (con `ver_valores`) y lo mismo por transportadora. Pide `ver_pedidos`.
+         */
+        get: operations["producto_de_logistica"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2030,6 +2139,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reporte": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * El reporte del periodo (CAJ-05): los pedidos creados en él (también los borrados) y por día; con `ver_valores`, en
+         *     cada moneda, su valor, sus promedios, la proyección de lo que no ha terminado (CAJ-02) y la caja con los costos del
+         *     mes (CAJ-03); con `ver_desempeno`, los motivos de cancelación. Sin fechas, el de hoy; hasta dos años. Pide
+         *     `ver_pedidos`.
+         */
+        get: operations["reporte"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reporte/exportacion.xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Descargar en Excel el reporte del periodo (CAJ-06), con lo mismo que la pantalla: «Resumen», «Pedidos por día» y, con
+         *     `ver_desempeno`, «Cancelaciones». Pide `ver_pedidos` y `exportar`.
+         */
+        get: operations["excel_del_reporte"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/seguimiento": {
         parameters: {
             query?: never;
@@ -2508,6 +2659,48 @@ export interface components {
              */
             total?: number | null;
         };
+        /** @description CAJ-03 · El resumen de caja, en la unidad menor. */
+        CajaRespuesta: {
+            /**
+             * Format: int64
+             * @description Los costos que le tocan al periodo (CAJ-01).
+             */
+            administrativos: number;
+            /**
+             * Format: int64
+             * @description Los fletes de los devueltos.
+             */
+            devoluciones_cobradas: number;
+            /**
+             * Format: int32
+             * @description Los entregados sin ganancia (les falta el costo): el ingreso no los cuenta.
+             */
+            entregados_sin_ganancia: number;
+            /**
+             * Format: int64
+             * @description La ganancia de los entregados.
+             */
+            ingreso: number;
+            /** Format: double */
+            proyectada_sobre_la_inversion?: number | null;
+            /** Format: int64 */
+            publicidad: number;
+            /**
+             * Format: double
+             * @description Sobre los costos, en %. `null` sin costos.
+             */
+            recibida_sobre_la_inversion?: number | null;
+            /**
+             * Format: int64
+             * @description La recibida más la utilidad de la proyección. `null` sin proyección.
+             */
+            utilidad_proyectada?: number | null;
+            /**
+             * Format: int64
+             * @description Ingreso − devoluciones cobradas − costos.
+             */
+            utilidad_recibida: number;
+        };
         CambioContrasenaPeticion: {
             actual: string;
             nueva: string;
@@ -2540,6 +2733,13 @@ export interface components {
             nombre_visible?: string | null;
             rol?: components["schemas"]["Rol"] | null;
         };
+        /** @description Los pedidos que el equipo canceló en el periodo (REP-07), por motivo. */
+        CancelacionesDelReporteRespuesta: {
+            /** Format: int32 */
+            cancelados: number;
+            /** @description Los de más pedidos primero; «sin motivo» (`null`), al final. */
+            motivos: components["schemas"]["MotivoContadoRespuesta"][];
+        };
         /** @description La cartera entera de una persona, con la `version` de la pantalla del reparto. */
         CarteraPeticion: {
             /** @description Cuentas sueltas. */
@@ -2563,6 +2763,11 @@ export interface components {
              */
             paises: string[];
         };
+        /**
+         * @description La cifra por la que se filtran las filas del primer nivel (LOG-10).
+         * @enum {string}
+         */
+        CifraDeLogistica: "efectividad" | "devolucion" | "confirmados" | "flete_promedio" | "ganancia_neta";
         /** @description Cómo van hoy unos pedidos confirmados. */
         CifrasDeEfectividadRespuesta: {
             /**
@@ -2754,6 +2959,11 @@ export interface components {
         CodigoInvitacionPeticion: {
             codigo: string;
         };
+        /**
+         * @description Una columna de la tabla (LOG-09, LOG-11).
+         * @enum {string}
+         */
+        ColumnaDeLogistica: "confirmados" | "porcentaje_del_total" | "en_curso" | "entregados" | "devueltos" | "perdidos" | "efectividad" | "efectividad_sobre_confirmados" | "devolucion" | "dias_hasta_confirmar" | "dias_hasta_despachar" | "dias_hasta_entregar" | "dias_hasta_devolver" | "dias_en_curso" | "flete_promedio" | "con_recaudo" | "sin_recaudo" | "ganancia_neta";
         /** @description El comprobante de un anticipo, con un enlace firmado que sirve por una hora. */
         ComprobanteRespuesta: {
             nombre?: string | null;
@@ -2826,6 +3036,22 @@ export interface components {
              * @example 2
              */
             pendientes_dia_min: number;
+        };
+        /** @description Lo que se pide de la logística: el periodo, la moneda, los filtros, el rango y el mes con que se compara. */
+        ConsultaDeLogisticaPeticion: {
+            /**
+             * @description El mes con que se compara (AAAA-MM): el mismo rango de días en ese mes (LOG-05).
+             * @example 2026-11
+             */
+            comparar?: string | null;
+            /** @description El primer día (AAAA-MM-DD). */
+            desde?: string | null;
+            filtros?: components["schemas"]["FiltrosDeLogistica"];
+            /** @description El último día (AAAA-MM-DD). */
+            hasta?: string | null;
+            /** @description La moneda (ISO 4217). Sin ella: la primera de las del periodo. */
+            moneda?: string | null;
+            rango?: components["schemas"]["RangoDeLogistica"] | null;
         };
         /**
          * Format: binary
@@ -3000,6 +3226,62 @@ export interface components {
             /** @description El día de la empresa. */
             hoy: string;
         };
+        /** @description Los costos de una tienda en un mes, en la unidad menor de su moneda. */
+        CostosDeTiendaRespuesta: {
+            /**
+             * Format: int64
+             * @description `null`: nadie ha escrito los costos de ese mes.
+             */
+            administrativos?: number | null;
+            /** @example COP */
+            moneda: string;
+            /** Format: int64 */
+            publicidad?: number | null;
+            /** @example Tienda Colombia */
+            tienda: string;
+            /** Format: int64 */
+            tienda_id: number;
+            /**
+             * Format: int64
+             * @description El valor de los pedidos de la tienda creados en ese mes: la base de los porcentajes.
+             */
+            valor_creado: number;
+            /**
+             * Format: int32
+             * @description La que se envía al cambiarlos. `null`: no hay.
+             */
+            version?: number | null;
+        };
+        /** @description Los costos administrativos y de publicidad que escribe el administrador para una tienda y un mes completo. */
+        CostosDelMesPeticion: {
+            /**
+             * Format: int64
+             * @description En la unidad menor de la moneda de la tienda.
+             */
+            administrativos: number;
+            /**
+             * @description Un mes que ya empezó (AAAA-MM).
+             * @example 2026-12
+             */
+            mes: string;
+            /** Format: int64 */
+            publicidad: number;
+            /** Format: int64 */
+            tienda_id: number;
+            /**
+             * Format: int32
+             * @description La que se leyó. Sin ella: ese mes no tenía costos.
+             */
+            version?: number | null;
+        };
+        CostosDelMesRespuesta: {
+            /** @description El día de la empresa. */
+            hoy: string;
+            /** @example 2026-12 */
+            mes: string;
+            /** @description Las tiendas de trabajo, por país y nombre. */
+            tiendas: components["schemas"]["CostosDeTiendaRespuesta"][];
+        };
         CreadaRespuesta: {
             /** Format: int64 */
             empresa_id: number;
@@ -3169,6 +3451,18 @@ export interface components {
              */
             perdidos: number;
         };
+        DetalleDeProductoRespuesta: {
+            desde: string;
+            hasta: string;
+            moneda?: string | null;
+            nombre: string;
+            /** @description De más a menos confirmados. */
+            por_transportadora: components["schemas"]["FilaDeLogisticaRespuesta"][];
+            /** @description El del catálogo, si el producto está en él y tiene. */
+            proveedor?: string | null;
+            total: components["schemas"]["MedidasDeLogisticaRespuesta"];
+            valores: boolean;
+        };
         DiaDeDesempenoRespuesta: {
             equipo: components["schemas"]["CifrasRespuesta"];
             fecha: string;
@@ -3181,6 +3475,11 @@ export interface components {
             fecha: string;
             grupos: components["schemas"]["ConteoPorGrupo"];
         };
+        /**
+         * @description Una dimensión del árbol: la vista empieza por ella.
+         * @enum {string}
+         */
+        DimensionDeLogistica: "producto" | "transportadora" | "departamento" | "ciudad";
         /** @description DIN-05 · El dinero de «Ahora mismo» en una moneda. */
         DineroAhoraRespuesta: {
             /** @description Los que siguen en curso: por despachar, en camino, en oficina o en novedad. */
@@ -3259,6 +3558,24 @@ export interface components {
              */
             ticket_promedio?: number | null;
             valor: components["schemas"]["ValorPorGrupoRespuesta"];
+        };
+        /** @description El dinero del periodo en una moneda. */
+        DineroDelReporteRespuesta: {
+            caja: components["schemas"]["CajaRespuesta"];
+            /** @description Los que se usaron en la proyección. */
+            esperado: components["schemas"]["PorcentajesDelReporteRespuesta"];
+            /** @description Los meses del periodo (AAAA-MM) sin los costos de alguna tienda. */
+            meses_sin_costos: string[];
+            /** @example COP */
+            moneda: string;
+            pedidos: components["schemas"]["ConteoPorGrupo"];
+            /** @description DIN-04 · El valor de cada grupo y los promedios de los confirmados. */
+            periodo: components["schemas"]["DineroDelPeriodoRespuesta"];
+            proyeccion?: components["schemas"]["ProyeccionRespuesta"] | null;
+            /** @description Los porcentajes que se cumplen hasta ahora: confirmados ÷ decididos y devueltos ÷ terminados. */
+            real: components["schemas"]["PorcentajesDelReporteRespuesta"];
+            /** @description DIN-05 · Lo pendiente y lo que sigue en curso, de los creados en el periodo. */
+            sin_terminar: components["schemas"]["DineroAhoraRespuesta"];
         };
         /** @description CLI-03 · Los clientes (reconocidos por su celular) con más de un pedido en el periodo. */
         DuplicadosRespuesta: {
@@ -3444,6 +3761,13 @@ export interface components {
             expira_en: string;
             proposito: components["schemas"]["Proposito"];
         };
+        /** @description Unos pedidos que se esperan, con su valor en la unidad menor. */
+        EsperadosRespuesta: {
+            /** Format: int64 */
+            pedidos: number;
+            /** Format: int64 */
+            valor: number;
+        };
         /** @description Cómo va una cuenta. */
         EstadoDeCuentaRespuesta: {
             activa: boolean;
@@ -3592,6 +3916,12 @@ export interface components {
             /** Format: int32 */
             version: number;
         };
+        /** @description El Excel de una vista. */
+        ExcelDeLogisticaPeticion: components["schemas"]["ConsultaDeLogisticaPeticion"] & {
+            /** @description Las columnas que se ven, en su orden (las de dinero, solo con `ver_valores`). */
+            columnas: components["schemas"]["ColumnaDeLogistica"][];
+            vista: components["schemas"]["DimensionDeLogistica"];
+        };
         FallidosRespuesta: {
             /** Format: int64 */
             cuantos: number;
@@ -3690,6 +4020,18 @@ export interface components {
             resultados: components["schemas"]["ResultadoUsadoRespuesta"][];
             /** Format: int64 */
             usuario_id?: number | null;
+        };
+        /** @description Una fila: su valor, sus medidas y, si se compara, las del mes comparado. */
+        FilaDeLogisticaRespuesta: components["schemas"]["ValorDeLogisticaRespuesta"] & {
+            antes?: components["schemas"]["MedidasDeLogisticaRespuesta"] | null;
+            medidas: components["schemas"]["MedidasDeLogisticaRespuesta"];
+        };
+        /** @description Los valores elegidos de cada dimensión, por su clave (vacía o sin ella: todos) (LOG-06). */
+        FiltrosDeLogistica: {
+            ciudades?: string[];
+            departamentos?: string[];
+            productos?: string[];
+            transportadoras?: string[];
         };
         GestionPeticion: {
             /** @description En un aviso o un programado: el cliente va a pagar un anticipo. */
@@ -3937,6 +4279,94 @@ export interface components {
             /** @description `requiere_anticipo`, `no_despachar`, `fraude` o `preferente`. */
             tipo: string;
         };
+        /**
+         * @description Lo que se cuenta de unos pedidos confirmados, con sus cifras ya calculadas. El dinero (`flete_promedio`,
+         *     `con_recaudo`, `sin_recaudo`, `ganancia_neta`), `null` sin `ver_valores`.
+         */
+        MedidasDeLogisticaRespuesta: {
+            /** Format: int32 */
+            con_recaudo?: number | null;
+            /** Format: int32 */
+            confirmados: number;
+            /**
+             * Format: double
+             * @description Devueltos ÷ confirmados, en %.
+             */
+            devolucion?: number | null;
+            /**
+             * Format: int64
+             * @description Los fletes de los devueltos (lo que cobra Dropi por devolverlos), en la unidad menor.
+             */
+            devoluciones_cobradas?: number | null;
+            /** Format: int32 */
+            devueltos: number;
+            /** Format: double */
+            dias_en_curso?: number | null;
+            /**
+             * Format: double
+             * @description Los promedios en días, de los que se midieron.
+             */
+            dias_hasta_confirmar?: number | null;
+            /** Format: double */
+            dias_hasta_despachar?: number | null;
+            /** Format: double */
+            dias_hasta_devolver?: number | null;
+            /** Format: double */
+            dias_hasta_entregar?: number | null;
+            /**
+             * Format: double
+             * @description Entregados ÷ terminados, en %.
+             */
+            efectividad?: number | null;
+            /**
+             * Format: double
+             * @description Entregados ÷ confirmados, en %.
+             */
+            efectividad_sobre_confirmados?: number | null;
+            /**
+             * Format: int32
+             * @description Por despachar, en camino, en oficina o en novedad.
+             */
+            en_curso: number;
+            /** Format: int32 */
+            entregados: number;
+            /**
+             * Format: int32
+             * @description Cuántos entregados tienen ganancia (la exacta o la estimada).
+             */
+            entregados_con_ganancia?: number | null;
+            /**
+             * Format: int64
+             * @description En la unidad menor de la moneda.
+             */
+            flete_promedio?: number | null;
+            /**
+             * Format: int64
+             * @description CAJ-04 · Los fletes de lo que sigue en curso (si se devuelve) y su ganancia (si se entrega), en la unidad menor.
+             */
+            fletes_en_curso?: number | null;
+            /**
+             * Format: int64
+             * @description La ganancia de los entregados (la exacta o la estimada), en la unidad menor.
+             */
+            ganancia_de_entregados?: number | null;
+            /** Format: int64 */
+            ganancia_en_curso?: number | null;
+            /**
+             * Format: int64
+             * @description La ganancia de los entregados menos los fletes de los devueltos, en la unidad menor.
+             */
+            ganancia_neta?: number | null;
+            /** Format: int32 */
+            perdidos: number;
+            /** Format: int32 */
+            sin_recaudo?: number | null;
+            /**
+             * Format: int64
+             * @description CAJ-04 · La suma de los totales de los confirmados, en la unidad menor.
+             */
+            valor?: number | null;
+        };
         /** @description Una plantilla rellena con los datos del pedido. */
         MensajeRespuesta: {
             /**
@@ -4161,6 +4591,35 @@ export interface components {
             /** @example Medellín */
             nombre: string;
         };
+        /** @description Un nivel de una vista. */
+        NivelDeLogisticaPeticion: components["schemas"]["ConsultaDeLogisticaPeticion"] & {
+            /** @description Las claves de los niveles de arriba, en orden (vacía o sin ella: el primer nivel). */
+            ruta?: string[];
+            vista: components["schemas"]["DimensionDeLogistica"];
+        };
+        NivelDeLogisticaRespuesta: {
+            /** @description El periodo comparado, si se compara. */
+            comparado_desde?: string | null;
+            comparado_hasta?: string | null;
+            /** @description Cuántos niveles hay debajo (0 en el último). */
+            debajo: number;
+            desde: string;
+            /** @description La dimensión de las filas. */
+            dimension: components["schemas"]["DimensionDeLogistica"];
+            /** @description De más a menos confirmados. */
+            filas: components["schemas"]["FilaDeLogisticaRespuesta"][];
+            hasta: string;
+            /** @description El día de la empresa. */
+            hoy: string;
+            moneda?: string | null;
+            /** @description Las monedas del periodo y la de trabajo (`null` si no hay pedidos). */
+            monedas: string[];
+            /** @description La suma de las filas: la fila de arriba o, en el primer nivel, el total general. */
+            total: components["schemas"]["MedidasDeLogisticaRespuesta"];
+            total_antes?: components["schemas"]["MedidasDeLogisticaRespuesta"] | null;
+            /** @description Quien pregunta ve el dinero (`ver_valores`). */
+            valores: boolean;
+        };
         NotaPeticion: {
             /** @description Hasta 10 etiquetas activas. */
             etiquetas?: number[];
@@ -4273,6 +4732,18 @@ export interface components {
             id: number;
             nota?: string | null;
             transportadora?: string | null;
+        };
+        OpcionesDeLogisticaRespuesta: {
+            ciudades: components["schemas"]["ValorDeLogisticaRespuesta"][];
+            departamentos: components["schemas"]["ValorDeLogisticaRespuesta"][];
+            desde: string;
+            hasta: string;
+            hoy: string;
+            moneda?: string | null;
+            monedas: string[];
+            /** @description Por nombre. */
+            productos: components["schemas"]["ValorDeLogisticaRespuesta"][];
+            transportadoras: components["schemas"]["ValorDeLogisticaRespuesta"][];
         };
         /** @description La operación de la plataforma (OPS-03). */
         OperacionRespuesta: {
@@ -4654,6 +5125,16 @@ export interface components {
             minutos: number;
             pedido: components["schemas"]["PedidoGestionRespuesta"];
         };
+        /**
+         * @description El % de confirmación (de los pendientes) y el de devolución (de los confirmados), de 0 a 100. `null`: no hay de dónde
+         *     sacarlo.
+         */
+        PorcentajesDelReporteRespuesta: {
+            /** Format: double */
+            confirmacion?: number | null;
+            /** Format: double */
+            devolucion?: number | null;
+        };
         /** @description Un precio que tuvo o tiene el producto, con su vigencia (fechas de Bogotá, incluidas). */
         PrecioConVigenciaRespuesta: {
             /** Format: int32 */
@@ -5011,6 +5492,32 @@ export interface components {
             /** Format: int32 */
             version: number;
         };
+        /** @description CAJ-02 · Lo que se espera de lo que todavía no termina: en curso + confirmaciones = entregas + devoluciones. */
+        ProyeccionRespuesta: {
+            confirmaciones: components["schemas"]["EsperadosRespuesta"];
+            devoluciones: components["schemas"]["EsperadosRespuesta"];
+            entregas: components["schemas"]["EsperadosRespuesta"];
+            /**
+             * Format: int64
+             * @description Los fletes de las devoluciones.
+             */
+            fletes: number;
+            /**
+             * Format: int64
+             * @description La ganancia de las entregas.
+             */
+            ganancia: number;
+            /**
+             * Format: int32
+             * @description Los pedidos sin ganancia (les falta el costo): la utilidad no los cuenta.
+             */
+            sin_ganancia: number;
+            /**
+             * Format: int64
+             * @description La ganancia menos los fletes.
+             */
+            utilidad: number;
+        };
         /** @description La última prueba del token. */
         PruebaDeCuentaRespuesta: {
             /** @description Qué respondió Dropi, para el diagnóstico. */
@@ -5018,6 +5525,14 @@ export interface components {
             /** @description RFC 3339. */
             en: string;
             ok: boolean;
+        };
+        /** @description El rango de una cifra, con sus extremos incluidos (sin uno: abierto) (LOG-10). */
+        RangoDeLogistica: {
+            cifra: components["schemas"]["CifraDeLogistica"];
+            /** Format: double */
+            maximo?: number | null;
+            /** Format: double */
+            minimo?: number | null;
         };
         /** @description La transportadora de unos productos en la ciudad, en vez de la de los demás. */
         RecomendacionDeProductosPeticion: {
@@ -5201,6 +5716,20 @@ export interface components {
             sin_quien: number;
             /** @description La de las carteras: se manda al cambiar una. */
             version: string;
+        };
+        ReporteRespuesta: {
+            cancelaciones?: components["schemas"]["CancelacionesDelReporteRespuesta"] | null;
+            desde: string;
+            /** @description Los días con pedidos, del más viejo al más nuevo. */
+            dias: components["schemas"]["DiaDelTableroRespuesta"][];
+            /** @description Por moneda. `null` sin `ver_valores`. */
+            dinero?: components["schemas"]["DineroDelReporteRespuesta"][] | null;
+            hasta: string;
+            /** @description El día de la empresa. */
+            hoy: string;
+            /** @description La tienda de trabajo. `null`: todas. */
+            tienda?: string | null;
+            total: components["schemas"]["ConteoPorGrupo"];
         };
         RespaldosRespuesta: {
             /** @description `false` si no hay `estado.json` o no se pudo leer. */
@@ -5558,6 +6087,14 @@ export interface components {
         UsarEnlacePeticion: {
             codigo: string;
             contrasena: string;
+        };
+        /** @description El valor de una fila en su dimensión. */
+        ValorDeLogisticaRespuesta: {
+            /** @description La que se usa en la ruta y en los filtros. */
+            clave: string;
+            /** @description De una ciudad, su departamento. */
+            detalle?: string | null;
+            nombre: string;
         };
         /** @description DIN-04 · El valor de cada grupo: la suma de los totales de sus pedidos, en la unidad menor. */
         ValorPorGrupoRespuesta: {
@@ -6558,6 +7095,107 @@ export interface operations {
                 };
             };
             /** @description Una hora mal escrita o más de 12 (datos_invalidos) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    costos_del_mes: {
+        parameters: {
+            query?: {
+                /** @description El mes (AAAA-MM). Sin él, el de hoy. */
+                mes?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Correcto */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CostosDelMesRespuesta"];
+                };
+            };
+            /** @description No es administrador (sin_permiso) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Un mes mal escrito (datos_invalidos) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    guardar_costos_del_mes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CostosDelMesPeticion"];
+            };
+        };
+        responses: {
+            /** @description Correcto */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CostosDeTiendaRespuesta"];
+                };
+            };
+            /** @description No es administrador (sin_permiso) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Esa tienda no es de la empresa (tienda_no_encontrada) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Otra persona los cambió (registro_cambiado) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Un valor o un mes inválidos (datos_invalidos) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -8252,6 +8890,193 @@ export interface operations {
             };
             /** @description No existe */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    nivel_de_logistica: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NivelDeLogisticaPeticion"];
+            };
+        };
+        responses: {
+            /** @description Correcto */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NivelDeLogisticaRespuesta"];
+                };
+            };
+            /** @description Sin `ver_pedidos` (sin_permiso) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Una fecha, un mes, una moneda, un rango o una ruta inválidos (datos_invalidos) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    excel_de_logistica: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExcelDeLogisticaPeticion"];
+            };
+        };
+        responses: {
+            /** @description El libro de Excel */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": unknown;
+                };
+            };
+            /** @description Sin `ver_pedidos` o sin `exportar` (sin_permiso) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Datos inválidos (datos_invalidos) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    opciones_de_logistica: {
+        parameters: {
+            query?: {
+                /** @description El primer día (AAAA-MM-DD). */
+                desde?: string;
+                /** @description El último día (AAAA-MM-DD). */
+                hasta?: string;
+                /** @description La moneda (ISO 4217). */
+                moneda?: string;
+                /** @description Solo en el detalle: la clave del producto. */
+                producto?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Correcto */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpcionesDeLogisticaRespuesta"];
+                };
+            };
+            /** @description Sin `ver_pedidos` (sin_permiso) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Una fecha o una moneda inválidas (datos_invalidos) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    producto_de_logistica: {
+        parameters: {
+            query?: {
+                /** @description El primer día (AAAA-MM-DD). */
+                desde?: string;
+                /** @description El último día (AAAA-MM-DD). */
+                hasta?: string;
+                /** @description La moneda (ISO 4217). */
+                moneda?: string;
+                /** @description Solo en el detalle: la clave del producto. */
+                producto?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Correcto */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetalleDeProductoRespuesta"];
+                };
+            };
+            /** @description Sin `ver_pedidos` (sin_permiso) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Sin pedidos de ese producto en el periodo (producto_no_encontrado) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Sin producto, o una fecha o una moneda inválidas (datos_invalidos) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11108,6 +11933,100 @@ export interface operations {
                 };
             };
             /** @description La persona no confirma, o un país o una cuenta que la empresa no tiene (datos_invalidos) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    reporte: {
+        parameters: {
+            query?: {
+                /** @description El primer día (AAAA-MM-DD). */
+                desde?: string;
+                /** @description El último día (AAAA-MM-DD). */
+                hasta?: string;
+                /** @description El % de los pendientes que se espera confirmar, de 0 a 100. Sin él, el real de cada moneda. */
+                confirmacion?: number;
+                /** @description El % de los confirmados que se espera que se devuelvan, de 0 a 100. Sin él, el real de cada moneda. */
+                devolucion?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Correcto */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReporteRespuesta"];
+                };
+            };
+            /** @description Sin `ver_pedidos` (sin_permiso) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Una fecha o un porcentaje inválidos, o un periodo de más de dos años (datos_invalidos) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    excel_del_reporte: {
+        parameters: {
+            query?: {
+                /** @description El primer día (AAAA-MM-DD). */
+                desde?: string;
+                /** @description El último día (AAAA-MM-DD). */
+                hasta?: string;
+                /** @description El % de los pendientes que se espera confirmar, de 0 a 100. Sin él, el real de cada moneda. */
+                confirmacion?: number;
+                /** @description El % de los confirmados que se espera que se devuelvan, de 0 a 100. Sin él, el real de cada moneda. */
+                devolucion?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description El libro de Excel */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": unknown;
+                };
+            };
+            /** @description Sin `ver_pedidos` o sin `exportar` (sin_permiso) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Datos inválidos (datos_invalidos) */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -500,6 +500,16 @@ pub const DESCRIPCIONES: &[(&str, &str)] = &[
          solucionó su última novedad y si el equipo los gestionó.",
     ),
     (
+        "costos_del_mes.csv",
+        "Los costos administrativos y de publicidad que escribió el administrador, por tienda y mes, en la unidad menor \
+         de su moneda.",
+    ),
+    (
+        "totales_de_lo_borrado/logistica.csv",
+        "La logística de los pedidos ya borrados que se confirmaron: por día, tienda, moneda, producto principal, \
+         transportadora, departamento, ciudad y cómo terminaron, con el recaudo, los fletes, las ganancias y los tiempos.",
+    ),
+    (
         "totales_de_lo_borrado/motivos_de_novedad.csv",
         "Lo mismo, por motivo de novedad (un pedido con novedades de dos motivos cuenta en los dos).",
     ),

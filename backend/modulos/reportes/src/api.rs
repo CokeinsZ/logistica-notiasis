@@ -2,6 +2,7 @@
 //!
 //! - [`Equipo`]: lo que `reportes` necesita saber de las personas de la empresa (lo implementa `app` con
 //!   `empresas`: este módulo no lee sus tablas).
+//! - [`Tiendas`]: las tiendas de la empresa con su moneda (la implementa `app` con `pedidos` y `dropi`).
 //! - [`guardar_totales`] y [`huella`]: la retención de 3 meses (`notiasis borrar-pedidos-viejos`). Antes de borrar unos
 //!   pedidos se guardan sus totales, y la huella de los reportes debe quedar igual.
 
@@ -18,6 +19,7 @@ use crate::aplicacion::puertos::{
 };
 use crate::dominio::cancelaciones::{FilaDeCancelados, ValorDeMotivo};
 use crate::dominio::dinero::PedidosDeMoneda;
+use crate::dominio::logistica::Hoja;
 use crate::dominio::novedades::ConteosDeNovedades;
 use crate::dominio::rendimiento::Cruce;
 use crate::dominio::rentabilidad::FilaDeRentabilidad;
@@ -44,6 +46,22 @@ pub trait Equipo<C: Send>: Send + Sync + fmt::Debug {
         c: &mut C,
         empresa: IdEmpresa,
     ) -> Result<Vec<(IdUsuario, String)>, ErrorPersistencia>;
+}
+
+/// Una tienda de la empresa: una cuenta de Dropi (una fuente de `pedidos`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tienda {
+    pub id: i64,
+    pub nombre: String,
+    /// ISO 4217: la del país de su cuenta.
+    pub moneda: String,
+}
+
+/// Las tiendas de la empresa, como las necesitan los costos del mes y el reporte (CAJ-01, CAJ-05).
+#[async_trait]
+pub trait Tiendas<C: Send>: Send + Sync + fmt::Debug {
+    /// Todas, por país y nombre.
+    async fn tiendas(&self, c: &mut C, empresa: IdEmpresa) -> Result<Vec<Tienda>, ErrorPersistencia>;
 }
 
 /// Lo que se guardó de unos pedidos antes de borrarlos.
@@ -87,6 +105,8 @@ pub struct Huella {
     rentabilidad: Vec<FilaDeRentabilidad>,
     /// NOV-02 a NOV-05.
     novedades: ConteosDeNovedades,
+    /// LOG-01 a LOG-08 (sin el tiempo en curso, que depende del momento en que se mira).
+    logistica: Vec<Hoja>,
 }
 
 /// Retención · La [`Huella`] de los reportes de la empresa (o de una de sus tiendas: una fuente de `pedidos`). Si los
@@ -116,6 +136,9 @@ pub async fn huella(
         valor_de_cancelados: ReportesPg.valor_de_cancelados(c, empresa, todo, tienda).await?,
         rentabilidad: ReportesPg.rentabilidad(c, empresa, todo, tienda).await?,
         novedades: ReportesPg.novedades(c, empresa, todo, tienda).await?,
+        logistica: ReportesPg
+            .logistica(c, empresa, todo, tienda, jiff::Timestamp::UNIX_EPOCH)
+            .await?,
     })
 }
 
@@ -129,6 +152,7 @@ pub async fn exportar(
         c,
         empresa,
         &[
+            ("costos_del_mes.csv", "reportes.costo_del_mes", &[]),
             (
                 "totales_de_lo_borrado/pedidos.csv",
                 "reportes.pedidos_borrados",
@@ -172,6 +196,11 @@ pub async fn exportar(
             (
                 "totales_de_lo_borrado/motivos_de_novedad.csv",
                 "reportes.motivos_de_novedad_borrados",
+                &[],
+            ),
+            (
+                "totales_de_lo_borrado/logistica.csv",
+                "reportes.logistica_borrada",
                 &[],
             ),
         ],

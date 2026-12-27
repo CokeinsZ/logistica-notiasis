@@ -22,7 +22,7 @@ use auditoria::api::{Auditar, EntradaAuditoria};
 use contratos::acceso::{ActorDeEmpresa, Permiso};
 use jiff::tz::TimeZone;
 use notificaciones::api::{Evento, Eventos};
-use nucleo::{ErrorDeCampo, Transacciones};
+use nucleo::{ErrorDeCampo, ErrorPersistencia, Transacciones};
 
 pub(crate) use self::errores::ErrorPedidos;
 use self::puertos::{
@@ -283,7 +283,8 @@ impl<C: Send> CasosDeUso<C> {
             .collect();
         let contenido = match formato {
             Formato::Csv => exportacion::csv(&COLUMNAS, &filas),
-            Formato::Xlsx => exportacion::xlsx("Pedidos", &COLUMNAS, &filas),
+            Formato::Xlsx => exportacion::xlsx("Pedidos", &COLUMNAS, &filas)
+                .map_err(|e| ErrorPersistencia::Otro(e.to_string()))?,
         };
         Ok(Exportacion {
             nombre: nombre_de_archivo(&filtro, formato),

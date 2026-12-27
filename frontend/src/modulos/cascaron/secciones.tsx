@@ -16,6 +16,8 @@ export type Seccion =
   | 'desempeno'
   | 'calculadora'
   | 'novedades'
+  | 'logistica'
+  | 'reporte'
   | 'dropi'
   | 'estados'
   | 'envios'
@@ -56,6 +58,10 @@ const REGLAS: Record<Seccion, (q: Quien) => boolean> = {
   calculadora: (q) => q.conEmpresa && q.puede('ver_pedidos'),
   // El análisis de novedades (fase 12), con el tablero.
   novedades: (q) => q.conEmpresa && q.puede('ver_pedidos'),
+  // La logística (fase 13), con el tablero.
+  logistica: (q) => q.conEmpresa && q.puede('ver_pedidos'),
+  // El reporte del periodo (fase 14), con el tablero: el dinero pide `ver_valores` y los costos, ser administrador.
+  reporte: (q) => q.conEmpresa && q.puede('ver_pedidos'),
   dropi: (q) => q.conEmpresa && (vePedidos(q) || q.esAdministrador),
   estados: (q) => q.conEmpresa && q.esAdministrador,
   envios: (q) => q.conEmpresa,
@@ -81,6 +87,8 @@ export const MENU: { seccion: Seccion; texto: string }[] = [
   { seccion: 'desempeno', texto: 'Desempeño' },
   { seccion: 'calculadora', texto: 'Calculadora' },
   { seccion: 'novedades', texto: 'Análisis de novedades' },
+  { seccion: 'logistica', texto: 'Logística' },
+  { seccion: 'reporte', texto: 'Reporte' },
   { seccion: 'dropi', texto: 'Dropi' },
   { seccion: 'envios', texto: 'Transportadoras y oficinas' },
   { seccion: 'productos', texto: 'Productos' },

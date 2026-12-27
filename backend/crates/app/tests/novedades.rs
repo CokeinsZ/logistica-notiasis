@@ -285,6 +285,7 @@ async fn cada_novedad_queda_con_su_hora_su_motivo_y_su_solucion() {
     );
     assert!(c.novedades_de(104).await.is_empty());
     assert_eq!(c.novedades_de(105).await.len(), 1);
+    c.e.terminar().await;
 }
 
 #[tokio::test]
@@ -366,6 +367,7 @@ async fn el_analisis_cuenta_por_transportadora_motivo_solucion_gestion_y_desenla
         .get("/api/v1/novedades/analisis?desde=2026-11-01&hasta=2026-11-30")
         .await;
     assert_eq!((&a["enviados"], &a["total"]["pedidos"]), (&json!(0), &json!(0)));
+    c.e.terminar().await;
 }
 
 #[tokio::test]
@@ -511,6 +513,7 @@ async fn cambiar_las_reglas_vuelve_a_clasificar_y_los_textos_sin_motivo_ayudan_a
     .unwrap();
     assert_eq!(auditoria.len(), 4);
     assert!(auditoria.iter().all(|a| !a.contains("Pedro")));
+    c.e.terminar().await;
 }
 
 #[tokio::test]
@@ -562,4 +565,5 @@ async fn el_detalle_se_vuelve_a_pedir_una_vez_para_leer_las_novedades() {
             true
         )]
     );
+    c.e.terminar().await;
 }

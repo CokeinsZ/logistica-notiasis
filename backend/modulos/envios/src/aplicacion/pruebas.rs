@@ -1532,7 +1532,7 @@ async fn una_ciudad_puede_tener_solo_la_transportadora_de_algunos_productos() {
     let entrada = e.auditoria.entradas().pop().unwrap().despues.unwrap();
     assert_eq!(entrada["transportadora"], serde_json::Value::Null);
     let descarga = e.casos.descargar(&admin, ip()).await.unwrap();
-    let libro = crate::dominio::libro::pruebas::leer(descarga.contenido);
+    let libro = plataforma::libro::leer(descarga.contenido);
     assert_eq!(
         hoja(&libro, "Transportadoras")[1..],
         [
@@ -2766,7 +2766,7 @@ async fn las_transportadoras_y_las_oficinas_se_descargan_en_un_excel_de_dos_hoja
     let descarga = e.casos.descargar(&admin, ip()).await.unwrap();
 
     assert_eq!(descarga.nombre, "transportadoras-y-oficinas.xlsx");
-    let libro = crate::dominio::libro::pruebas::leer(descarga.contenido);
+    let libro = plataforma::libro::leer(descarga.contenido);
     let nombres: Vec<&str> = libro.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(nombres, ["Transportadoras", "Oficinas"]);
     assert_eq!(
@@ -2848,8 +2848,7 @@ async fn las_transportadoras_y_las_oficinas_se_descargan_en_un_excel_de_dos_hoja
 
     // Quien descarga listas sin editar envíos: sin las apagadas ni la columna «Activa». Sin `exportar`, nada.
     let lector = confirmador([Permiso::GestionarPedidos, Permiso::Exportar]);
-    let libro =
-        crate::dominio::libro::pruebas::leer(e.casos.descargar(&lector, ip()).await.unwrap().contenido);
+    let libro = plataforma::libro::leer(e.casos.descargar(&lector, ip()).await.unwrap().contenido);
     assert_eq!(
         hoja(&libro, "Oficinas"),
         [
@@ -2872,7 +2871,7 @@ async fn las_transportadoras_y_las_oficinas_se_descargan_en_un_excel_de_dos_hoja
     ));
     assert_eq!(e.auditoria.entradas().len(), antes, "no queda nada");
     // Otra empresa descarga lo suyo: sin las ciudades ni oficinas de esta.
-    let libro = crate::dominio::libro::pruebas::leer(
+    let libro = plataforma::libro::leer(
         e.casos
             .descargar(&administrador(2), ip())
             .await

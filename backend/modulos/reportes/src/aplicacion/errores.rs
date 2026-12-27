@@ -8,6 +8,12 @@ pub(crate) enum ErrorReportes {
     SinPermiso,
     #[error("Revisa los datos.")]
     Datos(Vec<ErrorDeCampo>),
+    #[error("No hay pedidos confirmados de ese producto en el periodo.")]
+    ProductoNoEncontrado,
+    #[error("Esa tienda no existe.")]
+    TiendaNoEncontrada,
+    #[error("Otra persona cambió estos costos mientras los editabas. Recarga y vuelve a intentar.")]
+    Cambiado,
     #[error(transparent)]
     Persistencia(#[from] ErrorPersistencia),
 }
@@ -23,6 +29,8 @@ impl ErrorDeAplicacion for ErrorReportes {
         match self {
             Self::SinPermiso => Categoria::Prohibido,
             Self::Datos(_) => Categoria::Validacion,
+            Self::ProductoNoEncontrado | Self::TiendaNoEncontrada => Categoria::NoEncontrado,
+            Self::Cambiado => Categoria::Conflicto,
             Self::Persistencia(e) => e.categoria(),
         }
     }
@@ -31,6 +39,9 @@ impl ErrorDeAplicacion for ErrorReportes {
         match self {
             Self::SinPermiso => "sin_permiso",
             Self::Datos(_) => "datos_invalidos",
+            Self::ProductoNoEncontrado => "producto_no_encontrado",
+            Self::TiendaNoEncontrada => "tienda_no_encontrada",
+            Self::Cambiado => "registro_cambiado",
             Self::Persistencia(e) => e.codigo(),
         }
     }
