@@ -1255,7 +1255,8 @@ async fn una_pausa_es_para_quien_confirma_activo_y_no_se_cruza_con_otra() {
         .await
         .unwrap();
 
-    // Bloqueada, ya no se le programan.
+    // Bloqueada, se le cierran las sesiones y ya no se le programan.
+    assert!(e.cuentas.sesiones_cerradas().is_empty());
     let bloquear = CambiosMiembro {
         accion: Some(AccionMiembro::Bloquear),
         ..Default::default()
@@ -1264,9 +1265,58 @@ async fn una_pausa_es_para_quien_confirma_activo_y_no_se_cruza_con_otra() {
         .actualizar_miembro(&e.propietario, IdUsuario::nuevo(3), bloquear, ip())
         .await
         .unwrap();
+    assert_eq!(e.cuentas.sesiones_cerradas(), [IdUsuario::nuevo(3)]);
     let r = e
         .casos
         .programar_pausas(&e.propietario, pausa("12:00", 15, &[3]), ip())
         .await;
     assert_eq!(errores(r)[0].1, "Otra Persona no está activo en la empresa.");
+}
+
+#[tokio::test]
+async fn una_pausa_deja_afuera_a_quien_no_tiene_otra_empresa_donde_trabajar() {
+    let e = escenario().await;
+    con_confirmadora(&e).await;
+    let otra = sesion(3, "Otra Persona");
+    let fuera = || e.casos.fuera_por_pausa(&otra);
+    assert_eq!(fuera().await.unwrap(), None, "sin pausas");
+
+    // Una más tarde todavía no la saca; la que está en curso, sí (con la hora de la empresa a la que vuelve).
+    for (hora, esperada) in [("10:30", None), ("10:00", Some("10:10"))] {
+        e.casos
+            .programar_pausas(&e.propietario, pausa(hora, 10, &[3]), ip())
+            .await
+            .unwrap();
+        assert_eq!(fuera().await.unwrap().as_deref(), esperada, "pausa de las {hora}");
+    }
+    let duena = sesion(2, "Dueña");
+    assert_eq!(e.casos.fuera_por_pausa(&duena).await.unwrap(), None);
+    let soporte = SesionActiva {
+        es_superadministrador: true,
+        ..otra.clone()
+    };
+    assert_eq!(e.casos.fuera_por_pausa(&soporte).await.unwrap(), None);
+
+    // Con otra empresa donde trabajar sigue adentro; si esa la bloquea, ya no.
+    let segunda = IdEmpresa::nuevo(2);
+    let empresa = Empresa {
+        id: segunda,
+        nombre: "Otra Tienda".into(),
+        ..e.memoria.empresas.lock().unwrap()[0].clone()
+    };
+    e.memoria.empresas.lock().unwrap().push(empresa);
+    let miembro = Miembro {
+        empresa: segunda,
+        ..e.miembro(3)
+    };
+    e.memoria.miembros.lock().unwrap().push(miembro);
+    assert_eq!(fuera().await.unwrap(), None);
+    e.memoria
+        .miembros
+        .lock()
+        .unwrap()
+        .iter_mut()
+        .filter(|m| m.empresa == segunda)
+        .for_each(|m| m.estado = EstadoMiembro::Bloqueado);
+    assert_eq!(fuera().await.unwrap().as_deref(), Some("10:10"));
 }

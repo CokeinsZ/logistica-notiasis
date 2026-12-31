@@ -79,7 +79,8 @@ impl<C: Send> CasosDeUso<C> {
     }
 
     /// EMP-11, EMP-12 y EMP-16 · Aprobar, bloquear o reactivar; cambiar el rol o el nombre visible.
-    /// Nadie se cambia a sí mismo el rol ni el estado (no se puede dejar fuera por error).
+    /// Nadie se cambia a sí mismo el rol ni el estado (no se puede dejar fuera por error). A quien se
+    /// bloquea se le cierran todas sus sesiones, en la misma transacción.
     pub(crate) async fn actualizar_miembro(
         &self,
         actor: &ActorDeEmpresa,
@@ -134,6 +135,9 @@ impl<C: Send> CasosDeUso<C> {
             return Ok(());
         }
         self.repositorio.guardar_miembro(&mut c, &miembro).await?;
+        if cambios.accion == Some(AccionMiembro::Bloquear) {
+            self.cuentas.cerrar_sesiones(&mut c, usuario).await?;
+        }
         for accion in acciones {
             self.auditar(
                 &mut c,

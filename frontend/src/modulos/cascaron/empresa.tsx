@@ -39,10 +39,14 @@ interface ContextoEmpresa {
 
 const Contexto = createContext<ContextoEmpresa | null>(null);
 
+/** Mis empresas. Se pregunta cada 30 segundos y siempre al volver a la pestaña: es lo que tarda en quitarse la
+ * pantalla de alguien a quien bloquearon si los cambios en vivo no le llegan. */
 export function useMisEmpresas() {
   return useQuery({
     queryKey: ['mis-empresas'],
     queryFn: async () => datos(await api.GET('/api/v1/yo/empresas')),
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: 'always',
   });
 }
 

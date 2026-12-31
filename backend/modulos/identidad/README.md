@@ -20,7 +20,7 @@ superadministradores.
 | Caso | Qué hace |
 |---|---|
 | IDN-01 · Iniciar sesión | Argon2id. 5 fallos bloquean la cuenta 15 min, con la fila bloqueada mientras se decide (intentos en paralelo no lo saltan). 20 fallos por IP en 15 min → 429. Una cuenta que no existe da el mismo error y tarda lo mismo |
-| IDN-02 · Cerrar sesión | Revoca la sesión en el servidor |
+| IDN-02 · Cerrar sesión | Revoca la sesión en el servidor. `empresas` cierra todas las de una persona al bloquearla (`Cuentas::cerrar_sesiones`) y `app`, la de quien está en una pausa activa (EMP-21) |
 | IDN-03 · Mi sesión | Resuelve la cookie en cada petición (lo usa el *middleware* de `app`). 12 h sin uso, 30 días con «Recordarme», nunca más de 30 días |
 | IDN-04 · Cambiar mi contraseña | Exige la actual; cierra las demás sesiones |
 | IDN-05 · Usar un enlace | Define la contraseña, anula los demás enlaces, cierra todas las sesiones y abre una nueva |

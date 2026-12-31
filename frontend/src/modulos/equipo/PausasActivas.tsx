@@ -65,7 +65,7 @@ function ProgramarPausa({ confirmadoras, zona, alCerrar }: { confirmadoras: Miem
   return (
     <Dialogo titulo="Programar pausa activa" alCerrar={alCerrar}>
       <form onSubmit={enviar} aria-label="Programar pausa activa">
-        <p className="sub">Mientras dura, esas personas no trabajan en la empresa: ven la pantalla de pausa con lo que falta.</p>
+        <p className="sub">Al empezar se les cierra la sesión: no ven nada de la empresa y no pueden entrar hasta que termine.</p>
         <div className="fila-campos">
           <Campo etiqueta="Fecha" type="date" required value={datos.fecha} onChange={(e) => setDatos({ ...datos, fecha: e.target.value })} error={errorDe('fecha')} />
           <Campo
@@ -143,7 +143,7 @@ function ProgramarPausa({ confirmadoras, zona, alCerrar }: { confirmadoras: Miem
 }
 
 /** EMP-21 · Las pausas activas de quienes confirman: las en curso y las programadas, juntas las de la misma hora. Se
- * cancelan antes de empezar o se terminan ya (la persona vuelve a trabajar). */
+ * cancelan antes de empezar o se terminan ya (la persona puede volver a entrar). */
 export function PausasActivas({ miembros }: { miembros: Miembro[] }) {
   const pausas = usePausas();
   const [programando, setProgramando] = useState(false);
@@ -154,8 +154,8 @@ export function PausasActivas({ miembros }: { miembros: Miembro[] }) {
   return (
     <>
       <p className="sub">
-        Un descanso programado para quienes confirman: mientras dura, no pueden trabajar en la empresa (la cuenta queda en
-        pausa) y ven cuánto falta. Se les avisa 15 minutos antes.
+        Un descanso programado para quienes confirman: al empezar se les cierra la sesión y no pueden volver a entrar hasta
+        que termine. Se les avisa 15 minutos antes.
       </p>
       {pausas.isPending && <p className="cargando">Cargando las pausas…</p>}
       <Mensaje error={pausas.error} />
@@ -182,7 +182,7 @@ export function PausasActivas({ miembros }: { miembros: Miembro[] }) {
                         disabled={cancelacion.isPending}
                         onClick={() => {
                           const pregunta = x.en_curso
-                            ? `¿Terminar ya la pausa de ${x.nombre}? Vuelve a trabajar enseguida.`
+                            ? `¿Terminar ya la pausa de ${x.nombre}? Puede volver a entrar enseguida.`
                             : `¿Cancelar la pausa de ${x.nombre} (${dia(x.dia, zona).toLowerCase()} a las ${x.desde})?`;
                           if (window.confirm(pregunta)) cancelacion.mutate(x.id);
                         }}

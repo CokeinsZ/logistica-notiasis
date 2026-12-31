@@ -521,6 +521,93 @@ async fn bloquear_una_cuenta_revoca_sus_sesiones_aunque_la_desbloqueen() {
 }
 
 #[tokio::test]
+async fn bloquear_a_alguien_del_equipo_le_cierra_la_sesion_en_todos_sus_dispositivos() {
+    let e = Entorno::nuevo().await;
+    let duena = e.empresa_con_propietario("Tienda Cinco", "carla").await;
+    let perfil = e.perfil_confirmador(&duena).await;
+    let celular = e.invitar(&duena, "dalia", "confirmador", Some(perfil)).await;
+    let eva = e.invitar(&duena, "eva", "confirmador", Some(perfil)).await;
+    let con_sesion_nueva = async || Persona {
+        cookie: e.entrar("dalia", CLAVE).await.cookie(),
+        ..celular.clone()
+    };
+    let computador = con_sesion_nueva().await;
+    let cambiar = async |accion: &str| {
+        let ruta = format!("/api/v1/miembros/{}", celular.id);
+        let r = e
+            .pedir(
+                Method::PATCH,
+                &ruta,
+                Some(json!({ "accion": accion })),
+                Some(&duena),
+            )
+            .await;
+        assert_eq!(r.estado, StatusCode::NO_CONTENT, "{accion}: {:?}", r.cuerpo);
+    };
+    for quien in [&celular, &computador, &eva] {
+        let r = e.pedir(Method::GET, "/api/v1/empresa", None, Some(quien)).await;
+        assert_eq!(r.estado, StatusCode::OK, "{:?}", r.cuerpo);
+    }
+
+    cambiar("bloquear").await;
+    for quien in [&celular, &computador] {
+        for ruta in ["/api/v1/empresa", "/api/v1/auth/sesion", "/api/v1/yo/empresas"] {
+            let r = e.pedir(Method::GET, ruta, None, Some(quien)).await;
+            assert_eq!(
+                (r.estado, r.codigo()),
+                (StatusCode::UNAUTHORIZED, "sesion_requerida"),
+                "{ruta}"
+            );
+        }
+    }
+    let r = e.pedir(Method::GET, "/api/v1/empresa", None, Some(&eva)).await;
+    assert_eq!(r.estado, StatusCode::OK, "a las demás no las toca");
+
+    // Si vuelve a entrar, solo sabe que está bloqueada: la empresa no le responde nada.
+    let de_nuevo = con_sesion_nueva().await;
+    let r = e
+        .pedir(Method::GET, "/api/v1/empresa", None, Some(&de_nuevo))
+        .await;
+    assert_eq!(
+        (r.estado, r.codigo()),
+        (StatusCode::NOT_FOUND, "empresa_no_encontrada")
+    );
+    let r = e
+        .pedir(
+            Method::GET,
+            "/api/v1/yo/empresas",
+            None,
+            Some(&sin_empresa(&de_nuevo)),
+        )
+        .await;
+    assert_eq!(
+        (
+            r.cuerpo[0]["estado_miembro"].as_str(),
+            r.cuerpo[0]["disponible"].as_bool()
+        ),
+        (Some("bloqueado"), Some(false))
+    );
+
+    // Al reactivarla, las sesiones de antes no reviven.
+    cambiar("reactivar").await;
+    let r = e
+        .pedir(Method::GET, "/api/v1/empresa", None, Some(&celular))
+        .await;
+    assert_eq!(r.estado, StatusCode::UNAUTHORIZED);
+    let r = e
+        .pedir(
+            Method::GET,
+            "/api/v1/empresa",
+            None,
+            Some(&con_sesion_nueva().await),
+        )
+        .await;
+    assert_eq!(r.estado, StatusCode::OK, "{:?}", r.cuerpo);
+
+    e.terminar().await;
+}
+
+#[tokio::test]
 async fn las_rutas_publicas_tienen_limite_por_ip() {
     let e = Entorno::nuevo().await;
     let codigo = "a".repeat(43);

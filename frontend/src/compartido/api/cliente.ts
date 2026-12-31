@@ -37,9 +37,26 @@ const conEmpresa: Middleware = {
   },
 };
 
+/** La hora que dijo el servidor en su última respuesta (`Date`) y cuándo llegó, en el reloj del navegador que no
+ * cambia aunque se mueva la hora del equipo. */
+let referencia: { servidor: number; llego: number } | null = null;
+
+const conLaHoraDelServidor: Middleware = {
+  onResponse({ response }) {
+    const servidor = Date.parse(response.headers.get('Date') ?? '');
+    if (!Number.isNaN(servidor)) referencia = { servidor, llego: performance.now() };
+  },
+};
+
+/** La hora del servidor (con uno o dos segundos de atraso): la que decide cuándo empieza una pausa activa, aunque el
+ * reloj del equipo esté mal. Antes de la primera respuesta, la del equipo. */
+export function ahoraDelServidor(): number {
+  return referencia ? referencia.servidor + (performance.now() - referencia.llego) : Date.now();
+}
+
 /** Cliente tipado de la API (tipos generados del OpenAPI con `pnpm generar:api`). */
 export const api = createClient<paths>({ baseUrl: '' });
-api.use(conEmpresa);
+api.use(conEmpresa, conLaHoraDelServidor);
 
 /** Error de la API: Problem Details (RFC 9457) con un `codigo` estable. */
 export interface Problema {

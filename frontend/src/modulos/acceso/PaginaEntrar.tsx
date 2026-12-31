@@ -5,7 +5,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { Campo, Mensaje } from '@compartido/ui';
 
 import { CajaAcceso } from './CajaAcceso';
-import { entrar, rutaDeVuelta } from './consultas';
+import { entrar, rutaDeVuelta, useMotivoDelCierre } from './consultas';
 
 /** IDN-01 · Entrar con usuario (o correo) y contraseña. */
 export function PaginaEntrar() {
@@ -15,6 +15,7 @@ export function PaginaEntrar() {
   const [parametros] = useSearchParams();
   const navegar = useNavigate();
   const consultas = useQueryClient();
+  const motivo = useMotivoDelCierre();
   const envio = useMutation({
     mutationFn: () => entrar(usuario, contrasena, recordarme),
     onSuccess: async () => {
@@ -28,6 +29,11 @@ export function PaginaEntrar() {
   };
   return (
     <CajaAcceso titulo="Logistica Notiasis" subtitulo="Entra con tu usuario o correo y tu contraseña.">
+      {motivo && envio.isIdle && (
+        <p className="mensaje error" role="alert">
+          {motivo}
+        </p>
+      )}
       <form onSubmit={enviar} noValidate>
         <Campo
           etiqueta="Usuario o correo"

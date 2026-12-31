@@ -57,6 +57,11 @@ impl ModuloIdentidad {
         self.casos.resolver_sesion(token).await
     }
 
+    /// Cierra la sesión de la cookie (el *middleware* de `app`, cuando empieza una pausa activa: EMP-21).
+    pub async fn cerrar_sesion(&self, token: &str) -> Result<(), ErrorIdentidad> {
+        self.casos.cerrar_sesion(token).await
+    }
+
     /// Cuentas para otros módulos (dentro de su transacción).
     pub fn cuentas(&self) -> Arc<dyn Cuentas<UnidadDeTrabajo>> {
         self.casos.clone()

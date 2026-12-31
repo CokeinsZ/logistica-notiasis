@@ -3,6 +3,10 @@
 //! `ContextoDeAcceso` para los extractores de `plataforma::http` (ADR 0012), con la tienda de trabajo de
 //! `X-Notiasis-Tienda` (sin consultar la base: lo de una tienda que no es de la empresa no se ve).
 //!
+//! EMP-21 · A quien está en una pausa activa y no tiene otra empresa donde trabajar se le cierra aquí la sesión, en
+//! su primera petición: toda ruta con sesión le responde 401 `pausa_activa`. Si vuelve a entrar antes de que
+//! termine la pausa, igual.
+//!
 //! La empresa también puede llegar en `?empresa=` solo en `/api/v1/eventos`: `EventSource` no
 //! envía cabeceras.
 
@@ -110,7 +114,7 @@ pub async fn resolver_acceso(
     }
     let token = leer_cookie(peticion.headers(), nombre_cookie(estado.https)).map(str::to_owned);
 
-    let sesion = match &token {
+    let mut sesion = match &token {
         Some(token) => match estado.identidad.resolver_sesion(token).await {
             Ok(sesion) => sesion,
             Err(error) => return ErrorHttp::from(error).into_response(),
@@ -129,6 +133,21 @@ pub async fn resolver_acceso(
         }
         (EmpresaEnPeticion::Valida(_) | EmpresaEnPeticion::MalFormada, _) => EmpresaPedida::NoEncontrada,
     };
+    // Quien trabaja en la empresa que pidió (`Actor`) no está en pausa en ella: solo se pregunta por los demás.
+    let mut en_pausa_hasta = None;
+    if let (Some(quien), Some(token), false) = (&sesion, &token, matches!(empresa, EmpresaPedida::Actor(_))) {
+        match estado.empresas.fuera_por_pausa(quien).await {
+            Ok(None) => {}
+            Ok(hasta) => {
+                if let Err(error) = estado.identidad.cerrar_sesion(token).await {
+                    return ErrorHttp::from(error).into_response();
+                }
+                en_pausa_hasta = hasta;
+                sesion = None;
+            }
+            Err(error) => return ErrorHttp::from(error).into_response(),
+        }
+    }
     let tienda = TiendaPedida::de_cabecera(
         peticion
             .headers()
@@ -140,6 +159,7 @@ pub async fn resolver_acceso(
         https: estado.https,
         token_sesion: token.map(Secreto::nuevo),
         sesion,
+        en_pausa_hasta,
         empresa,
         tienda,
     });

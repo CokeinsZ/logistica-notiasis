@@ -1,6 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
+import { ahoraDelServidor } from '@compartido/api/cliente';
+
 import type { MiEmpresa } from './empresa';
 
 /** Con cuánta anticipación se avisa que viene una pausa. */
@@ -27,27 +29,28 @@ export function faltan(ms: number): string {
 /** Lo más que espera `setTimeout` (unos 24 días). */
 const ESPERA_MAXIMA_MS = 2 ** 31 - 1;
 
-/** La hora del equipo, al día justo cuando la pausa cambia de momento: al empezar el aviso, al empezar la pausa y,
- * mientras dura, cada segundo (la cuenta). Con el aviso a la vista, cada 15 segundos (los minutos que faltan). Al
- * volver a la pestaña, también (el navegador frena los relojes de las pestañas ocultas). */
+/** La hora del servidor (mover el reloj del equipo no atrasa la pausa), al día justo cuando la pausa cambia de momento:
+ * al empezar el aviso, al empezar la pausa y, mientras dura, cada segundo (la cuenta). Con el aviso a la vista, cada 15
+ * segundos (los minutos que faltan). Al volver a la pestaña, también (el navegador frena los relojes de las pestañas
+ * ocultas). */
 function useAhora(inicio: number | null, fin: number | null): number {
-  const [ahora, setAhora] = useState(() => Date.now());
+  const [ahora, setAhora] = useState(ahoraDelServidor);
   useEffect(() => {
     if (inicio === null || fin === null) return;
-    const t = Date.now();
+    const t = ahoraDelServidor();
     // Llegó una pausa y la hora que se tenía es vieja (sin pausa no se lleva): primero, la de ahora.
-    if (t - ahora > 1000) {
+    if (Math.abs(t - ahora) > 1000) {
       setAhora(t);
       return;
     }
     const espera =
       t < inicio - AVISO_ANTES_MS ? inicio - AVISO_ANTES_MS - t : t < inicio ? Math.min(15_000, inicio - t) : 1000 - (t % 1000);
-    const reloj = window.setTimeout(() => setAhora(Date.now()), Math.min(espera, ESPERA_MAXIMA_MS));
+    const reloj = window.setTimeout(() => setAhora(ahoraDelServidor()), Math.min(espera, ESPERA_MAXIMA_MS));
     return () => window.clearTimeout(reloj);
   }, [inicio, fin, ahora]);
   useEffect(() => {
     const alVolver = () => {
-      if (document.visibilityState === 'visible') setAhora(Date.now());
+      if (document.visibilityState === 'visible') setAhora(ahoraDelServidor());
     };
     document.addEventListener('visibilitychange', alVolver);
     return () => document.removeEventListener('visibilitychange', alVolver);
@@ -60,10 +63,11 @@ export type EstadoDePausa =
   | { tipo: 'proxima'; inicio: number; fin: number }
   | { tipo: 'en-curso'; inicio: number; fin: number };
 
-/** EMP-21 · La pausa activa de quien confirma en la empresa elegida, según su reloj: si viene pronto (aviso), si está
- * en curso (pantalla de pausa) o nada. La pausa termina cuando el servidor deja de mandarla: si el reloj del equipo
- * ya pasó el fin, se le pregunta cada 5 segundos hasta que la quite (o mande la siguiente). Durante la pausa también
- * se le pregunta cada 30 segundos, por si un administrador la terminó antes (sin cambios en vivo mientras tanto). */
+/** EMP-21 · La pausa activa de quien confirma en la empresa elegida: si viene pronto (aviso), si está en curso
+ * (pantalla de pausa) o nada. Al empezar se borra lo que se había traído de la empresa y se le pregunta al servidor:
+ * si no tiene otra empresa donde trabajar, le cierra la sesión (401) y la pestaña queda en la pantalla de entrar. Si
+ * tiene otra, la pausa termina cuando el servidor deja de mandarla: se le pregunta cada 30 segundos (por si un
+ * administrador la terminó antes) y, pasado el fin, cada 5. */
 export function usePausaActiva(empresa: MiEmpresa | null): EstadoDePausa & { ahora: number } {
   const consultas = useQueryClient();
   const pausa = empresa?.pausa ?? null;
@@ -76,15 +80,17 @@ export function usePausaActiva(empresa: MiEmpresa | null): EstadoDePausa & { aho
   useEffect(() => {
     if (!enCurso) return;
     const revisar = () => void consultas.invalidateQueries({ queryKey: ['mis-empresas'] });
-    if (vencida) revisar();
+    revisar();
     const reloj = window.setInterval(revisar, vencida ? 5000 : REVISAR_DURANTE_MS);
     return () => window.clearInterval(reloj);
   }, [enCurso, vencida, consultas]);
   // Al salir de la pausa, todo lo que se ve se trae de nuevo (pudo cambiar mientras tanto).
   const [estuvo, setEstuvo] = useState(false);
   useEffect(() => {
-    if (enCurso) setEstuvo(true);
-    else if (estuvo) {
+    if (enCurso) {
+      setEstuvo(true);
+      consultas.removeQueries({ predicate: (q) => !['sesion', 'mis-empresas', 'tiendas'].includes(String(q.queryKey[0])) });
+    } else if (estuvo) {
       setEstuvo(false);
       void consultas.invalidateQueries();
     }
@@ -96,30 +102,30 @@ export function usePausaActiva(empresa: MiEmpresa | null): EstadoDePausa & { aho
   return { tipo: 'ninguna', ahora };
 }
 
-/** EMP-21 · Si ya empezó la pausa activa de quien confirma en la empresa, según su reloj: mientras dura, la API no le
- * responde. Para lo que se pide fuera de las pantallas (las tiendas de la empresa); al empezar, vuelve a mirar. Termina
- * cuando el servidor deja de mandarla (lo pregunta `usePausaActiva`). */
+/** EMP-21 · Si ya empezó la pausa activa de quien confirma en la empresa: mientras dura, la API no le responde. Para lo
+ * que se pide fuera de las pantallas (las tiendas de la empresa); al empezar, vuelve a mirar. Termina cuando el servidor
+ * deja de mandarla (lo pregunta `usePausaActiva`). */
 export function usePausaEmpezada(empresa: MiEmpresa | null): boolean {
   const inicio = empresa?.pausa ? Date.parse(empresa.pausa.inicio) : null;
   const [, setAhora] = useState(0);
   useEffect(() => {
     if (inicio === null) return;
-    const falta = inicio - Date.now();
+    const falta = inicio - ahoraDelServidor();
     if (falta <= 0) return;
-    const reloj = window.setTimeout(() => setAhora(Date.now()), Math.min(falta, ESPERA_MAXIMA_MS));
+    const reloj = window.setTimeout(() => setAhora(ahoraDelServidor()), Math.min(falta, ESPERA_MAXIMA_MS));
     return () => window.clearTimeout(reloj);
   }, [inicio]);
-  return inicio !== null && Date.now() >= inicio;
+  return inicio !== null && ahoraDelServidor() >= inicio;
 }
 
-/** El aviso de que viene una pausa activa (desde 15 minutos antes). */
-export function AvisoDePausa({ inicio, fin, ahora }: { inicio: number; fin: number; ahora: number }) {
+/** El aviso de que viene una pausa activa (desde 15 minutos antes). Sin otra empresa, al empezar se cierra la sesión. */
+export function AvisoDePausa({ inicio, fin, ahora, otras }: { inicio: number; fin: number; ahora: number; otras: boolean }) {
   const minutos = Math.max(1, Math.ceil((inicio - ahora) / 60_000));
   const dura = Math.round((fin - inicio) / 60_000);
   return (
     <p className="aviso aviso-pausa" role="status">
-      ⏸️ Tu pausa activa empieza a las <strong>{hora(inicio)}</strong> (en {minutos} min) y dura {dura} minutos. Deja
-      listo lo que estés haciendo.
+      ⏸️ Tu pausa activa empieza a las <strong>{hora(inicio)}</strong> (en {minutos} min) y dura {dura} minutos.{' '}
+      {otras ? 'Deja listo lo que estés haciendo.' : 'Al empezar se cierra tu sesión: deja listo lo que estés haciendo.'}
     </p>
   );
 }

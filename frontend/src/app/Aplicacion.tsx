@@ -2,8 +2,8 @@ import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@ta
 import { createBrowserRouter, Navigate, Outlet } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 
-import { ErrorApi } from '@compartido/api/cliente';
-import { PaginaEnlace, PaginaEntrar, PaginaUnirse } from '@modulos/acceso';
+import { ErrorApi, esSinSesion } from '@compartido/api/cliente';
+import { alPerderLaSesion, PaginaEnlace, PaginaEntrar, PaginaUnirse } from '@modulos/acceso';
 import { PaginaAuditoria } from '@modulos/auditoria';
 import { Cascaron, Inicio, NoEncontrada, PaginaElegirEmpresa, Permitida, ProveedorEmpresa, ProveedorTienda, RequiereSesion } from '@modulos/cascaron';
 import { PaginaAjustes } from '@modulos/configuracion';
@@ -18,10 +18,17 @@ import { PaginaPlataforma } from '@modulos/plataforma';
 import { PaginaProductos } from '@modulos/productos';
 import { PaginaCalculadora, PaginaDesempeno, PaginaLogistica, PaginaNovedades, PaginaReporte, PaginaTablero } from '@modulos/reportes';
 
-/** EMP-21 · Empezó una pausa activa (la API responde 403 `pausa_activa`): el selector trae hasta cuándo y la app
- * muestra la pantalla de pausa. */
+/** La API dejó de responderle a la persona: lo que ya estaba en la pantalla no se queda ahí.
+ * - 401: se cerró su sesión (la bloquearon, empezó su pausa activa o venció) → a entrar, sin nada a la vista.
+ * - 403 `pausa_activa` o 404 `empresa_no_encontrada`: es solo esa empresa (tiene otra donde trabajar, o la
+ *   inhabilitaron) → el selector dice cómo está y las pantallas de esa empresa se quitan (EMP-21, EMP-05). */
 function alFallar(error: unknown) {
-  if (error instanceof ErrorApi && error.codigo === 'pausa_activa') void consultas.invalidateQueries({ queryKey: ['mis-empresas'] });
+  if (!(error instanceof ErrorApi)) return;
+  if (esSinSesion(error)) {
+    if (error.codigo !== 'credenciales_invalidas') alPerderLaSesion(consultas, error);
+  } else if (['pausa_activa', 'empresa_no_encontrada'].includes(error.codigo)) {
+    void consultas.invalidateQueries({ queryKey: ['mis-empresas'] });
+  }
 }
 
 // Datos al día como hoy (ADR 0007): cada 3 minutos con la pestaña visible, además de los cambios en

@@ -1389,8 +1389,10 @@ export interface paths {
         get: operations["pausas"];
         put?: never;
         /**
-         * Programar una pausa activa a unas personas que confirman (EMP-21): mientras dura, no trabajan en la empresa (la
-         *     API les responde 403 `pausa_activa`). Ninguna puede tener otra que se cruce. Solo el administrador.
+         * Programar una pausa activa a unas personas que confirman (EMP-21): mientras dura, no trabajan en la empresa. Al
+         *     empezar se les cierra la sesión y no vuelven a entrar hasta que termine (la API les responde 401 `pausa_activa`); a
+         *     quien tiene otra empresa donde trabajar solo se le cierra esta (403 `pausa_activa`). Ninguna puede tener otra que se
+         *     cruce. Solo el administrador.
          */
         post: operations["programar_pausas"];
         delete?: never;

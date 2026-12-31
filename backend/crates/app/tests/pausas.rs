@@ -1,6 +1,7 @@
 //! EMP-21 · Las pausas activas con PostgreSQL real, el rol `notiasis_app` (RLS) y la API completa: un administrador
 //! las programa a quienes confirman; mientras una dura, esa persona no trabaja en la empresa (403 `pausa_activa`),
-//! pero sí en sus otras empresas, y sabe cuándo termina; otra empresa no las ve ni las cancela.
+//! pero sí en sus otras empresas, y sabe cuándo termina; otra empresa no las ve ni las cancela. A quien no tiene otra
+//! empresa se le cierra la sesión (401 `pausa_activa`) y no vuelve a entrar hasta que la pausa termine.
 
 #![allow(clippy::unwrap_used)]
 
@@ -206,5 +207,85 @@ async fn una_pausa_activa_detiene_a_quien_confirma_solo_en_esa_empresa_mientras_
     for accion in ["pausa.programada", "pausa.terminada"] {
         assert!(acciones.contains(&accion), "{acciones:?}");
     }
+    e.terminar().await;
+}
+
+#[tokio::test]
+async fn al_empezar_la_pausa_se_cierra_la_sesion_y_no_se_vuelve_a_entrar_hasta_que_termine() {
+    let e = Entorno::nuevo().await;
+    let ana = e.empresa_con_propietario("Tienda Uno", "ana").await;
+    let perfil = e.perfil_confirmador(&ana).await;
+    let dalia = e.invitar(&ana, "dalia", "confirmador", Some(perfil)).await;
+    let ver = async |quien: &Persona, ruta: &str| e.pedir(Method::GET, ruta, None, Some(quien)).await;
+    let entrar = async || {
+        let r = e.entrar("dalia", comun::CLAVE).await;
+        assert_eq!(r.estado, StatusCode::OK, "{:?}", r.cuerpo);
+        Persona {
+            cookie: r.cookie(),
+            ..dalia.clone()
+        }
+    };
+
+    // Una para más tarde no le cierra nada.
+    let r = programar(&e, &ana, 30, 10, &[dalia.id]).await;
+    assert_eq!(r.estado, StatusCode::CREATED, "{:?}", r.cuerpo);
+    assert_eq!(ver(&dalia, "/api/v1/empresa").await.estado, StatusCode::OK);
+
+    // Desde ya: la primera petición, aunque no pida empresa, le cierra la sesión y le dice hasta cuándo.
+    let r = programar(&e, &ana, 0, 15, &[dalia.id]).await;
+    assert_eq!(r.estado, StatusCode::CREATED, "{:?}", r.cuerpo);
+    let (pausa, hasta) = (r.cuerpo[0]["id"].clone(), r.cuerpo[0]["hasta"].clone());
+    let sin_empresa = Persona {
+        empresa: None,
+        ..dalia.clone()
+    };
+    let r = ver(&sin_empresa, "/api/v1/yo/empresas").await;
+    assert_eq!((r.estado, r.codigo()), (StatusCode::UNAUTHORIZED, "pausa_activa"));
+    assert_eq!(
+        r.cuerpo["title"],
+        format!(
+            "Estás en una pausa activa hasta las {}. Cuando termine, vuelve a entrar.",
+            hasta.as_str().unwrap()
+        )
+    );
+    let r = ver(&dalia, "/api/v1/empresa").await;
+    assert_eq!(
+        (r.estado, r.codigo()),
+        (StatusCode::UNAUTHORIZED, "sesion_requerida"),
+        "ya no hay sesión"
+    );
+
+    // Si entra durante la pausa, tampoco ve nada: ni la empresa, ni los cambios en vivo, ni sus avisos.
+    for ruta in [
+        "/api/v1/auth/sesion".to_owned(),
+        "/api/v1/yo/empresas".to_owned(),
+        "/api/v1/avisos".to_owned(),
+        "/api/v1/pedidos".to_owned(),
+        format!("/api/v1/eventos?empresa={}", dalia.empresa.unwrap()),
+    ] {
+        let r = ver(&entrar().await, &ruta).await;
+        assert_eq!(
+            (r.estado, r.codigo()),
+            (StatusCode::UNAUTHORIZED, "pausa_activa"),
+            "{ruta}"
+        );
+    }
+
+    // Al terminar, la sesión de antes no revive: vuelve a entrar con su contraseña.
+    let r = e
+        .pedir(
+            Method::DELETE,
+            &format!("/api/v1/pausas/{pausa}"),
+            None,
+            Some(&ana),
+        )
+        .await;
+    assert_eq!(r.estado, StatusCode::NO_CONTENT);
+    assert_eq!(
+        ver(&dalia, "/api/v1/empresa").await.estado,
+        StatusCode::UNAUTHORIZED
+    );
+    let de_nuevo = entrar().await;
+    assert_eq!(ver(&de_nuevo, "/api/v1/empresa").await.estado, StatusCode::OK);
     e.terminar().await;
 }

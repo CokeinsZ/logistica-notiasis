@@ -57,7 +57,7 @@ export function Cascaron() {
   const { tienda, cargando: cargandoTienda } = useTienda();
   const puedeVer = usePuedeVer();
   const { pathname } = useLocation();
-  // EMP-21 · Durante una pausa activa, la empresa no le responde: ni pantallas ni cambios en vivo.
+  // EMP-21 · Durante una pausa activa, la empresa no le responde: ni pantallas, ni avisos, ni cambios en vivo.
   const pausa = usePausaActiva(empresa);
   const enPausa = pausa.tipo === 'en-curso';
   useEventosEnVivo(enPausa ? null : (empresa?.id ?? null));
@@ -96,7 +96,7 @@ export function Cascaron() {
                 empresa && <span className="persona">{empresa.nombre}</span>
               )}
               {empresa && <SelectorDeTienda />}
-              <Avisos empresa={empresa?.id ?? null} />
+              {!enPausa && <Avisos empresa={empresa?.id ?? null} />}
               <NavLink className="boton-claro" to="/app/cuenta" aria-label={`Mi cuenta (${sesion.data?.nombre ?? ''})`}>
                 👤
               </NavLink>
@@ -128,7 +128,9 @@ export function Cascaron() {
           <PantallaDePausa fin={pausa.fin} ahora={pausa.ahora} empresa={empresa.nombre} otras={disponibles.length > 1} />
         ) : (
           <>
-            {pausa.tipo === 'proxima' && <AvisoDePausa inicio={pausa.inicio} fin={pausa.fin} ahora={pausa.ahora} />}
+            {pausa.tipo === 'proxima' && (
+              <AvisoDePausa inicio={pausa.inicio} fin={pausa.fin} ahora={pausa.ahora} otras={disponibles.length > 1} />
+            )}
             {/* Al cambiar de empresa o de tienda, las pantallas se montan de nuevo y piden todo con la nueva. */}
             <Outlet key={`${empresa?.id ?? 'sin-empresa'}:${tienda?.id ?? 'todas'}`} context={{ puede }} />
           </>

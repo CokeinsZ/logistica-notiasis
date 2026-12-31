@@ -63,6 +63,8 @@ pub struct ContextoDeAcceso {
     /// Valor de la cookie de sesión, si llegó (para cerrarla).
     pub token_sesion: Option<Secreto>,
     pub sesion: Option<SesionActiva>,
+    /// EMP-21 · La sesión se acaba de cerrar porque la persona está en una pausa activa: a qué hora vuelve.
+    pub en_pausa_hasta: Option<String>,
     pub empresa: EmpresaPedida,
     pub tienda: TiendaPedida,
 }
@@ -75,18 +77,27 @@ impl ContextoDeAcceso {
             https: false,
             token_sesion: None,
             sesion: None,
+            en_pausa_hasta: None,
             empresa: EmpresaPedida::Ninguna,
             tienda: TiendaPedida::Todas,
         }
     }
 }
 
-fn sin_sesion() -> ErrorHttp {
-    ErrorHttp::nuevo(
-        StatusCode::UNAUTHORIZED,
-        "sesion_requerida",
-        "Tu sesión terminó. Vuelve a entrar.",
-    )
+/// 401: no hay sesión o, si se cerró por una pausa activa (EMP-21), hasta cuándo dura.
+fn sin_sesion(contexto: Option<&ContextoDeAcceso>) -> ErrorHttp {
+    match contexto.and_then(|c| c.en_pausa_hasta.as_deref()) {
+        Some(hasta) => ErrorHttp::nuevo(
+            StatusCode::UNAUTHORIZED,
+            "pausa_activa",
+            format!("Estás en una pausa activa hasta las {hasta}. Cuando termine, vuelve a entrar."),
+        ),
+        None => ErrorHttp::nuevo(
+            StatusCode::UNAUTHORIZED,
+            "sesion_requerida",
+            "Tu sesión terminó. Vuelve a entrar.",
+        ),
+    }
 }
 
 impl<S: Send + Sync> FromRequestParts<S> for ContextoDeAcceso {
@@ -101,7 +112,7 @@ impl<S: Send + Sync> FromRequestParts<S> for ContextoDeAcceso {
     }
 }
 
-/// Exige una sesión válida → si no, 401 `sesion_requerida`.
+/// Exige una sesión válida → si no, 401 `sesion_requerida` (o `pausa_activa`, si la cerró una pausa: EMP-21).
 #[derive(Debug, Clone)]
 pub struct ConSesion(pub SesionActiva);
 
@@ -109,12 +120,11 @@ impl<S: Send + Sync> FromRequestParts<S> for ConSesion {
     type Rejection = ErrorHttp;
 
     async fn from_request_parts(partes: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
-        partes
-            .extensions
-            .get::<ContextoDeAcceso>()
+        let contexto = partes.extensions.get::<ContextoDeAcceso>();
+        contexto
             .and_then(|c| c.sesion.clone())
             .map(Self)
-            .ok_or_else(sin_sesion)
+            .ok_or_else(|| sin_sesion(contexto))
     }
 }
 
@@ -130,9 +140,9 @@ impl<S: Send + Sync> FromRequestParts<S> for ConEmpresa {
         let contexto = partes
             .extensions
             .get::<ContextoDeAcceso>()
-            .ok_or_else(sin_sesion)?;
+            .ok_or_else(|| sin_sesion(None))?;
         if contexto.sesion.is_none() {
-            return Err(sin_sesion());
+            return Err(sin_sesion(Some(contexto)));
         }
         match &contexto.empresa {
             EmpresaPedida::Actor(actor) => match contexto.tienda {

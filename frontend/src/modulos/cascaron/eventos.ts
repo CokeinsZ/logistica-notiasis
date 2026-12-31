@@ -39,13 +39,18 @@ const CONSULTAS_POR_TEMA: Record<string, string[]> = {
   dropi: ['dropi'],
 };
 
+/** Cuánto se espera para volver a conectar cuando el servidor rechazó la conexión. */
+const REINTENTAR_MS = 15_000;
+
 /** NOT-04 · Cambios en vivo de la empresa por SSE. Si la conexión cae, el navegador reconecta solo y,
- * mientras tanto, sigue el refresco cada 3 minutos. */
+ * mientras tanto, sigue el refresco cada 3 minutos. Si el servidor la rechaza (se cerró la sesión, o se está
+ * reiniciando), el navegador no vuelve a intentar: se mira enseguida si la persona sigue adentro y se reintenta. */
 export function useEventosEnVivo(empresa: number | null) {
   const consultas = useQueryClient();
   useEffect(() => {
     if (empresa === null || typeof EventSource === 'undefined') return;
-    const fuente = new EventSource(`/api/v1/eventos?empresa=${empresa}`);
+    let fuente: EventSource | null = null;
+    let espera: number | undefined;
     const alCambio = (evento: MessageEvent<string>) => {
       const claves = CONSULTAS_POR_TEMA[evento.data];
       if (!claves) {
@@ -54,10 +59,20 @@ export function useEventosEnVivo(empresa: number | null) {
       }
       for (const clave of claves) void consultas.invalidateQueries({ queryKey: [clave] });
     };
-    fuente.addEventListener('cambio', alCambio);
+    const conectar = () => {
+      const nueva = new EventSource(`/api/v1/eventos?empresa=${empresa}`);
+      nueva.addEventListener('cambio', alCambio);
+      nueva.addEventListener('error', () => {
+        if (nueva.readyState !== EventSource.CLOSED) return;
+        void consultas.invalidateQueries({ queryKey: ['mis-empresas'] });
+        espera = window.setTimeout(conectar, REINTENTAR_MS);
+      });
+      fuente = nueva;
+    };
+    conectar();
     return () => {
-      fuente.removeEventListener('cambio', alCambio);
-      fuente.close();
+      window.clearTimeout(espera);
+      fuente?.close();
     };
   }, [empresa, consultas]);
 }

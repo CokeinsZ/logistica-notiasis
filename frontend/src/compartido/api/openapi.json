@@ -3839,7 +3839,7 @@
         "tags": [
           "empresas"
         ],
-        "summary": "Programar una pausa activa a unas personas que confirman (EMP-21): mientras dura, no trabajan en la empresa (la\nAPI les responde 403 `pausa_activa`). Ninguna puede tener otra que se cruce. Solo el administrador.",
+        "summary": "Programar una pausa activa a unas personas que confirman (EMP-21): mientras dura, no trabajan en la empresa. Al\nempezar se les cierra la sesión y no vuelven a entrar hasta que termine (la API les responde 401 `pausa_activa`); a\nquien tiene otra empresa donde trabajar solo se le cierra esta (403 `pausa_activa`). Ninguna puede tener otra que se\ncruce. Solo el administrador.",
         "operationId": "programar_pausas",
         "requestBody": {
           "content": {

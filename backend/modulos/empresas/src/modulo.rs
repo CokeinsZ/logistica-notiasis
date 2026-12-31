@@ -73,6 +73,12 @@ impl ModuloEmpresas {
         self.casos.resolver_actor(sesion, empresa).await
     }
 
+    /// EMP-21 · A qué hora vuelve la persona, si una pausa activa la deja sin ninguna empresa donde trabajar (lo
+    /// usa el *middleware* de acceso de `app` para cerrarle la sesión).
+    pub async fn fuera_por_pausa(&self, sesion: &SesionActiva) -> Result<Option<String>, ErrorEmpresas> {
+        self.casos.fuera_por_pausa(sesion).await
+    }
+
     /// EMP-01 · `notiasis crear-empresa`: empresa activa con su propietario. Si el usuario no existe, se
     /// crea su cuenta y se devuelve su enlace de activación.
     pub async fn crear_desde_consola(

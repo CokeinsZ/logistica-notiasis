@@ -11,7 +11,7 @@ use serde_json::json;
 
 use super::puertos::MiEmpresa;
 use super::{CasosDeUso, ErrorEmpresas, MODULO};
-use crate::dominio::EstadoMiembro;
+use crate::dominio::{EstadoEmpresa, EstadoMiembro};
 
 /// Lo que puede hacer una persona con una empresa en este momento.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +62,52 @@ impl<C: Send> CasosDeUso<C> {
                 None => AccesoAEmpresa::Actor(e.actor),
             },
         })
+    }
+
+    /// EMP-21 · Si una pausa activa deja a la persona sin dónde trabajar (está en pausa en todas las empresas
+    /// donde puede entrar), a qué hora vuelve («15:15», en la zona de esa empresa): mientras tanto no tiene sesión.
+    /// Con otra empresa disponible sigue adentro y solo la empresa de la pausa no le responde. Los
+    /// superadministradores no se quedan fuera.
+    pub(crate) async fn fuera_por_pausa(
+        &self,
+        sesion: &SesionActiva,
+    ) -> Result<Option<String>, ErrorEmpresas> {
+        if sesion.es_superadministrador {
+            return Ok(None);
+        }
+        let ahora = self.reloj.ahora();
+        let mut c = self.transacciones.iniciar(sesion.alcance()).await?;
+        let empresas = self
+            .repositorio
+            .empresas_de(&mut c, sesion.usuario, ahora)
+            .await?;
+        self.transacciones.confirmar(c).await?;
+        let mut vuelve: Option<(Timestamp, IdEmpresa)> = None;
+        for e in empresas.iter().filter(|e| {
+            e.estado_miembro == EstadoMiembro::Activo && e.estado_empresa == EstadoEmpresa::Activa
+        }) {
+            match e.pausa {
+                Some((inicio, fin)) if inicio <= ahora => {
+                    if vuelve.is_none_or(|(antes, _)| fin < antes) {
+                        vuelve = Some((fin, e.id));
+                    }
+                }
+                _ => return Ok(None),
+            }
+        }
+        let Some((fin, empresa)) = vuelve else {
+            return Ok(None);
+        };
+        let mut c = self
+            .transacciones
+            .iniciar(Alcance::Empresa {
+                empresa,
+                usuario: sesion.usuario,
+            })
+            .await?;
+        let zona = self.repositorio.zona(&mut c, empresa).await?;
+        self.transacciones.confirmar(c).await?;
+        Ok(Some(zona.to_datetime(fin).strftime("%H:%M").to_string()))
     }
 
     /// EMP-05 · Las empresas donde trabaja la persona (también las pendientes y suspendidas, para
@@ -131,8 +177,6 @@ fn solo_el_propietario_ve_el_motivo(mut empresa: MiEmpresa) -> MiEmpresa {
 mod pruebas {
     use super::*;
     use contratos::acceso::Rol;
-
-    use crate::dominio::EstadoEmpresa;
 
     fn inhabilitada(es_propietario: bool, rol: Rol) -> MiEmpresa {
         MiEmpresa {

@@ -88,6 +88,9 @@ pub trait Cuentas<C: Send>: Send + Sync + fmt::Debug {
         creado_por: Option<IdUsuario>,
     ) -> Result<EnlaceGenerado, ErrorIdentidad>;
     async fn superadministradores(&self, contexto: &mut C) -> Result<Vec<IdUsuario>, ErrorPersistencia>;
+    /// Cierra todas las sesiones abiertas de la cuenta, en todos sus dispositivos (p. ej. al bloquear a la
+    /// persona en una empresa); devuelve cuántas.
+    async fn cerrar_sesiones(&self, contexto: &mut C, cuenta: IdUsuario) -> Result<u64, ErrorPersistencia>;
 }
 
 /// Cuentas en memoria, para las pruebas de casos de uso de otros módulos (`C = ()`).
@@ -95,6 +98,7 @@ pub trait Cuentas<C: Send>: Send + Sync + fmt::Debug {
 pub struct CuentasEnMemoria {
     cuentas: Mutex<Vec<CuentaPublica>>,
     enlaces: Mutex<Vec<(IdUsuario, Proposito)>>,
+    sesiones_cerradas: Mutex<Vec<IdUsuario>>,
 }
 
 impl CuentasEnMemoria {
@@ -127,6 +131,14 @@ impl CuentasEnMemoria {
     /// Enlaces generados (cuenta y propósito).
     pub fn enlaces(&self) -> Vec<(IdUsuario, Proposito)> {
         self.enlaces.lock().map(|e| e.clone()).unwrap_or_default()
+    }
+
+    /// Las cuentas a las que se les cerraron las sesiones, en orden.
+    pub fn sesiones_cerradas(&self) -> Vec<IdUsuario> {
+        self.sesiones_cerradas
+            .lock()
+            .map(|s| s.clone())
+            .unwrap_or_default()
     }
 }
 
@@ -216,5 +228,13 @@ impl Cuentas<()> for CuentasEnMemoria {
 
     async fn superadministradores(&self, _: &mut ()) -> Result<Vec<IdUsuario>, ErrorPersistencia> {
         Ok(vec![IdUsuario::nuevo(1)])
+    }
+
+    async fn cerrar_sesiones(&self, _: &mut (), cuenta: IdUsuario) -> Result<u64, ErrorPersistencia> {
+        self.sesiones_cerradas
+            .lock()
+            .map_err(|_| ErrorPersistencia::Otro("candado".into()))?
+            .push(cuenta);
+        Ok(1)
     }
 }

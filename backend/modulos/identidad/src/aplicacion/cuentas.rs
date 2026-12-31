@@ -397,4 +397,10 @@ impl<C: Send> Cuentas<C> for CasosDeUso<C> {
     async fn superadministradores(&self, contexto: &mut C) -> Result<Vec<IdUsuario>, ErrorPersistencia> {
         self.cuentas.superadministradores(contexto).await
     }
+
+    async fn cerrar_sesiones(&self, contexto: &mut C, cuenta: IdUsuario) -> Result<u64, ErrorPersistencia> {
+        self.sesiones
+            .revocar_de(contexto, cuenta, None, self.reloj.ahora())
+            .await
+    }
 }
