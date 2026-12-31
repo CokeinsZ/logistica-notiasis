@@ -17,6 +17,8 @@ export interface Columna {
   ancho: number;
   /** El valor en unas medidas; `total`: las de su nivel (para el % del total). */
   valor: (m: MedidasDeLogistica, total: MedidasDeLogistica) => number | null;
+  /** LOG-02 · De un tiempo: en cuántos pedidos se midió y en cuántos se podía medir. */
+  medidos?: (m: MedidasDeLogistica) => [number, number];
   /** LOG-03 · Se colorea como una efectividad (verde desde 80 %, luego 70 % y 60 %, rojo por debajo). */
   semaforo?: boolean;
   /** Para la comparación: subir es bueno (`true`), malo (`false`) o ninguna de las dos (sin dato). */
@@ -61,6 +63,7 @@ export const COLUMNAS: Columna[] = [
     dinero: false,
     ancho: 108,
     valor: (m) => m.dias_hasta_confirmar ?? null,
+    medidos: (m) => [m.medidos_hasta_confirmar, m.confirmados],
     mejorSiSube: false,
   },
   {
@@ -70,6 +73,7 @@ export const COLUMNAS: Columna[] = [
     dinero: false,
     ancho: 108,
     valor: (m) => m.dias_hasta_despachar ?? null,
+    medidos: (m) => [m.medidos_hasta_despachar, m.confirmados],
     mejorSiSube: false,
   },
   {
@@ -79,6 +83,7 @@ export const COLUMNAS: Columna[] = [
     dinero: false,
     ancho: 104,
     valor: (m) => m.dias_hasta_entregar ?? null,
+    medidos: (m) => [m.medidos_hasta_entregar, m.entregados],
     mejorSiSube: false,
   },
   {
@@ -88,8 +93,18 @@ export const COLUMNAS: Columna[] = [
     dinero: false,
     ancho: 104,
     valor: (m) => m.dias_hasta_devolver ?? null,
+    medidos: (m) => [m.medidos_hasta_devolver, m.devueltos],
   },
-  { clave: 'dias_en_curso', titulo: 'Días en curso', tipo: 'dias', dinero: false, ancho: 104, valor: (m) => m.dias_en_curso ?? null, mejorSiSube: false },
+  {
+    clave: 'dias_en_curso',
+    titulo: 'Días en curso',
+    tipo: 'dias',
+    dinero: false,
+    ancho: 104,
+    valor: (m) => m.dias_en_curso ?? null,
+    medidos: (m) => [m.medidos_en_curso, m.en_curso],
+    mejorSiSube: false,
+  },
   { clave: 'flete_promedio', titulo: 'Flete promedio', tipo: 'dinero', dinero: true, ancho: 116, valor: (m) => m.flete_promedio ?? null },
   { clave: 'con_recaudo', titulo: 'Con recaudo', tipo: 'pedidos', dinero: true, ancho: 104, valor: (m) => m.con_recaudo ?? null },
   { clave: 'sin_recaudo', titulo: 'Sin recaudo', tipo: 'pedidos', dinero: true, ancho: 104, valor: (m) => m.sin_recaudo ?? null },
@@ -104,6 +119,12 @@ export function textoDeDias(dias: number | null): string {
   if (dias === null) return '—';
   if (dias < 1) return `${Math.round(dias * 24)} h`;
   return `${decimal(dias)} d`;
+}
+
+/** LOG-02 · En cuántos pedidos se midió un tiempo, si son menos del 90 % de los que se podían medir: «en 83 de 2.971». Con
+ * casi todos no hace falta decirlo; sin ninguno, el valor ya es «—». */
+export function enCuantos([medidos, de]: [number, number]): string | null {
+  return medidos > 0 && medidos < de * 0.9 ? `en ${numero(medidos)} de ${numero(de)}` : null;
 }
 
 /** El valor como se lee. */

@@ -76,8 +76,12 @@ Quién puede qué:
    final de la vuelta (también si se cortó).
 10. **Las novedades** (NOV-01, fase 12): la traducción entrega a `pedidos` el historial del pedido completo (cada
     entrada de `history` con su estado, su hora y su `novedad_servientrega`) y marca los estados que solucionan una
-    novedad (los que dicen «SOLUCIONADA»: «NOVEDAD SOLUCIONADA»); `pedidos` arma con eso las novedades exactas. El
-    detalle se pide también, una vez, para los pedidos que pasaron por novedad y se pidieron antes de la fase 12.
+    novedad (los que dicen «SOLUCIONADA»: «NOVEDAD SOLUCIONADA»); `pedidos` arma con eso las novedades y los momentos
+    exactos (LOG-02: cuándo se confirmó, salió, se entregó y se devolvió). El detalle se pide también, una vez, para los
+    pedidos que se pidieron antes de que se guardaran los momentos (31/12/2026).
+11. **Desde cuándo están todos los pedidos** (LOG-05, 31/12/2026): `dropi.cuenta.completa_desde` empieza el día en que se
+    conecta la cuenta y retrocede con el historial (DRO-05). Recargar el historial no lo mueve: esos pedidos siguen ahí.
+    `app` lo lee con `api::completas_desde` para que la logística avise si compara con días que no se trajeron.
 
 ## Pruebas
 

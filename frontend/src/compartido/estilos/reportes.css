@@ -572,7 +572,8 @@ details.cortes-detalle summary {
   cursor: pointer;
   padding: 0 4px 0 0;
 }
-.tabla-logistica td .antes {
+.tabla-logistica td .antes,
+.tabla-logistica td .medidos {
   display: block;
   font-size: 11px;
   color: var(--tenue);

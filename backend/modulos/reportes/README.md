@@ -74,11 +74,10 @@ Son las del sistema anterior (`dropiMetricas_` y `desempeno_`), con las diferenc
 12. **Transportadoras por ciudad** (ENV-10, fase 8): de los pedidos creados en el periodo, los que la transportadora
     ya recogió (en camino, en oficina, en novedad, entregados, devueltos o perdidos), por ciudad y transportadora
     como las escribe el origen (igual que las tablas del tablero). **Efectividad** = entregados ÷ terminados
-    (entregados, devueltos y perdidos). **Días hasta entregar**: la mediana desde el primer cambio a en camino, en
-    oficina o novedad hasta el primero a entregado, solo de los pedidos que se guardan y que la sincronización vio
-    salir (un pedido que llega ya entregado deja una sola fila en el historial). Las 60 ciudades con más
-    despachos; en cada una, de más a menos despachos. Los conteos suman lo borrado y entran en la huella del
-    borrado; los días no (lo borrado no guarda historial).
+    (entregados, devueltos y perdidos). **Días hasta entregar**: la mediana desde que salió (la primera vez en camino,
+    en oficina o en novedad) hasta que se entregó, según `pedidos.v_momentos` (el historial del pedido en Dropi), solo
+    de los pedidos que se guardan. Las 60 ciudades con más despachos; en cada una, de más a menos despachos. Los
+    conteos suman lo borrado y entran en la huella del borrado; los días no (lo borrado no guarda historial).
 13. **Efectividad real** (REP-06, fase 8): de los pedidos que salieron de pendiente como confirmados (la
     atribución de `gestion`, GES-08: lo que de verdad pasó en Dropi, no solo el botón), cómo van hoy, por quien
     marcó la salida; lo que nadie marcó va a «sin marcar» y el equipo suma todo. Cada pedido cuenta una vez: en su
@@ -144,7 +143,13 @@ Son las del sistema anterior (`dropiMetricas_` y `desempeno_`), con las diferenc
       entregados ÷ confirmados; % de devolución (devueltos ÷ confirmados); los promedios hasta confirmar, despachar,
       entregar y devolver y los días en curso, ponderados por los que se midieron; con `ver_valores`, el flete promedio,
       con y sin recaudo y la ganancia neta (la de los entregados menos los fletes de los devueltos).
-    - **Comparar** con un mes anterior: el mismo rango de días corrido a ese mes. **Filtros**: valores de cada dimensión
+    - **Los tiempos** salen de `pedidos.v_momentos` (31/12/2026): el historial de cada pedido en Dropi o, mientras no se
+      lee, los cambios que vio la sincronización. Hasta entregar se mide en los entregados y hasta devolver, en los
+      devueltos. La respuesta dice en cuántos se midió cada uno (`medidos_…`); la pantalla lo muestra si son menos del
+      90 %.
+    - **Comparar** con un mes anterior: el mismo rango de días corrido a ese mes. Si a una tienda de trabajo le faltan
+      pedidos del periodo o del comparado (no se trajeron de Dropi: `Tienda::completa_desde`), la respuesta lo dice
+      (`incompletas`, `incompletas_antes`), la pantalla avisa y el Excel lo escribe debajo del total. **Filtros**: valores de cada dimensión
       y el rango de una cifra (solo en el primer nivel; el total es el de las filas que quedan).
     - **El Excel**: el árbol completo con las columnas que se ven, en el orden de la tabla, y las del mes comparado.
     - Suma lo borrado (`logistica_borrada`, con los tiempos como suma de segundos y cuántos se midieron) y entra en la

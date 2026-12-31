@@ -225,6 +225,15 @@ h2 {
   font-size: 14px;
   margin: 12px 0;
 }
+.aviso a {
+  color: inherit;
+}
+.aviso p {
+  margin: 0;
+}
+.aviso p + p {
+  margin-top: 6px;
+}
 
 @media (max-width: 640px) {
   .encabezado h1 {

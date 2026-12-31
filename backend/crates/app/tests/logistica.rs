@@ -10,7 +10,7 @@ mod comun;
 use axum::http::{Method, StatusCode};
 use comun::{Entorno, Persona, pedido_recibido};
 use jiff::Timestamp;
-use pedidos::api::{Fuente, LineaRecibida, PedidoRecibido};
+use pedidos::api::{DineroRecibido, EntradaDeHistorial, Fuente, LineaRecibida, PedidoRecibido};
 use serde_json::{Value, json};
 
 fn hora(texto: &str) -> Timestamp {
@@ -500,5 +500,127 @@ async fn el_detalle_del_producto_y_el_excel_traen_lo_de_la_pantalla() {
     assert_eq!(filas[1], ["#1", "Producto", "Crema facial", "#2", "#66.7", "#50"]);
     assert_eq!(filas[2], ["#2", "Transportadora", "  ENVIA", "#2", "#100", "#50"]);
     assert_eq!(filas.last().unwrap(), &["", "", "Total", "#3", "#100", "#50"]);
+    c.e.terminar().await;
+}
+
+/// LOG-02 · Un pedido que ya estaba entregado cuando se conectó la tienda no dice cuándo salió: no se mide. Cuando llega
+/// completo, sus tiempos son los de su historial en Dropi, también en «Envíos por ciudad» (ENV-10), y el historial de
+/// estados del equipo (los cortes y el desempeño) queda como estaba.
+#[tokio::test]
+async fn los_tiempos_salen_del_historial_de_dropi_aunque_no_se_vieran_los_cambios() {
+    let c = caso().await;
+    let entregado = |historial| PedidoRecibido {
+        dinero: Some(DineroRecibido::default()),
+        historial,
+        ..pedido(
+            410,
+            "2026-12-02T15:00:00Z",
+            "ENTREGADO",
+            "2026-12-05T13:00:00Z",
+            "TCC",
+            "CALI",
+        )
+    };
+    c.registrar(&[PedidoRecibido {
+        dinero: None,
+        ..entregado(None)
+    }])
+    .await;
+    let de_tcc = async || {
+        let ruta = diciembre(json!({ "vista": "transportadora", "ruta": ["TCC"] }));
+        c.nivel(ruta, &c.dueno).await["total"].clone()
+    };
+    let historial_de_estados = async || {
+        sqlx::query_as::<_, (String, String)>(
+            "SELECT h.grupo::text, h.ocurrido_en::text FROM pedidos.historial_estado h \
+             JOIN pedidos.pedido p ON p.id = h.pedido_id WHERE p.id_externo = 410 ORDER BY h.id",
+        )
+        .fetch_all(&c.e.base.propietario)
+        .await
+        .unwrap()
+    };
+    let t = de_tcc().await;
+    assert_eq!(
+        (&t["entregados"], &t["medidos_hasta_entregar"]),
+        (&json!(1), &json!(0))
+    );
+    assert!(t["dias_hasta_entregar"].is_null(), "{t}");
+    let visto = historial_de_estados().await;
+
+    let cambio = |estado: &str, en: &str| EntradaDeHistorial {
+        estado: estado.into(),
+        en: hora(en),
+        novedad: None,
+        soluciona_novedad: false,
+    };
+    let completo = [entregado(Some(vec![
+        cambio("PENDIENTE CONFIRMACION", "2026-12-02T15:00:00Z"),
+        cambio("PENDIENTE", "2026-12-02T21:00:00Z"),
+        cambio("EN TRANSITO", "2026-12-03T15:00:00Z"),
+        cambio("ENTREGADO", "2026-12-05T03:00:00Z"),
+    ]))];
+    c.registrar(&completo).await;
+    let t = de_tcc().await;
+    for (tiempo, dias) in [("confirmar", 0.25), ("despachar", 0.75), ("entregar", 1.5)] {
+        assert!(casi(&t[format!("dias_hasta_{tiempo}")], dias), "{tiempo}: {t}");
+        assert_eq!(t[format!("medidos_hasta_{tiempo}")], 1, "{tiempo}");
+    }
+    assert_eq!(t["medidos_hasta_devolver"], 0);
+    assert_eq!(historial_de_estados().await, visto, "el del equipo no cambia");
+
+    let ruta = "/api/v1/tablero/transportadoras-por-ciudad?desde=2026-12-01&hasta=2026-12-05";
+    let envios = c.e.pedir(Method::GET, ruta, None, Some(&c.dueno)).await.cuerpo;
+    let ciudades = envios["ciudades"].as_array().unwrap();
+    let tcc = &ciudades.iter().find(|x| x["ciudad"] == "CALI").unwrap()["transportadoras"][0];
+    assert!(casi(&tcc["dias_hasta_entregar"], 1.5), "{tcc}");
+    c.e.terminar().await;
+}
+
+/// LOG-05 · Si a la tienda no se le trajeron todos los pedidos del mes comparado, lo dice (y el Excel también).
+#[tokio::test]
+async fn avisa_cuando_al_mes_comparado_le_faltan_pedidos() {
+    let c = caso().await;
+    let comparando = |mas: Value| {
+        let mut cuerpo = diciembre(json!({ "vista": "producto", "comparar": "2026-11" }));
+        cuerpo
+            .as_object_mut()
+            .unwrap()
+            .extend(mas.as_object().unwrap().clone());
+        cuerpo
+    };
+    let n = c.nivel(comparando(json!({})), &c.dueno).await;
+    assert_eq!(
+        n["incompletas_antes"],
+        json!([]),
+        "sin cuenta de Dropi no se sabe"
+    );
+    sqlx::query(
+        "INSERT INTO dropi.cuenta (empresa_id, fuente_id, pais, nombre, token_cifrado, token_final, completa_desde) \
+         VALUES ($1, $2, 'CO', 'Tienda', decode(repeat('00', 40), 'hex'), '1234', '2026-11-02')",
+    )
+    .bind(c.fuente.empresa.valor())
+    .bind(c.fuente.id)
+    .execute(&c.e.base.propietario)
+    .await
+    .unwrap();
+    let n = c.nivel(comparando(json!({})), &c.dueno).await;
+    assert_eq!(n["incompletas"], json!([]), "diciembre está completo");
+    assert_eq!(
+        n["incompletas_antes"],
+        json!([{ "nombre": "Tienda", "completa_desde": "2026-11-02" }])
+    );
+    let (estado, _, xlsx) =
+        c.e.descargar_con(
+            "/api/v1/logistica/exportacion.xlsx",
+            comparando(json!({ "columnas": ["confirmados"] })),
+            &c.dueno,
+        )
+        .await;
+    assert_eq!(estado, StatusCode::OK);
+    let filas = &plataforma::libro::leer(xlsx)[0].1;
+    assert_eq!(
+        filas.last().unwrap()[2],
+        "Faltan pedidos del 2026-11-01 al 2026-11-05: los de Tienda están completos desde el 2026-11-02."
+    );
     c.e.terminar().await;
 }

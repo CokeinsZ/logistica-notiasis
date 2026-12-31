@@ -182,8 +182,8 @@ impl reportes::api::Equipo<UnidadDeTrabajo> for EquipoApp {
     }
 }
 
-/// Las tiendas de la empresa para `reportes` (CAJ-01, CAJ-05): las fuentes de `pedidos` con la moneda de su país, por la
-/// API de `dropi`.
+/// Las tiendas de la empresa para `reportes` (CAJ-01, CAJ-05, LOG-05): las fuentes de `pedidos` con la moneda de su país y
+/// desde qué día están todos sus pedidos, por la API de `dropi`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct TiendasApp;
 
@@ -195,6 +195,7 @@ impl Tiendas<UnidadDeTrabajo> for TiendasApp {
         empresa: IdEmpresa,
     ) -> Result<Vec<Tienda>, ErrorPersistencia> {
         let monedas = dropi::api::monedas(c).await?;
+        let completas_desde = dropi::api::completas_desde(c, empresa).await?;
         pedidos::api::fuentes(c, empresa)
             .await?
             .into_iter()
@@ -206,6 +207,7 @@ impl Tiendas<UnidadDeTrabajo> for TiendasApp {
                     id: f.id,
                     nombre: f.nombre,
                     moneda,
+                    completa_desde: completas_desde.get(&f.id).copied(),
                 })
             })
             .collect()

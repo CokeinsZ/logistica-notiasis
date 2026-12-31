@@ -326,18 +326,17 @@ async fn sin_permisos_el_reporte_no_trae_dinero_ni_motivos_y_el_excel_pide_expor
     c.e.terminar().await;
 }
 
-/// Los días en curso de la logística se miden hasta ahora: de lo borrado no hay (LOG-04).
+/// Los días en curso de la logística se miden hasta ahora: de lo borrado no hay (LOG-04), ni en cuántos se midieron.
 fn sin_dias_en_curso(mut cuerpo: Value) -> Value {
-    if let Some(total) = cuerpo.get_mut("total").and_then(Value::as_object_mut) {
-        total.remove("dias_en_curso");
+    fn quitar(medidas: &mut Value) {
+        let medidas = medidas.as_object_mut().unwrap();
+        medidas.remove("dias_en_curso");
+        medidas.remove("medidos_en_curso");
     }
-    for fila in cuerpo
-        .get_mut("por_transportadora")
-        .and_then(Value::as_array_mut)
-        .into_iter()
-        .flatten()
-    {
-        fila["medidas"].as_object_mut().unwrap().remove("dias_en_curso");
+    cuerpo.get_mut("total").filter(|t| t.is_object()).map(quitar);
+    let filas = cuerpo.get_mut("por_transportadora").and_then(Value::as_array_mut);
+    for fila in filas.into_iter().flatten() {
+        quitar(&mut fila["medidas"]);
     }
     cuerpo
 }

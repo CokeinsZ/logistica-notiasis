@@ -93,6 +93,8 @@ pub(crate) struct CuentaNueva {
     pub(crate) token: TokenCifrado,
     pub(crate) configuracion: Configuracion,
     pub(crate) historial_desde: Option<Date>,
+    /// El día en que se conecta, en su país: desde él llegan todos sus pedidos (los de antes, con el historial).
+    pub(crate) hoy: Date,
     pub(crate) autor: IdUsuario,
 }
 

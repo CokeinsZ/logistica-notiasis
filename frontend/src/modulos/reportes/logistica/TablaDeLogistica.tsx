@@ -10,7 +10,8 @@ import {
   type FilaDeLogistica,
   type MedidasDeLogistica,
 } from '../consultas';
-import { diferencia, semaforo, texto, type Columna } from './columnas';
+import { diferencia, enCuantos, semaforo, texto, type Columna } from './columnas';
+import { PedidosQueFaltan } from './PedidosQueFaltan';
 
 export const NOMBRE_DE_DIMENSION: Record<DimensionDeLogistica, string> = {
   producto: 'Producto',
@@ -80,7 +81,7 @@ function Encabezado({
   );
 }
 
-/** Las celdas de unas medidas, con la comparación debajo si la hay. */
+/** Las celdas de unas medidas, con lo que se midió de cada tiempo y la comparación debajo, si las hay. */
 function Celdas({
   medidas,
   total,
@@ -102,9 +103,12 @@ function Celdas({
         const valor = c.valor(medidas, total);
         const anterior = antes && totalAntes ? c.valor(antes, totalAntes) : null;
         const cambio = antes ? diferencia(c, valor, anterior) : null;
+        const medidos = c.medidos && enCuantos(c.medidos(medidas));
+        const medidosAntes = antes && c.medidos && enCuantos(c.medidos(antes));
         return (
           <td key={c.clave} className={['numero', c.semaforo ? semaforo(valor) : undefined].filter(Boolean).join(' ')}>
             {texto(c.tipo, valor, moneda)}
+            {medidos && <span className="medidos">{medidos}</span>}
             {antes && (
               <span className="antes">
                 {texto(c.tipo, anterior, moneda)}
@@ -116,6 +120,7 @@ function Celdas({
                 )}
               </span>
             )}
+            {medidosAntes && <span className="antes">{medidosAntes}</span>}
           </td>
         );
       })}
@@ -243,9 +248,17 @@ export function TablaDeLogistica({
     );
   }
   if (!n) return <p className="cargando">Cargando…</p>;
-  if (n.filas.length === 0) return <p className="vacio">No hay pedidos confirmados con estos filtros.</p>;
+  if (n.filas.length === 0) {
+    return (
+      <>
+        <PedidosQueFaltan nivel={n} />
+        <p className="vacio">No hay pedidos confirmados con estos filtros.</p>
+      </>
+    );
+  }
   return (
     <div className={raiz.isPlaceholderData ? 'recargando' : undefined}>
+      <PedidosQueFaltan nivel={n} />
       <Desplazable etiqueta="Logística" clase="tarjeta">
         <table className="tabla tabla-logistica" style={{ width: anchoDelNombre + columnas.reduce((s, c) => s + anchoDe(c), 0) }}>
           <caption className="oculto">Logística por {NOMBRE_DE_DIMENSION[vista].toLowerCase()}</caption>

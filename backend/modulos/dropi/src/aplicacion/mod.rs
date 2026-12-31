@@ -272,18 +272,18 @@ impl<C: Send> CasosDeUso<C> {
         validar_configuracion(datos.configuracion, &mut errores);
         let mut c = self.transacciones.iniciar(actor.alcance()).await?;
         let paises = self.repositorio.paises(&mut c).await?;
-        let pais = paises.iter().find(|p| p.codigo == datos.pais.trim());
+        let pais = paises.iter().find(|p| p.codigo == datos.pais.trim()).map(|p| {
+            let hoy = zona_de(&p.zona_horaria).to_datetime(self.reloj.ahora()).date();
+            (p, hoy)
+        });
         match pais {
-            Some(p) => {
-                let hoy = zona_de(&p.zona_horaria).to_datetime(self.reloj.ahora()).date();
-                validar_historial(datos.historial_desde, hoy, &mut errores);
-            }
+            Some((_, hoy)) => validar_historial(datos.historial_desde, hoy, &mut errores),
             None => errores.push(ErrorDeCampo::nuevo(
                 "pais",
                 "Elige uno de los países de la lista.",
             )),
         }
-        let (Some(token), Some(pais), true) = (token, pais, errores.is_empty()) else {
+        let (Some(token), Some((pais, hoy)), true) = (token, pais, errores.is_empty()) else {
             return Err(ErrorDropi::Datos(errores));
         };
         let id = self.repositorio.nuevo_id(&mut c).await?;
@@ -302,6 +302,7 @@ impl<C: Send> CasosDeUso<C> {
             token: cifrado,
             configuracion: datos.configuracion,
             historial_desde: datos.historial_desde,
+            hoy,
             autor: actor.usuario,
         };
         self.repositorio

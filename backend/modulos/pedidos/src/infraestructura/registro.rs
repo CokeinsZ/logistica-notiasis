@@ -14,10 +14,11 @@ use serde::Serialize;
 use crate::api::{AlCambiarEstado, Fuente, PedidoRecibido, Registro, Retiro, SalidaDePendiente};
 use crate::dominio::Grupo;
 use crate::dominio::lineas::{Linea, resumir};
+use crate::dominio::momentos::Momentos;
 use crate::dominio::novedades::{self as reglas, Entrada, texto_de_novedad};
 use crate::dominio::retiro::se_puede_retirar;
 use crate::infraestructura::novedades::{self, Observacion};
-use crate::infraestructura::{dinero, retencion};
+use crate::infraestructura::{dinero, momentos, retencion};
 
 /// Tema de los cambios en vivo: las pantallas de pedidos de la empresa recargan.
 pub(crate) const TEMA: &str = "pedidos";
@@ -131,8 +132,8 @@ pub(crate) async fn registrar(
     // el pedido no haya cambiado.
     let reescritos: HashSet<i64> = guardados.iter().map(|g| g.id_externo).collect();
     let con_dinero = dinero::guardar_dinero(c, empresa, fuente.id, &pedidos, &reescritos, ahora).await?;
-    // NOV-01 · Las novedades exactas de los pedidos completos, aunque el pedido no haya cambiado.
-    guardar_novedades_del_historial(c, fuente, &pedidos, &estados).await?;
+    // NOV-01 y LOG-02 · Las novedades y los momentos exactos de los pedidos completos, aunque el pedido no haya cambiado.
+    guardar_lo_del_historial(c, fuente, &pedidos, &estados).await?;
     if guardados.is_empty() {
         return Ok(Registro {
             estados_nuevos,
@@ -570,17 +571,22 @@ async fn guardar_lineas(
     Ok(())
 }
 
-/// NOV-01 · Reemplaza las novedades de los pedidos completos que traen historial por las que salen de él (con el grupo
-/// que la empresa le da a cada estado).
-async fn guardar_novedades_del_historial(
+/// Lo que sale del historial de los pedidos completos, con el grupo que la empresa le da a cada estado: sus novedades
+/// (NOV-01), que reemplazan las que tenían, y sus momentos (LOG-02). Un pedido completo que llega sin historial queda
+/// con sus momentos vacíos: ya se pidió, y no se vuelve a pedir por eso.
+async fn guardar_lo_del_historial(
     c: &mut UnidadDeTrabajo,
     fuente: &Fuente,
     pedidos: &[&PedidoRecibido],
     estados: &HashMap<String, (i64, Grupo)>,
 ) -> Result<(), ErrorPersistencia> {
-    let mut por_pedido = Vec::new();
+    let mut sus_novedades = Vec::new();
+    let mut sus_momentos = Vec::new();
     for p in pedidos {
         let Some(historial) = p.historial.as_ref().filter(|h| !h.is_empty()) else {
+            if p.dinero.is_some() {
+                sus_momentos.push((p.id_externo, Momentos::default()));
+            }
             continue;
         };
         let mut entradas = Vec::with_capacity(historial.len());
@@ -595,12 +601,15 @@ async fn guardar_novedades_del_historial(
                 soluciona: e.soluciona_novedad,
             });
         }
-        por_pedido.push((
+        let grupos: Vec<(Grupo, Timestamp)> = entradas.iter().map(|e| (e.grupo, e.en)).collect();
+        sus_momentos.push((p.id_externo, Momentos::del_historial(&grupos)));
+        sus_novedades.push((
             p.id_externo,
             reglas::del_historial(&entradas, p.novedad.as_deref()),
         ));
     }
-    novedades::guardar_del_historial(c, fuente.empresa, fuente.id, &por_pedido).await
+    novedades::guardar_del_historial(c, fuente.empresa, fuente.id, &sus_novedades).await?;
+    momentos::guardar(c, fuente.empresa, fuente.id, &sus_momentos).await
 }
 
 /// Guarda los cambios de grupo y devuelve los que sacaron a un pedido de pendiente.

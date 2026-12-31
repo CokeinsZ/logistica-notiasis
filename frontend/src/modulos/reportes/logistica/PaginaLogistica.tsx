@@ -247,8 +247,8 @@ export function PaginaLogistica() {
       )}
       <p className="pequeno">
         <b>Efectividad</b>: entregados de los que terminaron (entregados, devueltos y perdidos): verde desde 80 %, amarillo desde 70 %, naranja desde
-        60 %, rojo por debajo. <b>% de devolución</b> y <b>Entregados de los confirmados</b>, de los confirmados. Los tiempos son promedios de los
-        pedidos que se pudieron medir. <b>Ganancia neta</b>: la de los entregados menos los fletes de los devueltos. Las columnas se ensanchan
+        60 %, rojo por debajo. <b>% de devolución</b> y <b>Entregados de los confirmados</b>, de los confirmados. Los tiempos salen del
+        historial de cada pedido en Dropi y son promedios de los que se pudieron medir: si son menos del 90 %, debajo dice en cuántos. <b>Ganancia neta</b>: la de los entregados menos los fletes de los devueltos. Las columnas se ensanchan
         arrastrando su borde o con las flechas del teclado, y se recuerdan en este navegador.
       </p>
       {producto && (

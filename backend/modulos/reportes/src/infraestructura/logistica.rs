@@ -2,8 +2,8 @@
 //! producto principal, sus tiempos y su dinero, para la pantalla y para los totales de lo que se borra: así dan lo
 //! mismo antes y después del borrado.
 //!
-//! De `pedidos` se leen las vistas publicadas: `v_pedido`, `v_linea` (el producto principal), `v_historial_estado`
-//! (los tiempos) y `v_dinero` (el recaudo y la ganancia, exacta o estimada).
+//! De `pedidos` se leen las vistas publicadas: `v_pedido`, `v_linea` (el producto principal), `v_momentos` (los tiempos:
+//! los del historial del pedido en el origen) y `v_dinero` (el recaudo y la ganancia, exacta o estimada).
 
 use jiff::Timestamp;
 use jiff_sqlx::ToSqlx;
@@ -21,14 +21,15 @@ fn segundos(desde: &str, hasta: &str) -> String {
 /// `por_pedido`: cada pedido confirmado (ni pendiente ni cancelado) del `filtro` (sobre `p`, `pedidos.v_pedido`), con
 /// su producto principal (el de más unidades; a igual, el primero), transportadora, departamento y ciudad (sin texto:
 /// «Sin …»), su recaudo, su flete y su ganancia, y los segundos hasta confirmar (desde que se creó hasta que salió de
-/// pendiente), despachar (hasta que la transportadora lo recogió), entregar y devolver (desde que salió) y, de los que
-/// siguen en camino, en oficina o en novedad, en curso hasta `ahora` (una expresión de SQL fija: un parámetro o NULL).
+/// pendiente), despachar (hasta que la transportadora lo recogió), entregar y devolver (desde que salió: el de los
+/// entregados y el de los devueltos) y, de los que siguen en camino, en oficina o en novedad, en curso hasta `ahora` (una
+/// expresión de SQL fija: un parámetro o NULL).
 pub(crate) fn logistica_de(filtro: &str, ahora: &str) -> String {
-    let confirmar = segundos("b.creado_en_origen", "m.confirmado");
-    let despachar = segundos("m.confirmado", "m.despachado");
-    let entregar = segundos("m.despachado", "m.entregado");
-    let devolver = segundos("m.despachado", "m.devuelto");
-    let en_curso = segundos("m.despachado", ahora);
+    let confirmar = segundos("b.creado_en_origen", "m.confirmado_en");
+    let despachar = segundos("m.confirmado_en", "m.despachado_en");
+    let entregar = segundos("m.despachado_en", "m.entregado_en");
+    let devolver = segundos("m.despachado_en", "m.devuelto_en");
+    let en_curso = segundos("m.despachado_en", ahora);
     format!(
         "base AS ( \
            SELECT p.id, p.empresa_id, p.fecha_creacion, p.fuente_id, p.moneda, p.creado_en_origen, p.grupo, p.total, \
@@ -42,25 +43,17 @@ pub(crate) fn logistica_de(filtro: &str, ahora: &str) -> String {
            SELECT DISTINCT ON (l.pedido_id) l.pedido_id, l.producto_id_externo, l.nombre_producto \
            FROM pedidos.v_linea l JOIN base b ON b.id = l.pedido_id \
            ORDER BY l.pedido_id, l.cantidad DESC, l.posicion), \
-         momentos AS ( \
-           SELECT h.pedido_id, \
-                  min(h.ocurrido_en) FILTER (WHERE h.grupo_anterior = 'pendiente_confirmacion' \
-                    AND h.grupo NOT IN ('pendiente_confirmacion', 'cancelado')) AS confirmado, \
-                  min(h.ocurrido_en) FILTER (WHERE h.grupo IN ('en_camino', 'en_oficina', 'novedad')) AS despachado, \
-                  min(h.ocurrido_en) FILTER (WHERE h.grupo = 'entregado') AS entregado, \
-                  min(h.ocurrido_en) FILTER (WHERE h.grupo = 'devolucion') AS devuelto \
-           FROM pedidos.v_historial_estado h JOIN base b ON b.id = h.pedido_id \
-           GROUP BY h.pedido_id), \
          por_pedido AS ( \
            SELECT b.empresa_id, b.fecha_creacion, b.fuente_id, b.moneda, pr.producto_id_externo, \
                   coalesce(pr.nombre_producto, 'Sin producto') AS nombre_producto, b.transportadora, b.departamento, \
                   b.ciudad, b.grupo, d.con_recaudo, b.total, b.flete, d.ganancia, \
-                  {confirmar} AS s_confirmar, {despachar} AS s_despachar, {entregar} AS s_entregar, \
-                  {devolver} AS s_devolver, \
+                  {confirmar} AS s_confirmar, {despachar} AS s_despachar, \
+                  CASE WHEN b.grupo = 'entregado' THEN {entregar} END AS s_entregar, \
+                  CASE WHEN b.grupo = 'devolucion' THEN {devolver} END AS s_devolver, \
                   CASE WHEN b.grupo IN ('en_camino', 'en_oficina', 'novedad') THEN {en_curso} END AS s_en_curso \
            FROM base b \
            LEFT JOIN principal pr ON pr.pedido_id = b.id \
-           LEFT JOIN momentos m ON m.pedido_id = b.id \
+           LEFT JOIN pedidos.v_momentos m ON m.empresa_id = b.empresa_id AND m.pedido_id = b.id \
            LEFT JOIN pedidos.v_dinero d ON d.empresa_id = b.empresa_id AND d.pedido_id = b.id)"
     )
 }

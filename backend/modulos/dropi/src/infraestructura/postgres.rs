@@ -288,9 +288,9 @@ impl RepositorioDropi<UnidadDeTrabajo> for DropiPg {
             "INSERT INTO dropi.cuenta (id, empresa_id, fuente_id, pais, nombre, token_cifrado, token_clave_version, \
                                        token_final, nuevos_dia_min, nuevos_noche_min, cambios_dia_min, cambios_noche_min, \
                                        pendientes_dia_min, dia_desde, dia_hasta, historial_desde, historial_ya, \
-                                       actualizado_por) \
+                                       actualizado_por, completa_desde) \
              OVERRIDING SYSTEM VALUE \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $16 IS NOT NULL, $17)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $16 IS NOT NULL, $17, $18)",
         )
         .bind(cuenta.id)
         .bind(cuenta.empresa.valor())
@@ -309,6 +309,7 @@ impl RepositorioDropi<UnidadDeTrabajo> for DropiPg {
         .bind(i16::from(k.dia_hasta))
         .bind(cuenta.historial_desde.map(ToSqlx::to_sqlx))
         .bind(cuenta.autor.valor())
+        .bind(cuenta.hoy.to_sqlx())
         .execute(c.conexion())
         .await
         .map_err(a_error_persistencia)?;
@@ -843,7 +844,8 @@ pub(crate) async fn guardar_conciliacion(
     Ok(())
 }
 
-/// El historial va por `cursor` (el siguiente día que trae); `completo`: ya llegó a su fecha.
+/// El historial va por `cursor` (el siguiente día que trae): los de después ya están todos. `completo`: ya llegó a su
+/// fecha.
 pub(crate) async fn avanzar_historial(
     c: &mut UnidadDeTrabajo,
     cuenta: i64,
@@ -851,7 +853,7 @@ pub(crate) async fn avanzar_historial(
     completo: bool,
 ) -> Result<(), ErrorPersistencia> {
     sqlx::query(
-        "UPDATE dropi.cuenta SET historial_cursor = $2, \
+        "UPDATE dropi.cuenta SET historial_cursor = $2::date, completa_desde = least(completa_desde, $2::date + 1), \
             historial_ya = historial_ya AND NOT $3, \
             historial_completo_en = CASE WHEN $3 THEN now() ELSE historial_completo_en END \
          WHERE id = $1",
@@ -1011,6 +1013,22 @@ pub(crate) async fn monedas(c: &mut UnidadDeTrabajo) -> Result<HashMap<String, S
         .await
         .map_err(a_error_persistencia)?;
     Ok(filas.into_iter().collect())
+}
+
+pub(crate) async fn completas_desde(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+) -> Result<HashMap<i64, Date>, ErrorPersistencia> {
+    let filas: Vec<(i64, jiff_sqlx::Date)> =
+        sqlx::query_as("SELECT fuente_id, completa_desde FROM dropi.cuenta WHERE empresa_id = $1")
+            .bind(empresa.valor())
+            .fetch_all(c.conexion())
+            .await
+            .map_err(a_error_persistencia)?;
+    Ok(filas
+        .into_iter()
+        .map(|(fuente, desde)| (fuente, desde.to_jiff()))
+        .collect())
 }
 
 /// Mantenimiento: las ejecuciones de hace más de 30 días y los refrescos que nadie atendió en 7.

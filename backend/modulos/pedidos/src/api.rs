@@ -53,8 +53,8 @@ pub struct PedidoRecibido {
     pub dinero: Option<DineroRecibido>,
     /// NOV-01 · Su estado de ahora soluciona la novedad (en Dropi, «NOVEDAD SOLUCIONADA»).
     pub soluciona_novedad: bool,
-    /// NOV-01 · Cada cambio de estado, del pedido completo (no desde una lista): con él se guardan sus novedades
-    /// exactas. `None` desde una lista.
+    /// NOV-01 y LOG-02 · Cada cambio de estado, del pedido completo (no desde una lista): con él se guardan sus novedades
+    /// y sus momentos exactos (cuándo se confirmó, salió, se entregó y se devolvió). `None` desde una lista.
     pub historial: Option<Vec<EntradaDeHistorial>>,
     pub lineas: Vec<LineaRecibida>,
 }
@@ -173,8 +173,8 @@ pub async fn sembrar_motivos_de_novedad(
 /// DIN-03 · Hasta `limite` pedidos de la fuente que necesitan que se pida su detalle al origen (su ganancia exacta y el
 /// costo del día del pedido), por su número en el origen: los que avanzaron (ni pendientes ni cancelados) y nunca se
 /// pidieron, y los que terminaron (entregados, devueltos o perdidos) en otro grupo que el que tenían cuando se pidieron.
-/// Primero los terminados y, entre iguales, los más nuevos. También (NOV-01) los que pasaron por novedad y se pidieron
-/// antes de que se leyera su historial de novedades.
+/// También (LOG-02), una vez, los que se pidieron antes de que se guardaran los momentos de su historial. Primero los que
+/// no tienen su dinero, luego los terminados y, entre iguales, los más nuevos.
 pub async fn sin_detalle(
     c: &mut UnidadDeTrabajo,
     empresa: IdEmpresa,
@@ -579,6 +579,7 @@ pub async fn exportar(
             ("pedidos/pedidos.csv", "pedidos.pedido", &[]),
             ("pedidos/lineas.csv", "pedidos.linea", &[]),
             ("pedidos/dinero.csv", "pedidos.dinero", &[]),
+            ("pedidos/momentos.csv", "pedidos.momentos", &[]),
             ("pedidos/novedades.csv", "pedidos.novedad", &[]),
             ("pedidos/motivos_de_novedad.csv", "pedidos.motivo_novedad", &[]),
             (

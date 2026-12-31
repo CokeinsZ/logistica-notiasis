@@ -1,7 +1,7 @@
 //! El análisis de novedades (fase 12, NOV-01 a NOV-05) con PostgreSQL real y el rol `notiasis_app` (RLS), con un caso
 //! armado a mano: las novedades que se ven en las listas y las exactas del historial del pedido completo, la solución en
 //! Dropi y en el seguimiento (contada una vez), los motivos con las reglas de la empresa, los filtros, los textos sin
-//! motivo y el detalle que se vuelve a pedir para leer las novedades.
+//! motivo y el detalle que se vuelve a pedir una vez para leer el historial (con sus novedades y sus momentos, LOG-02).
 
 #![allow(clippy::unwrap_used)]
 
@@ -517,10 +517,10 @@ async fn cambiar_las_reglas_vuelve_a_clasificar_y_los_textos_sin_motivo_ayudan_a
 }
 
 #[tokio::test]
-async fn el_detalle_se_vuelve_a_pedir_una_vez_para_leer_las_novedades() {
+async fn el_detalle_se_vuelve_a_pedir_una_vez_para_leer_el_historial() {
     let c = caso().await;
     let empresa = c.fuente.empresa;
-    // Como si a 101 y a 104 les hubieran pedido el detalle en la fase 11 (sin leer sus novedades).
+    // Como si a 101 y a 104 les hubieran pedido el detalle antes de que se guardara lo del historial.
     sqlx::query(
         "INSERT INTO pedidos.dinero (empresa_id, pedido_id, ganancia, comision, detalle_en, detalle_grupo) \
          SELECT empresa_id, id, NULL, NULL, now(), grupo FROM pedidos.pedido \
@@ -530,10 +530,15 @@ async fn el_detalle_se_vuelve_a_pedir_una_vez_para_leer_las_novedades() {
     .execute(&c.e.base.propietario)
     .await
     .unwrap();
-    let ids = c.sin_detalle().await;
-    assert!(ids.contains(&101), "pasó por novedad: se vuelve a pedir");
-    assert!(!ids.contains(&104), "sin novedad, no");
-    assert!(!ids.contains(&103), "ya trajo su historial");
+    // 103 ya trajo su historial y 106 sigue pendiente. Primero los que no tienen su dinero (terminados, 102 y 105); luego
+    // los que solo falta leer (el terminado, 101, antes que el que sigue en camino).
+    assert_eq!(c.sin_detalle().await, [105, 102, 101, 104]);
+    // Dropi no pudo dar el de 104: no se le vuelve a preguntar por eso.
+    let mut t = c.e.como_sistema(empresa.valor()).await;
+    pedidos::api::detalle_no_disponible(&mut t, empresa, c.fuente.id, 104, hora("2026-12-06T15:00:00Z"))
+        .await
+        .unwrap();
+    t.confirmar().await.unwrap();
     // Llega completo: sus novedades exactas reemplazan a la que se vio en la lista.
     c.e.registrar(
         &c.fuente,
@@ -554,7 +559,7 @@ async fn el_detalle_se_vuelve_a_pedir_una_vez_para_leer_las_novedades() {
         }],
     )
     .await;
-    assert!(!c.sin_detalle().await.contains(&101));
+    assert_eq!(c.sin_detalle().await, [105, 102]);
     assert_eq!(
         c.novedades_de(101).await,
         [(

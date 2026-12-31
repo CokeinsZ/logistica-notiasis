@@ -16,7 +16,7 @@ use axum::http::{Method, StatusCode};
 use comun::{Entorno, Persona, carpeta_de_archivos, pedido_recibido};
 use jiff::civil::{Date, date};
 use nucleo::{IdEmpresa, Telefono};
-use pedidos::api::{Fuente, PedidoRecibido};
+use pedidos::api::{DineroRecibido, EntradaDeHistorial, Fuente, PedidoRecibido};
 use serde_json::{Value, json};
 
 const JPEG: &[u8] = &[0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10, b'J', b'F', b'I', b'F', 0, 1];
@@ -901,6 +901,27 @@ async fn la_logistica_da_lo_mismo_despues_del_borrado_y_se_compara_con_un_mes_bo
         )
         .await;
     }
+    // El de agosto llega completo: sus tiempos son los de su historial en Dropi (salió un día antes de lo que se vio).
+    let cambio = |estado: &str, en: &str| EntradaDeHistorial {
+        estado: estado.into(),
+        en: en.parse().unwrap(),
+        novedad: None,
+        soluciona_novedad: false,
+    };
+    e.registrar(
+        &fuente,
+        &[PedidoRecibido {
+            dinero: Some(DineroRecibido::default()),
+            historial: Some(vec![
+                cambio("PENDIENTE CONFIRMACION", agosto),
+                cambio("PENDIENTE", "2026-08-03T18:00:00Z"),
+                cambio("EN TRANSITO", "2026-08-04T15:00:00Z"),
+                cambio("ENTREGADO", "2026-08-07T15:00:00Z"),
+            ]),
+            ..en(9101, agosto, "ENTREGADO", "2026-08-07T15:00:00Z")
+        }],
+    )
+    .await;
     let consultas = [
         json!({ "desde": "2026-08-01", "hasta": "2026-12-31", "vista": "producto" }),
         json!({ "desde": "2026-08-01", "hasta": "2026-08-31", "vista": "transportadora", "ruta": ["COORDINADORA"] }),
@@ -921,7 +942,8 @@ async fn la_logistica_da_lo_mismo_despues_del_borrado_y_se_compara_con_un_mes_bo
     }
     assert_eq!(antes[0]["total"]["confirmados"], 2);
     assert_eq!(antes[1]["total"]["entregados"], 1);
-    assert!(antes[1]["total"]["dias_hasta_entregar"].as_f64().unwrap() > 0.0);
+    let dias = antes[1]["total"]["dias_hasta_entregar"].as_f64().unwrap();
+    assert!((dias - 3.0).abs() < 1e-6, "{dias}");
     assert_eq!(
         antes[2]["total_antes"]["entregados"], 1,
         "agosto, en el mismo rango de días"

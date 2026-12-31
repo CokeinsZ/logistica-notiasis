@@ -18,7 +18,7 @@ use jiff::tz::TimeZone;
 use notificaciones::api::NotificacionesEnMemoria;
 use nucleo::{ErrorPersistencia, IdEmpresa, IdUsuario, RelojFijo, SinTransaccion};
 
-use super::logistica::ConsultaDeLogistica;
+use super::logistica::{ConsultaDeLogistica, TiendaIncompleta};
 use super::puertos::{
     Agregados, AjustesDeLaEmpresa, Ciudad, ConfirmadosDe, CostoNuevo, Duplicados, FilaDeResultados,
     RepositorioCostos, RepositorioReportes, SinMarcar, ValorPorMoneda,
@@ -1336,6 +1336,65 @@ async fn un_nivel_va_en_la_moneda_de_trabajo_y_compara_con_el_mismo_rango_del_me
         c.logistica(&quien, &mes_que_no, Dimension::Producto, &[]).await,
         Err(ErrorReportes::Datos(_))
     ));
+}
+
+/// LOG-05 · Dice qué tiendas de trabajo, de la moneda de trabajo, no tienen todos los pedidos de un periodo.
+#[tokio::test]
+async fn avisa_de_las_tiendas_a_las_que_les_faltan_pedidos_del_periodo_o_del_comparado() {
+    let doble = doble_de_logistica();
+    let tienda = |id, nombre: &str, moneda: &str, completa_desde| Tienda {
+        id,
+        nombre: nombre.into(),
+        moneda: moneda.into(),
+        completa_desde,
+    };
+    doble.0.lock().unwrap().las_tiendas = vec![
+        tienda(1, "Completa", "COP", Some(date(2026, 11, 1))),
+        tienda(2, "Reciente", "COP", Some(date(2026, 11, 2))),
+        tienda(3, "Nueva", "COP", Some(date(2026, 12, 3))),
+        tienda(4, "Sin fecha", "COP", None),
+        tienda(5, "De Guatemala", "GTQ", Some(date(2026, 12, 3))),
+    ];
+    let c = casos(&doble);
+    let quien = con(&[Permiso::VerPedidos, Permiso::Exportar]);
+    let nombres = |t: &[TiendaIncompleta]| t.iter().map(|t| t.nombre.clone()).collect::<Vec<_>>();
+    let n = c
+        .logistica(&quien, &de_diciembre(), Dimension::Producto, &[])
+        .await
+        .unwrap();
+    assert_eq!(nombres(&n.incompletas), ["Nueva"]);
+    assert_eq!(nombres(&n.incompletas_antes), [""; 0], "sin comparar");
+
+    let comparando = ConsultaDeLogistica {
+        comparar: Some((2026, 11)),
+        ..de_diciembre()
+    };
+    let n = c
+        .logistica(&quien, &comparando, Dimension::Producto, &[])
+        .await
+        .unwrap();
+    assert_eq!(nombres(&n.incompletas), ["Nueva"]);
+    assert_eq!(nombres(&n.incompletas_antes), ["Reciente", "Nueva"]);
+    assert_eq!(n.incompletas_antes[0].completa_desde, date(2026, 11, 2));
+
+    // El Excel lo dice debajo del total: primero lo del periodo y luego lo del comparado.
+    let archivo = c
+        .exportar_logistica(&quien, &comparando, Dimension::Producto, &[Columna::Confirmados])
+        .await
+        .unwrap();
+    let filas = &plataforma::libro::leer(archivo.contenido)[0].1;
+    let total = filas.iter().position(|f| f[2] == "Total").unwrap();
+    assert_eq!(
+        filas[total + 1..]
+            .iter()
+            .map(|f| f[2].as_str())
+            .collect::<Vec<_>>(),
+        [
+            "Faltan pedidos del 2026-12-01 al 2026-12-05: los de Nueva están completos desde el 2026-12-03.",
+            "Faltan pedidos del 2026-11-01 al 2026-11-05: los de Reciente están completos desde el 2026-11-02.",
+            "Faltan pedidos del 2026-11-01 al 2026-11-05: los de Nueva están completos desde el 2026-12-03.",
+        ]
+    );
 }
 
 #[tokio::test]

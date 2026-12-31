@@ -12,7 +12,9 @@ use utoipa::{IntoParams, ToSchema};
 
 use super::{Estado, PeriodoPeticion, campo_invalido, mes};
 use crate::aplicacion::ErrorReportes;
-use crate::aplicacion::logistica::{ConsultaDeLogistica, DetalleDeProducto, NivelDeLogistica};
+use crate::aplicacion::logistica::{
+    ConsultaDeLogistica, DetalleDeProducto, NivelDeLogistica, TiendaIncompleta,
+};
 use crate::dominio::logistica::{Cifra, Columna, Dimension, Fila, Filtros, Medidas, Opciones, Rango, Valor};
 
 /// Una dimensión del árbol: la vista empieza por ella.
@@ -270,6 +272,12 @@ pub(crate) struct MedidasDeLogisticaRespuesta {
     dias_hasta_entregar: Option<f64>,
     dias_hasta_devolver: Option<f64>,
     dias_en_curso: Option<f64>,
+    /// En cuántos pedidos se midió cada promedio.
+    medidos_hasta_confirmar: u32,
+    medidos_hasta_despachar: u32,
+    medidos_hasta_entregar: u32,
+    medidos_hasta_devolver: u32,
+    medidos_en_curso: u32,
     /// En la unidad menor de la moneda.
     flete_promedio: Option<i64>,
     con_recaudo: Option<u32>,
@@ -306,6 +314,11 @@ impl MedidasDeLogisticaRespuesta {
             dias_hasta_entregar: m.entregar.dias(),
             dias_hasta_devolver: m.devolver.dias(),
             dias_en_curso: m.tiempo_en_curso.dias(),
+            medidos_hasta_confirmar: m.confirmar.medidos,
+            medidos_hasta_despachar: m.despachar.medidos,
+            medidos_hasta_entregar: m.entregar.medidos,
+            medidos_hasta_devolver: m.devolver.medidos,
+            medidos_en_curso: m.tiempo_en_curso.medidos,
             flete_promedio: m.flete_promedio().filter(|_| valores),
             con_recaudo: con(m.con_recaudo),
             sin_recaudo: con(m.sin_recaudo),
@@ -360,6 +373,24 @@ fn filas(filas: Vec<Fila>, valores: bool) -> Vec<FilaDeLogisticaRespuesta> {
         .collect()
 }
 
+/// Una tienda a la que le faltan pedidos de un periodo (LOG-05).
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct TiendaIncompletaRespuesta {
+    nombre: String,
+    /// El primer día desde el que están todos sus pedidos (AAAA-MM-DD): los de antes no se trajeron de Dropi.
+    completa_desde: String,
+}
+
+fn incompletas(tiendas: Vec<TiendaIncompleta>) -> Vec<TiendaIncompletaRespuesta> {
+    tiendas
+        .into_iter()
+        .map(|t| TiendaIncompletaRespuesta {
+            nombre: t.nombre,
+            completa_desde: t.completa_desde.to_string(),
+        })
+        .collect()
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub(crate) struct NivelDeLogisticaRespuesta {
     /// El día de la empresa.
@@ -381,6 +412,9 @@ pub(crate) struct NivelDeLogisticaRespuesta {
     /// La suma de las filas: la fila de arriba o, en el primer nivel, el total general.
     total: MedidasDeLogisticaRespuesta,
     total_antes: Option<MedidasDeLogisticaRespuesta>,
+    /// Las tiendas de trabajo a las que les faltan pedidos del periodo, y del comparado (vacías: están todos).
+    incompletas: Vec<TiendaIncompletaRespuesta>,
+    incompletas_antes: Vec<TiendaIncompletaRespuesta>,
     /// Quien pregunta ve el dinero (`ver_valores`).
     valores: bool,
 }
@@ -404,6 +438,8 @@ impl From<NivelDeLogistica> for NivelDeLogisticaRespuesta {
                 .total_antes
                 .map(|t| MedidasDeLogisticaRespuesta::de(&t, v)),
             filas: filas(n.nivel.filas, v),
+            incompletas: incompletas(n.incompletas),
+            incompletas_antes: incompletas(n.incompletas_antes),
             valores: v,
         }
     }

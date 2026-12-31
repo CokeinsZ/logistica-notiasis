@@ -235,6 +235,16 @@ impl Prueba {
             .unwrap();
     }
 
+    /// LOG-05 · El primer día desde el que están todos los pedidos de la cuenta.
+    async fn completa_desde(&self, cuenta: i64) -> Date {
+        let dia: String = sqlx::query_scalar("SELECT completa_desde::text FROM dropi.cuenta WHERE id = $1")
+            .bind(cuenta)
+            .fetch_one(&self.e.base.propietario)
+            .await
+            .unwrap();
+        dia.parse().unwrap()
+    }
+
     async fn terminar(self) {
         self.e.terminar().await;
     }
@@ -401,6 +411,7 @@ async fn con_paginacion_inestable_el_historial_no_pierde_pedidos() {
     let token = "sim-inestable-tienda-0001";
     let ayer = HOY.yesterday().unwrap();
     let cuenta = p.conectar(&dueno, "Tienda", token, Some("2026-12-01")).await;
+    assert_eq!(p.completa_desde(cuenta).await, HOY, "desde que se conecta");
 
     worker.vuelta(1).await;
 
@@ -413,6 +424,19 @@ async fn con_paginacion_inestable_el_historial_no_pierde_pedidos() {
     }
     let datos = p.cuenta(&dueno, cuenta).await;
     assert!(datos["historial_completo_en"].is_string(), "{datos}");
+    // LOG-05 · Están todos desde donde llegó el historial, también mientras se recarga.
+    assert_eq!(p.completa_desde(cuenta).await, date(2026, 12, 1));
+    let recargar = json!({ "tipo": "historial", "cuenta": cuenta });
+    let r =
+        p.e.pedir(
+            Method::POST,
+            "/api/v1/dropi/sincronizaciones",
+            Some(recargar),
+            Some(&dueno),
+        )
+        .await;
+    assert_eq!(r.estado, StatusCode::ACCEPTED, "{:?}", r.cuerpo);
+    assert_eq!(p.completa_desde(cuenta).await, date(2026, 12, 1));
     let vuelta = &p.ejecuciones(&dueno, cuenta).await[0];
     assert_eq!(
         vuelta["estrategias"],
@@ -1139,6 +1163,18 @@ async fn el_detalle_trae_la_ganancia_exacta_con_lo_que_sobra_del_limite_y_otra_v
         "{del_historial} {solucionadas}"
     );
     assert_eq!((vistas, con_texto), (0, del_historial));
+    // LOG-02 · Y sus momentos: se sabe cuándo salió y cuándo se entregó cada entregado, aunque llegara ya entregado.
+    let (entregados, medidos): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(*) FILTER (WHERE m.entregado_en > m.despachado_en AND m.despachado_en >= m.confirmado_en) \
+         FROM pedidos.v_momentos m JOIN pedidos.pedido p ON p.id = m.pedido_id \
+         WHERE p.empresa_id = $1 AND p.grupo = 'entregado'",
+    )
+    .bind(empresa)
+    .fetch_one(&p.e.base.propietario)
+    .await
+    .unwrap();
+    assert!(entregados > 0);
+    assert_eq!(medidos, entregados);
 
     // DIN-02 y DIN-03 · La exacta es la de Dropi; el costo, el del día del pedido; y es la que usan los reportes.
     let entregados: Vec<i64> = sqlx::query_scalar(

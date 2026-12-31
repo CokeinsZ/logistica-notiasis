@@ -2,7 +2,8 @@
 //!
 //! - [`Equipo`]: lo que `reportes` necesita saber de las personas de la empresa (lo implementa `app` con
 //!   `empresas`: este módulo no lee sus tablas).
-//! - [`Tiendas`]: las tiendas de la empresa con su moneda (la implementa `app` con `pedidos` y `dropi`).
+//! - [`Tiendas`]: las tiendas de la empresa con su moneda y desde cuándo están sus pedidos (la implementa `app` con
+//!   `pedidos` y `dropi`).
 //! - [`guardar_totales`] y [`huella`]: la retención de 3 meses (`notiasis borrar-pedidos-viejos`). Antes de borrar unos
 //!   pedidos se guardan sus totales, y la huella de los reportes debe quedar igual.
 
@@ -55,9 +56,11 @@ pub struct Tienda {
     pub nombre: String,
     /// ISO 4217: la del país de su cuenta.
     pub moneda: String,
+    /// El primer día desde el que están todos sus pedidos (`None`: no se sabe).
+    pub completa_desde: Option<Date>,
 }
 
-/// Las tiendas de la empresa, como las necesitan los costos del mes y el reporte (CAJ-01, CAJ-05).
+/// Las tiendas de la empresa, como las necesitan los costos del mes, el reporte (CAJ-01, CAJ-05) y la logística (LOG-05).
 #[async_trait]
 pub trait Tiendas<C: Send>: Send + Sync + fmt::Debug {
     /// Todas, por país y nombre.

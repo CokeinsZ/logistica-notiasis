@@ -433,23 +433,17 @@ impl RepositorioReportes<UnidadDeTrabajo> for ReportesPg {
         periodo: Periodo,
         tienda: Option<i64>,
     ) -> Result<Vec<TiempoDeEntrega>, ErrorPersistencia> {
-        // Desde el primer cambio a en camino, en oficina o novedad hasta el primero a entregado (el historial
-        // guarda los cambios de grupo con la hora en que ocurrieron).
+        // Desde que salió (la primera vez en camino, en oficina o en novedad) hasta que se entregó, como en la logística.
         let filas: Vec<FilaTiempo> = sqlx::query_as(
             "SELECT p.ciudad, p.departamento, \
                     coalesce(nullif(p.transportadora, ''), 'Sin transportadora') AS transportadora, \
                     percentile_cont(0.5) WITHIN GROUP \
-                      (ORDER BY (extract(epoch FROM t.llego - t.salio) / 86400)::float8) AS mediana, \
+                      (ORDER BY (extract(epoch FROM m.entregado_en - m.despachado_en) / 86400)::float8) AS mediana, \
                     count(*) AS pedidos \
              FROM pedidos.v_pedido p \
-             CROSS JOIN LATERAL ( \
-               SELECT min(h.ocurrido_en) FILTER (WHERE h.grupo IN ('en_camino', 'en_oficina', 'novedad')) AS salio, \
-                      min(h.ocurrido_en) FILTER (WHERE h.grupo = 'entregado') AS llego \
-               FROM pedidos.v_historial_estado h \
-               WHERE h.empresa_id = p.empresa_id AND h.pedido_id = p.id \
-             ) t \
+             JOIN pedidos.v_momentos m ON m.empresa_id = p.empresa_id AND m.pedido_id = p.id \
              WHERE p.empresa_id = $1 AND p.fecha_creacion BETWEEN $2 AND $3 AND p.grupo = 'entregado' \
-               AND t.llego >= t.salio AND ($4::bigint IS NULL OR p.fuente_id = $4) \
+               AND m.entregado_en >= m.despachado_en AND ($4::bigint IS NULL OR p.fuente_id = $4) \
              GROUP BY 1, 2, 3",
         )
         .bind(empresa.valor())

@@ -11767,7 +11767,12 @@
           "en_curso",
           "entregados",
           "devueltos",
-          "perdidos"
+          "perdidos",
+          "medidos_hasta_confirmar",
+          "medidos_hasta_despachar",
+          "medidos_hasta_entregar",
+          "medidos_hasta_devolver",
+          "medidos_en_curso"
         ],
         "properties": {
           "con_recaudo": {
@@ -11914,6 +11919,32 @@
             ],
             "format": "int64",
             "description": "La ganancia de los entregados menos los fletes de los devueltos, en la unidad menor."
+          },
+          "medidos_en_curso": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "medidos_hasta_confirmar": {
+            "type": "integer",
+            "format": "int32",
+            "description": "En cuántos pedidos se midió cada promedio.",
+            "minimum": 0
+          },
+          "medidos_hasta_despachar": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "medidos_hasta_devolver": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "medidos_hasta_entregar": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           },
           "perdidos": {
             "type": "integer",
@@ -12523,6 +12554,8 @@
           "debajo",
           "filas",
           "total",
+          "incompletas",
+          "incompletas_antes",
           "valores"
         ],
         "properties": {
@@ -12564,6 +12597,19 @@
           "hoy": {
             "type": "string",
             "description": "El día de la empresa."
+          },
+          "incompletas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TiendaIncompletaRespuesta"
+            },
+            "description": "Las tiendas de trabajo a las que les faltan pedidos del periodo, y del comparado (vacías: están todos)."
+          },
+          "incompletas_antes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TiendaIncompletaRespuesta"
+            }
           },
           "moneda": {
             "type": [
@@ -16129,6 +16175,23 @@
           "texto": {
             "type": "string",
             "example": "Se visita, no se logra entrega"
+          }
+        }
+      },
+      "TiendaIncompletaRespuesta": {
+        "type": "object",
+        "description": "Una tienda a la que le faltan pedidos de un periodo (LOG-05).",
+        "required": [
+          "nombre",
+          "completa_desde"
+        ],
+        "properties": {
+          "completa_desde": {
+            "type": "string",
+            "description": "El primer día desde el que están todos sus pedidos (AAAA-MM-DD): los de antes no se trajeron de Dropi."
+          },
+          "nombre": {
+            "type": "string"
           }
         }
       },

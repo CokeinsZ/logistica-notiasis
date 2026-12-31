@@ -9,6 +9,7 @@ use nucleo::{ErrorDeCampo, ErrorPersistencia};
 use plataforma::libro::{self, Celda, Hoja as HojaDeLibro};
 
 use super::{Archivo, CasosDeUso, ErrorReportes, periodo_del_tablero};
+use crate::api::Tienda;
 use crate::dominio::Periodo;
 use crate::dominio::logistica::{
     Columna, Dimension, Fila, Filtros, Hoja, Medidas, Nivel, Opciones, Pedido, Rango, ValorDeColumna, arbol,
@@ -28,6 +29,28 @@ pub(crate) struct ConsultaDeLogistica {
     pub(crate) comparar: Option<(i16, i8)>,
 }
 
+/// LOG-05 · Una tienda a la que le faltan pedidos de un periodo: solo están todos los creados desde ese día (los de antes
+/// no se trajeron de Dropi). Sin avisarlo, el periodo parece haber vendido menos de lo que vendió.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TiendaIncompleta {
+    pub(crate) nombre: String,
+    pub(crate) completa_desde: Date,
+}
+
+/// Las tiendas a las que les faltan pedidos del periodo.
+fn incompletas(tiendas: &[Tienda], periodo: Periodo) -> Vec<TiendaIncompleta> {
+    tiendas
+        .iter()
+        .filter_map(|t| {
+            let completa_desde = t.completa_desde.filter(|d| *d > periodo.desde)?;
+            Some(TiendaIncompleta {
+                nombre: t.nombre.clone(),
+                completa_desde,
+            })
+        })
+        .collect()
+}
+
 /// Las hojas de un periodo en la moneda de trabajo, y las del periodo comparado.
 #[derive(Debug, Clone)]
 struct Datos {
@@ -38,6 +61,8 @@ struct Datos {
     moneda: Option<String>,
     hojas: Vec<Hoja>,
     antes: Option<Vec<Hoja>>,
+    incompletas: Vec<TiendaIncompleta>,
+    incompletas_antes: Vec<TiendaIncompleta>,
     valores: bool,
 }
 
@@ -51,6 +76,9 @@ pub(crate) struct NivelDeLogistica {
     pub(crate) monedas: Vec<String>,
     pub(crate) moneda: Option<String>,
     pub(crate) nivel: Nivel,
+    /// LOG-05 · Las tiendas de trabajo, de esa moneda, a las que les faltan pedidos del periodo, y del comparado.
+    pub(crate) incompletas: Vec<TiendaIncompleta>,
+    pub(crate) incompletas_antes: Vec<TiendaIncompleta>,
     /// Quien pregunta ve el dinero.
     pub(crate) valores: bool,
 }
@@ -114,6 +142,7 @@ impl<C: Send> CasosDeUso<C> {
             ),
             None => None,
         };
+        let mut tiendas = self.tiendas_de_trabajo(&mut c, actor).await?;
         self.transacciones.confirmar(c).await?;
         let monedas = monedas(&todas);
         let moneda = match &consulta.moneda {
@@ -122,6 +151,9 @@ impl<C: Send> CasosDeUso<C> {
             Some(_) => return Err(campo("moneda", "No hay pedidos en esa moneda en el periodo.")),
             None => monedas.first().cloned(),
         };
+        if let Some(m) = &moneda {
+            tiendas.retain(|t| t.moneda == *m);
+        }
         let de_la_moneda = |hojas: Vec<Hoja>| -> Vec<Hoja> {
             hojas
                 .into_iter()
@@ -134,6 +166,8 @@ impl<C: Send> CasosDeUso<C> {
             comparado,
             hojas: de_la_moneda(todas),
             antes: antes.map(de_la_moneda),
+            incompletas: incompletas(&tiendas, periodo),
+            incompletas_antes: comparado.map_or_else(Vec::new, |p| incompletas(&tiendas, p)),
             monedas,
             moneda,
             valores: actor.puede(Permiso::VerValores),
@@ -163,6 +197,8 @@ impl<C: Send> CasosDeUso<C> {
             monedas: d.monedas,
             moneda: d.moneda,
             nivel,
+            incompletas: d.incompletas,
+            incompletas_antes: d.incompletas_antes,
             valores: d.valores,
         })
     }
@@ -231,7 +267,8 @@ impl<C: Send> CasosDeUso<C> {
     }
 
     /// LOG-09 · El Excel de la vista: el árbol completo con sus filtros y el rango, con las columnas que se ven (las de
-    /// dinero, solo con `ver_valores`) y, si se compara, las del mes comparado. Pide `exportar`.
+    /// dinero, solo con `ver_valores`) y, si se compara, las del mes comparado. Si a una tienda le faltan pedidos de alguno
+    /// de los dos, lo dice debajo del total. Pide `exportar`.
     pub(crate) async fn exportar_logistica(
         &self,
         actor: &ActorDeEmpresa,
@@ -300,6 +337,17 @@ impl<C: Send> CasosDeUso<C> {
             }
         }
         celdas.push(pie);
+        let del_comparado = d
+            .comparado
+            .into_iter()
+            .flat_map(|p| d.incompletas_antes.iter().map(move |t| (p, t)));
+        for (p, t) in d.incompletas.iter().map(|t| (d.periodo, t)).chain(del_comparado) {
+            let aviso = format!(
+                "Faltan pedidos del {} al {}: los de {} están completos desde el {}.",
+                p.desde, p.hasta, t.nombre, t.completa_desde
+            );
+            celdas.push(vec![Celda::Vacia, Celda::Vacia, Celda::texto(aviso)]);
+        }
         let contenido = libro::xlsx(&[HojaDeLibro {
             nombre: "Logística",
             encabezados: encabezados.iter().map(String::as_str).collect(),

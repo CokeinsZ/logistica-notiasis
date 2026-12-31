@@ -359,6 +359,10 @@ pub const DESCRIPCIONES: &[(&str, &str)] = &[
          comisión.",
     ),
     (
+        "pedidos/momentos.csv",
+        "Cuándo se confirmó, salió, se entregó y se devolvió cada pedido, según su historial en Dropi.",
+    ),
+    (
         "pedidos/novedades.csv",
         "Cada novedad de cada pedido: cuándo entró en novedad, lo que reportó la transportadora, su motivo y cuándo se \
          solucionó en Dropi.",

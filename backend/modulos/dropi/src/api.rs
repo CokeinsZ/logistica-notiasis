@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use jiff::Timestamp;
+use jiff::civil::Date;
 use nucleo::{Alcance, ErrorPersistencia, IdEmpresa, IdUsuario, Reloj};
 use pedidos::api::AlCambiarEstado;
 use plataforma::base_datos::{UnidadDeTrabajo, a_error_persistencia};
@@ -113,6 +114,15 @@ pub async fn mantenimiento(pool: &PgPool) -> Result<u64, ErrorPersistencia> {
 /// La moneda (ISO 4217) de cada país donde opera Dropi, por su código (ADR 0014).
 pub async fn monedas(c: &mut UnidadDeTrabajo) -> Result<HashMap<String, String>, ErrorPersistencia> {
     postgres::monedas(c).await
+}
+
+/// LOG-05 · Desde qué día están todos los pedidos de cada cuenta de la empresa, por su fuente de `pedidos`: el día en que
+/// se conectó o, si se trajo su historial, hasta donde va (DRO-05).
+pub async fn completas_desde(
+    c: &mut UnidadDeTrabajo,
+    empresa: IdEmpresa,
+) -> Result<HashMap<i64, Date>, ErrorPersistencia> {
+    postgres::completas_desde(c, empresa).await
 }
 
 /// Una cuenta de Dropi para el panel de operación (OPS-03).

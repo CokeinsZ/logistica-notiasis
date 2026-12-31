@@ -219,7 +219,7 @@ function Sincronizacion({ administra }: { administra: boolean }) {
             {c.detalles_pendientes > 0 && (
               <div className="pequeno">
                 {c.detalles_pendientes} {c.detalles_pendientes === 1 ? 'pedido espera' : 'pedidos esperan'} su detalle de Dropi: mientras
-                tanto, los reportes usan su ganancia estimada.
+                tanto, los reportes usan la ganancia estimada si no tienen la exacta y los tiempos que se alcanzaron a ver.
               </div>
             )}
             {c.fallos_seguidos > 0 && c.ultimo_error && (

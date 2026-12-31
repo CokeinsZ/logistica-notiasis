@@ -19,6 +19,7 @@ fn diciembre() -> Mes {
 
 fn tienda(id: i64, nombre: &str, moneda: &str) -> Tienda {
     Tienda {
+        completa_desde: None,
         id,
         nombre: nombre.into(),
         moneda: moneda.into(),

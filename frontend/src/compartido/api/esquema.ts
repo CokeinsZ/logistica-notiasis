@@ -4358,6 +4358,19 @@ export interface components {
              */
             ganancia_neta?: number | null;
             /** Format: int32 */
+            medidos_en_curso: number;
+            /**
+             * Format: int32
+             * @description En cuántos pedidos se midió cada promedio.
+             */
+            medidos_hasta_confirmar: number;
+            /** Format: int32 */
+            medidos_hasta_despachar: number;
+            /** Format: int32 */
+            medidos_hasta_devolver: number;
+            /** Format: int32 */
+            medidos_hasta_entregar: number;
+            /** Format: int32 */
             perdidos: number;
             /** Format: int32 */
             sin_recaudo?: number | null;
@@ -4611,6 +4624,9 @@ export interface components {
             hasta: string;
             /** @description El día de la empresa. */
             hoy: string;
+            /** @description Las tiendas de trabajo a las que les faltan pedidos del periodo, y del comparado (vacías: están todos). */
+            incompletas: components["schemas"]["TiendaIncompletaRespuesta"][];
+            incompletas_antes: components["schemas"]["TiendaIncompletaRespuesta"][];
             moneda?: string | null;
             /** @description Las monedas del periodo y la de trabajo (`null` si no hay pedidos). */
             monedas: string[];
@@ -5956,6 +5972,12 @@ export interface components {
             novedades: number;
             /** @example Se visita, no se logra entrega */
             texto: string;
+        };
+        /** @description Una tienda a la que le faltan pedidos de un periodo (LOG-05). */
+        TiendaIncompletaRespuesta: {
+            /** @description El primer día desde el que están todos sus pedidos (AAAA-MM-DD): los de antes no se trajeron de Dropi. */
+            completa_desde: string;
+            nombre: string;
         };
         /** @description Una tienda de la empresa (una cuenta de Dropi). */
         TiendaRespuesta: {

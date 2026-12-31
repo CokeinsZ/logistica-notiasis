@@ -6,7 +6,7 @@ import { useProductoDeLogistica } from '../consultas';
 import { numero, porcentaje, porcentajeDe } from '../formato';
 import { Indicador } from '../Indicador';
 import type { Rango } from '../rangos';
-import { semaforo, textoDeDias } from './columnas';
+import { enCuantos, semaforo, textoDeDias } from './columnas';
 import { SimuladorDeProducto } from './SimuladorDeProducto';
 
 /** LOG-08 · El detalle de un producto: su proveedor, cómo terminaron sus pedidos confirmados, su dinero (con
@@ -27,6 +27,7 @@ export function DetalleDeProducto({
   const consulta = useProductoDeLogistica(rango, moneda, clave);
   const d = consulta.data;
   const t = d?.total;
+  const medidos = t && enCuantos([t.medidos_hasta_entregar, t.entregados]);
   const monto = (v: number | null | undefined) => (v == null || !moneda ? '—' : dinero(v + 0, moneda));
   return (
     <Dialogo titulo={nombre} alCerrar={alCerrar} ancho>
@@ -45,7 +46,7 @@ export function DetalleDeProducto({
             <Indicador titulo="En curso" valor={numero(t.en_curso)} parte={porcentaje(t.en_curso, t.confirmados)} />
             <Indicador titulo="Devueltos" valor={numero(t.devueltos)} parte={porcentaje(t.devueltos, t.confirmados)} tono={t.devueltos ? 'mal' : undefined} />
             <Indicador titulo="Efectividad" valor={porcentajeDe(t.efectividad ?? null)} detalle="entregados de los que terminaron" />
-            <Indicador titulo="Días hasta entregar" valor={textoDeDias(t.dias_hasta_entregar ?? null)} detalle="desde que salió" />
+            <Indicador titulo="Días hasta entregar" valor={textoDeDias(t.dias_hasta_entregar ?? null)} detalle={`desde que salió${medidos ? `, ${medidos}` : ''}`} />
             {d.valores && (
               <>
                 <Indicador titulo="Ganancias" valor={monto(t.ganancia_de_entregados)} detalle="de los entregados" />
